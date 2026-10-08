@@ -17,10 +17,10 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 
 ### 方式二：开发者模式加载
 
-1. 下载本仓库代码并解压
+1. 安装依赖并构建：`pnpm install && pnpm build`
 2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启「开发者模式」
-3. 「加载已解压」选择仓库根目录
-4. 更新代码后在扩展页点「重新加载」，并**刷新所有已打开的相关页面**
+3. 「加载已解压」选择 **`.output/chrome-mv3`** 目录
+4. 改代码后重新 `pnpm build` 并在扩展页点「重新加载」；开发期建议直接用 `pnpm dev`（见下），免去这两步
 
 ## 使用
 
@@ -33,13 +33,13 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 ## 工作原理
 
 ```
-ExPubGo 页面 postMessage ──► content-expubgo.js ──► chrome.storage.local.pendingInject
+ExPubGo 页面 postMessage ──► expubgo.content.ts ──► chrome.storage.local.pendingInject
                                                           │ storage.onChanged 实时联动
-微信公众号编辑器 ◄── content-wechat.js 侧栏面板「一键导入」┘
+微信公众号编辑器 ◄── wechat.content.ts 侧栏面板「一键导入」┘
 ```
 
 - 探测与数据通道解耦：页面通过 `expubgo-plugin-hello` 探测扩展（回执携带协议版本与扩展版本），文章数据走 `expubgo-plugin-inject`
-- 微信侧正文写入优先走编辑器 JSAPI（`page-bridge.js` 主世界桥接），不可用时回退 DOM 直写 + 代码锁
+- 微信侧正文写入优先走编辑器 JSAPI（`page-bridge.content.ts` 主世界桥接），不可用时回退 DOM 直写 + 代码锁
 - 图片防盗链由 background service worker 注册 `declarativeNetRequest` **会话规则**处理：仅对两个微信图床域名的图片请求生效、仅限白名单发起页，不拦截、不重定向、不读取任何请求内容
 
 ## 隐私
@@ -48,24 +48,24 @@ ExPubGo 页面 postMessage ──► content-expubgo.js ──► chrome.storage
 
 ## 开发
 
-仓库无构建链，源码即产物：
+基于 [WXT](https://wxt.dev)（Vite 系浏览器扩展框架）+ TypeScript：
 
 ```
-├── manifest.json          # MV3 配置（i18n：__MSG__ + default_locale zh_CN）
-├── _locales/              # zh_CN / en 文案（商店按此识别 listing 语言）
-├── background.js          # Referer 会话规则（service worker）
-├── content-expubgo.js     # ExPubGo 侧：hello 探测 + 文章转发
-├── page-bridge.js         # 微信编辑器主世界桥接层（JSAPI）
-├── content-wechat.js      # 微信侧：导入面板 + 正文写入
-├── icons/                 # 扩展图标 16/32/48/128（由 SVG 生成）
-├── dev/                   # pack.sh 打包 + icon.svg 矢量源 + render-icon.html 图标渲染 + store-assets/ 商店上架素材（见 dev/store-assets/README.md）
-└── dist/                  # 打包产物（已 gitignore）
+├── wxt.config.ts          # WXT 配置（manifest 全量字段：i18n、host_permissions 全 *:// 通配）
+├── package.json           # scripts：dev / build / pack-zip / compile
+├── entrypoints/           # 入口：background.ts + expubgo/page-bridge/wechat 三个 *.content.ts
+├── lib/                   # 共享模块：messages.ts（消息协议类型）、referer-rules.ts（DNR 规则）
+├── public/                # 原样拷贝进产物：_locales/（zh_CN/en）+ icons/
+├── dev/                   # 开发工具：icon.svg 矢量源、render-icon.html 图标渲染、store-assets/ 商店素材
+└── .output/               # 构建产物（已 gitignore）
 ```
-
-打包上传商店的 zip：
 
 ```bash
-dev/pack.sh        # 产物：dist/expubgo-wechat-plugin-v<version>.zip（已 gitignore）
+pnpm install               # 首次
+pnpm dev                   # 开发模式：把 .output/chrome-mv3-dev 加载为已解压扩展，之后保存代码即自动重载
+pnpm build                 # 编译到 .output/chrome-mv3
+pnpm pack-zip              # 编译 + 打商店 zip（.output/expubgo-browser-plugin-<版本>-chrome.zip）
+pnpm compile               # 仅类型检查（tsc --noEmit）
 ```
 
 ### 应用商店描述

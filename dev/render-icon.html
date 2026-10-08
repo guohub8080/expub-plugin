@@ -2,10 +2,12 @@
 <!-- dev/render-icon.html — rasterize dev/icon.svg into a square PNG of any size.
      Usage (repo root, size N = 16/32/48/128/300):
      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-       --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
+       --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
        --default-background-color=00000000 --window-size=N,N \
-       --screenshot=icons/iconN.png "file://$(pwd)/dev/render-icon.html?s=N"
+       --screenshot=public/icons/iconN.png "file://$(pwd)/dev/render-icon.html?s=N"
      Transparent background: the SVG keeps its alpha; the PNG is exact N*N. -->
+<!-- WXT layout note: the shipped icons live in public/icons/ (copied verbatim into
+     the build output). Render straight into public/icons/, never a root icons/. -->
 <html>
 <head>
 <meta charset="utf-8">

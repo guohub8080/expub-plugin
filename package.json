@@ -1,0 +1,16 @@
+{
+  "name": "expubgo-browser-plugin",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "pack-zip": "wxt zip",
+    "compile": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "wxt": "^0.21.4"
+  }
+}

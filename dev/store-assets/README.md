@@ -1,6 +1,6 @@
 # dev/store-assets — 商店上架素材
 
-Edge Add-ons / Chrome Web Store 的截图与宣传图。**不打包进扩展 zip**（`dev/pack.sh` 清单不含本目录）。
+Edge Add-ons / Chrome Web Store 的截图与宣传图。**不打包进扩展 zip**（WXT 只打包 entrypoints/ + public/，本目录天然不在其中）。
 
 ## 目录
 

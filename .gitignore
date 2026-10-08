@@ -47,3 +47,10 @@ desktop.ini
 # ---- AI 约定文件（本地，不入库；想公开则删除本节）----
 AGENTS.md
 CLAUDE.md
+
+# ---- WXT build ----
+.output/
+.wxt/
+
+# ---- Cloudflare Wrangler local cache (creds!) ----
+.wrangler/
