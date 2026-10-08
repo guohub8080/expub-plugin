@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- dev/store-assets/src/shot4.html — v2: minimal platform + privacy -->
+<html><head><meta charset="utf-8"><style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:1280px; height:800px; overflow:hidden; }
+  body { font-family:-apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+         background:#F6F9FB; color:#1A2530; padding:52px 72px; }
+  .top { display:flex; justify-content:space-between; align-items:center; }
+  .brand { display:flex; align-items:center; gap:12px; font-size:22px; font-weight:600; color:#26384A; }
+  .brand .dot { width:14px; height:14px; border-radius:4px; background:#07C160; }
+  .step { font-size:20px; color:#8DA0B0; letter-spacing:4px; }
+  h1 { font-size:44px; margin-top:34px; letter-spacing:.5px; }
+  h1 em { font-style:normal; color:#07C160; }
+  .sub { font-size:22px; color:#5C6B78; margin-top:12px; }
+  .list { margin-top:36px; display:flex; flex-direction:column; gap:22px; }
+  .item { display:flex; align-items:center; gap:20px; background:#fff; border:1px solid #E2E9F0;
+          border-radius:18px; padding:24px 30px; box-shadow:0 10px 26px rgba(23,43,57,.07); }
+  .item .ic { width:56px; height:56px; border-radius:16px; background:#E7F8EF; color:#07C160;
+              font-size:28px; display:flex; align-items:center; justify-content:center; flex:none; }
+  .item .t { font-size:24px; font-weight:700; }
+  .item .d { font-size:18px; color:#5C6B78; margin-top:4px; }
+</style></head><body>
+  <div class="top">
+    <span class="brand"><span class="dot"></span>ExPubGo 微信助手</span>
+    <span class="step">MORE</span>
+  </div>
+  <h1>随处部署，<em>纯本地运行</em></h1>
+  <p class="sub">不挑站点，也不碰你的数据</p>
+  <div class="list">
+    <div class="item">
+      <div class="ic">◎</div>
+      <div><div class="t">站点全兼容</div><div class="d">localhost / 127.0.0.1 · GitHub Pages · Cloudflare Pages · Vercel · Netlify · file:// 本地导出 HTML</div></div>
+    </div>
+    <div class="item">
+      <div class="ic">⇄</div>
+      <div><div class="t">双通道正文写入</div><div class="d">优先调用编辑器内容接口，不可用时自动回退 DOM 写入并在保存前校验，格式不走样</div></div>
+    </div>
+    <div class="item">
+      <div class="ic">✓</div>
+      <div><div class="t">不收集任何用户数据</div><div class="d">文章只在本机暂存、可反复导入；无统计 · 无广告 · 无远程代码</div></div>
+    </div>
+  </div>
+</body></html>

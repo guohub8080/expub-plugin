@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- dev/store-assets/src/shot3.html — v2: hotlink before/after, real cover image on the right -->
+<html><head><meta charset="utf-8"><style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:1280px; height:800px; overflow:hidden; }
+  body { font-family:-apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+         background:#F6F9FB; color:#1A2530; padding:52px 72px; }
+  .top { display:flex; justify-content:space-between; align-items:center; }
+  .brand { display:flex; align-items:center; gap:12px; font-size:22px; font-weight:600; color:#26384A; }
+  .brand .dot { width:14px; height:14px; border-radius:4px; background:#07C160; }
+  .step { font-size:20px; color:#8DA0B0; letter-spacing:4px; }
+  h1 { font-size:44px; margin-top:34px; letter-spacing:.5px; }
+  h1 em { font-style:normal; color:#07C160; }
+  .sub { font-size:22px; color:#5C6B78; margin-top:12px; }
+  .duo { display:flex; gap:40px; margin-top:34px; align-items:stretch; }
+  .card { flex:1; border-radius:20px; overflow:hidden; border:1px solid #E2E9F0; background:#fff;
+          box-shadow:0 18px 44px rgba(23,43,57,.10); }
+  .card .img { height:318px; display:flex; align-items:center; justify-content:center; }
+  .card .cap { padding:18px 24px 20px; font-size:21px; color:#3D4E5E; display:flex; align-items:center; gap:10px; }
+  .before .img { background:repeating-linear-gradient(135deg,#EAEEF2 0 16px,#F2F5F8 16px 32px); }
+  .before .img span { font-size:24px; color:#9AA8B5; letter-spacing:3px; }
+  .mark { width:30px; height:30px; border-radius:50%; color:#fff; font-size:16px; font-weight:700;
+          display:inline-flex; align-items:center; justify-content:center; flex:none; }
+  .before .mark { background:#C2CAD2; }
+  .after .mark { background:#07C160; }
+  .after .img img { width:100%; height:100%; object-fit:cover; display:block; }
+  .note { margin-top:30px; text-align:center; font-size:19px; color:#8DA0B0; }
+  .note b { color:#07C160; font-weight:600; }
+</style></head><body>
+  <div class="top">
+    <span class="brand"><span class="dot"></span>ExPubGo 微信助手</span>
+    <span class="step">BONUS</span>
+  </div>
+  <h1>微信图床防盗链，<em>自动修复预览</em></h1>
+  <p class="sub">公众号图床图片默认只返回占位图，插件自动补齐编辑器 Referer，正文配图完整显示</p>
+  <div class="duo">
+    <div class="card before">
+      <div class="img"><span>未经许可不得使用</span></div>
+      <div class="cap"><span class="mark">✕</span>未装插件 · 防盗链占位图</div>
+    </div>
+    <div class="card after">
+      <div class="img"><img src="../raw/wechat-cover.jpg" alt="article image"></div>
+      <div class="cap"><span class="mark">✓</span>装上插件 · 配图正常显示</div>
+    </div>
+  </div>
+  <p class="note">仅作用于 <b>mmbiz.qpic.cn / mmbiz.qlogo.cn</b> 图片 · 会话级规则 · 不拦截、不重定向、不读取内容</p>
+</body></html>

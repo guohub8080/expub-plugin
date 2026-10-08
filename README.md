@@ -58,7 +58,7 @@ ExPubGo 页面 postMessage ──► content-expubgo.js ──► chrome.storage
 ├── page-bridge.js         # 微信编辑器主世界桥接层（JSAPI）
 ├── content-wechat.js      # 微信侧：导入面板 + 正文写入
 ├── icons/                 # 扩展图标 16/32/48/128（由 SVG 生成）
-├── dev/                   # pack.sh 打包 + icon.svg 矢量源 + render-icon.html 图标渲染
+├── dev/                   # pack.sh 打包 + icon.svg 矢量源 + render-icon.html 图标渲染 + store-assets/ 商店上架素材（见 dev/store-assets/README.md）
 └── dist/                  # 打包产物（已 gitignore）
 ```
 
@@ -68,7 +68,7 @@ ExPubGo 页面 postMessage ──► content-expubgo.js ──► chrome.storage
 dev/pack.sh        # 产物：dist/expubgo-wechat-plugin-v<version>.zip（已 gitignore）
 ```
 
-### 商店上架文案（提交 Partner Center / CWS 时直接粘贴，两个语言各 ≥250 字符）
+### 应用商店描述
 
 **简体中文（zh-CN）**
 
