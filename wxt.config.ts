@@ -1,16 +1,34 @@
-import { defineConfig } from 'wxt';
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'wxt'
 
-// See https://wxt.dev/api/config
+// WXT 配置：manifest 的全部字段集中在此（defineManifest）。
+// ── 关键约定 ──
+// - i18n：name/description 走 `__MSG_*__` 占位 + `default_locale: "zh_CN"`，
+//   文案在 public/_locales/<语言>/messages.json；Edge/CWS 商店从 _locales 识别
+//   listing 语言，缺失 default_locale 会导致整个扩展加载失败。
+// - 版本号两处同步：package.json 与这里的 manifest.version（发版时一起改）。
+// - host_permissions 全量 `*://` 通配 scheme（0.3.6 起的铁律）：http/https 都要
+//   盖住——mmbiz 那次只写 https 导致 http 图链的防盗链 Referer 改写被静默忽略。
+// - 新增部署域名要同时改三处：entrypoint 的 matches、这里 host_permissions、
+//   lib/referer-rules.ts 的 INITIATOR_ALLOWLIST。
 export default defineConfig({
+  // `@lib` → <仓库根>/lib 的短别名（@/ 是 WXT 内置的 srcDir 别名，两者并存）
+  vite: () => ({
+    resolve: {
+      alias: {
+        '@lib': fileURLToPath(new URL('./lib', import.meta.url)),
+      },
+    },
+  }),
   manifest: {
     name: '__MSG_extensionName__',
     description: '__MSG_extensionDescription__',
     default_locale: 'zh_CN',
     version: '0.4.0',
-    minimum_chrome_version: '111', // content_scripts world:"MAIN" needs Chromium 111+
+    // content_scripts 用到 world:"MAIN"（主世界桥接层），Chromium 111+ 才支持
+    minimum_chrome_version: '111',
     permissions: ['storage', 'declarativeNetRequest'],
     host_permissions: [
-      // 全量 *:// 通配 scheme（0.3.6 起的铁律：http/https 都要盖住，mmbiz 那次的坑）
       '*://mp.weixin.qq.com/*',
       '*://mmbiz.qpic.cn/*',
       '*://mmbiz.qlogo.cn/*',
@@ -30,4 +48,4 @@ export default defineConfig({
       '128': '/icons/icon128.png',
     },
   },
-});
+})

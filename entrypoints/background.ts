@@ -1,41 +1,36 @@
 /**
- * entrypoints/background.ts — WXT service-worker entry (was background.js).
+ * entrypoints/background.ts —— service worker 入口（原 background.js）。
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * PURPOSE — transparency note, worth reading in full
+ * 用途 —— 透明性说明，值得完整读完
  * ─────────────────────────────────────────────────────────────────────────────
- * EVERYTHING in this file exists for one user-facing reason: making article
- * images visible in the WeChat Official Account editor PREVIEW. It is preview
- * convenience support for the user's own article-editing workflow — nothing
- * else, and the ONLY thing this worker does.
+ * 本文件里的一切只为一件事存在：让文章配图在微信公众号编辑器的「预览」里
+ * 正常显示。这是对用户自己文章编辑工作流的预览便利支持——不是别的，也是
+ * 这个 worker 做的全部事情。
  *
- * Context: the user writes articles in expubgo (their own publishing tool) and
- * imports them into the WeChat editor (mp.weixin.qq.com) via this extension.
- * Article images are hosted on WeChat's own image CDN — mmbiz.qpic.cn (article
- * images) / mmbiz.qlogo.cn (avatars) — which hotlink-protects them: a request
- * without the editor page's own Referer is served a placeholder image, so the
- * imported article's images appear broken inside the very editor they are
- * destined for. To restore that preview, this worker registers
- * declarativeNetRequest session rules attaching
- * Referer: https://mp.weixin.qq.com/ — byte-for-byte the header the WeChat
- * editor page itself sends — to those image requests.
+ * 背景：用户在 expubgo（自研出版工具）里写文章，经本扩展导入微信编辑器
+ * （mp.weixin.qq.com）。文章配图托管在微信自家图床——mmbiz.qpic.cn（正文图）/
+ * mmbiz.qlogo.cn（头像）——图床带防盗链：不带编辑器页面自身 Referer 的请求
+ * 只会得到占位图，于是导入的文章图片在「本应到达的编辑器里」反而是裂的。
+ * 为了恢复预览，本 worker 注册 declarativeNetRequest 会话规则，为这类图片
+ * 请求附加 Referer: https://mp.weixin.qq.com/——与微信编辑器页面自己发的
+ * 头一字不差。
  *
- * Deliberately conservative, easily verified scope (check live in
- * chrome://extensions → service worker → console →
- * chrome.declarativeNetRequest.getSessionRules()):
- * - SESSION rules only — temporary by design: they live for the current
- *   browsing session, never persist across browser restarts, and are
- *   re-registered fresh (remove-then-add, idempotent) on onInstalled/onStartup.
- * - Only resourceType 'image' requests to WeChat's own two image hosts.
- * - Only when the request is initiated from this project's own pages
- *   (INITIATOR_ALLOWLIST in lib/referer-rules.ts) — never browser-wide.
- * - No request is blocked, redirected, or inspected; these rules collect,
- *   store, and transmit nothing; no remote code is involved.
+ * 刻意保守、易于核查的作用域（在 chrome://extensions → service worker →
+ * 控制台里执行 chrome.declarativeNetRequest.getSessionRules() 即可验证）：
+ * - 仅会话级规则——设计上就是临时的：只活在当前浏览会话，浏览器重启不残留，
+ *   且在 onInstalled/onStartup 时全量重注册（先删后加，幂等）。
+ * - 仅作用于两个微信图床域名上 resourceType 为 'image' 的请求，别的不碰。
+ * - 仅当请求由本扩展自身的页面发起（lib/referer-rules.ts 的
+ *   INITIATOR_ALLOWLIST）——绝不浏览器全局生效。
+ * - 不拦截、不重定向、不读取任何请求内容；这些规则不收集、不存储、不外发
+ *   任何数据；无远程代码。
  */
 import { browser } from 'wxt/browser'
-import { REFERER_RULES } from '@/lib/referer-rules'
+import { REFERER_RULES } from '@lib/referer-rules'
 
 export default defineBackground(async () => {
+  // 注册（或重注册）防盗链 Referer 规则：先按 id 移除旧规则再添加，幂等
   async function setupRefererRules() {
     try {
       await browser.declarativeNetRequest.updateSessionRules({
@@ -48,6 +43,7 @@ export default defineBackground(async () => {
     }
   }
 
+  // 安装/浏览器启动时注册；顶层直接调用兜底（SW 每次冷启动都会执行到这里）
   browser.runtime.onInstalled.addListener(setupRefererRules)
   browser.runtime.onStartup.addListener(setupRefererRules)
   await setupRefererRules()

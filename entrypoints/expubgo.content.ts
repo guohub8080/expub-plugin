@@ -1,38 +1,33 @@
 /**
- * entrypoints/expubgo.content.ts — content script for the expubgo side
- * (was content-expubgo.js; logic unchanged). Filename follows the WXT
- * convention <name>.content.<ext>.
+ * entrypoints/expubgo.content.ts —— expubgo 侧的内容脚本（原 content-expubgo.js，
+ * 逻辑不变）。文件名遵循 WXT 约定 <name>.content.<ext>。
  *
- * Responsibility: forwarder. Listens for the article data (title / subtitle /
- * body HTML / articleId) posted by the "发送至插件" button in the expubgo page,
- * writes it to browser.storage.local as pendingInject, and leaves it for
- * wechat.content.ts on the WeChat editor side to consume.
+ * 职责：转发器。监听 expubgo 页面「发送至插件」按钮 postMessage 出来的文章
+ * 数据（标题 / 副标题 / 正文 HTML / articleId），写入 browser.storage.local 的
+ * pendingInject，留给微信编辑器侧的 wechat.content.ts 消费。
  *
- * Integration protocol (v2, definitions in @/lib/messages):
- * - The entry button is built into the expubgo shell (the "发送至插件" row of the
- *   ButtonTable action panel); this script no longer injects its own button —
- *   data comes first-hand from the shell (local and network articles alike), and
- *   the body HTML is the same source as the shell's "复制富文本" (network articles
- *   go through the iframe relay)
- * - Hello probe (detection channel, decoupled from the data path): the shell
- *   probes with MSG_HELLO, this side answers MSG_HELLO_ACK carrying
- *   protocolVersion + extVersion — "installed but stale" stays distinguishable
- *   from "not installed" (extVersion '' when orphaned).
+ * 集成协议（v2，定义在 @lib/messages）：
+ * - 入口按钮由 expubgo 外壳自带（ButtonTable 操作面板的「发送至插件」行）；
+ *   本脚本不再自己注入按钮——数据直接来自外壳（本地/网络文章一样），正文
+ *   HTML 与外壳「复制富文本」同源（网络文章走 iframe 中继）
+ * - Hello 探测（检测通道，与数据通道解耦）：外壳发 MSG_HELLO，本侧回
+ *   MSG_HELLO_ACK 并携带 protocolVersion + extVersion——「已安装但已过期」
+ *   与「未安装」因此可区分（孤儿化时 extVersion 为 ''）。
  *
- * Runs on localhost (http and https), the *.github.io / *.pages.dev /
- * *.vercel.app / *.netlify.app mirrors, and file:// pages (an exported
- * single-page HTML). file:// needs the extension's "Allow access to file URLs"
- * toggle enabled in chrome://extensions, and its origin serializes as either
- * "file://" or the opaque "null" — isSelfMessage below accepts both so the
- * exported page can still talk to the plugin.
+ * 运行环境：localhost（http+https）、*.github.io / *.pages.dev / *.vercel.app /
+ * *.netlify.app 镜像、file:// 页面（本地导出的单页 HTML）。file:// 需要在
+ * chrome://extensions 手动打开「允许访问文件网址」，且其 origin 可能序列化成
+ * "file://" 或不透明的 "null"——下面 isSelfMessage 两种都放行，导出页才能与
+ * 插件通信。
  *
- * Stale-instance self-check after an extension reload: reloading the extension
- * does not re-inject into already-open pages, and the old instance's runtime
- * bindings all die ("Extension context invalidated"). Check browser.runtime.id
- * before handling each message; when disconnected, ack ok:false prompting a
- * page refresh instead of throwing an Uncaught Error.
+ * 扩展重载后的孤儿实例自检：重载扩展不会重注入已打开的页面，旧实例的全部
+ * runtime 绑定都会失效（"Extension context invalidated"）。每条消息处理前都
+ * 检查 browser.runtime.id；断连时回 ok:false 的 ack 提示刷新页面，而不是抛
+ * Uncaught Error。
  */
 import { browser } from 'wxt/browser'
+import { isString } from 'es-toolkit/predicate'
+import { defaultTo } from 'es-toolkit/compat'
 import {
   PROTOCOL_VERSION,
   MSG_INJECT,
@@ -42,7 +37,7 @@ import {
   STORAGE_KEY_PENDING,
   type InjectPayload,
   type InjectAck,
-} from '@/lib/messages'
+} from '@lib/messages'
 
 export default defineContentScript({
   matches: [
@@ -57,8 +52,8 @@ export default defineContentScript({
   runAt: 'document_idle',
   main() {
     /**
-     * Same-origin message guard. The hard check is e.source === window (the exact
-     * window this script lives in); origin is belt-and-braces on top of it.
+     * 同源消息守卫。硬校验是 e.source === window（必须是本脚本所在的那個
+     * window）；origin 只是锦上添花的第二道保险。
      */
     function isSelfMessage(e: MessageEvent): boolean {
       if (e.source !== window) return false
@@ -66,6 +61,7 @@ export default defineContentScript({
       return window.location.protocol === 'file:' && (e.origin === 'file://' || e.origin === 'null')
     }
 
+    // ── 数据通道：expubgo-plugin-inject ──
     window.addEventListener('message', (e: MessageEvent) => {
       if (!isSelfMessage(e)) return
       const data = e.data as { type?: string; reqId?: string | number; payload?: InjectPayload } | null
@@ -76,16 +72,16 @@ export default defineContentScript({
         const msg: InjectAck = { type: MSG_INJECT_ACK, reqId: reqId!, ok, error }
         try {
           window.postMessage(msg, window.location.origin)
-        } catch { /* page is unloading or a similar edge case — best effort */ }
+        } catch { /* 页面正在卸载之类的边缘情况——尽力而为 */ }
       }
 
       const payload = data.payload
-      if (typeof payload.html !== 'string' || payload.html === '') {
+      if (!isString(payload.html) || payload.html === '') {
         ack(false, 'payload 缺少 html')
         return
       }
 
-      // Extension reloaded/disabled: this instance is orphaned; prompt a refresh so the new script takes over
+      // 扩展已重载/禁用：本实例已孤儿化；提示刷新页面让新脚本接管
       if (!browser.runtime?.id) {
         ack(false, '扩展已重载，请刷新本页面（F5）让新版本 content script 生效')
         return
@@ -95,12 +91,12 @@ export default defineContentScript({
         try {
           await browser.storage.local.set({
             [STORAGE_KEY_PENDING]: {
-              title: payload.title ?? '',
-              subtitle: payload.subtitle ?? '',
+              title: defaultTo(payload.title, ''),
+              subtitle: defaultTo(payload.subtitle, ''),
               html: payload.html,
-              articleId: payload.articleId ?? '',
+              articleId: defaultTo(payload.articleId, ''),
               source: 'expubgo',
-              timestamp: payload.timestamp ?? Date.now(),
+              timestamp: defaultTo(payload.timestamp, Date.now()),
             },
           })
           ack(true)
@@ -110,16 +106,16 @@ export default defineContentScript({
       })()
     })
 
-    // Hello probe handler — presence + version negotiation, zero side effects (never
-    // touches storage). Kept as a separate listener so the data channel above stays
-    // untouched; a probe must not depend on the inject validation path in any way.
+    // Hello 探测处理——存在性 + 版本协商，零副作用（绝不碰 storage）。刻意
+    // 用独立 listener，让上面的数据通道保持纯粹；探测不允许以任何方式依赖
+    // inject 的校验路径。
     window.addEventListener('message', (e: MessageEvent) => {
       if (!isSelfMessage(e)) return
       const data = e.data as { type?: string; reqId?: string | number } | null
       if (!data || data.type !== MSG_HELLO) return
 
-      // Orphaned after an extension reload: runtime bindings are dead, the
-      // manifest is unreachable — extVersion stays '' (see header) instead of throwing
+      // 扩展重载后的孤儿化：runtime 绑定已死、manifest 不可达——extVersion
+      // 保持 ''（见文件头），而不是抛异常
       const extVersion = browser.runtime?.id ? browser.runtime.getManifest().version : ''
       try {
         window.postMessage({
@@ -128,7 +124,7 @@ export default defineContentScript({
           protocolVersion: PROTOCOL_VERSION,
           extVersion,
         }, window.location.origin)
-      } catch { /* page is unloading or a similar edge case — best effort */ }
+      } catch { /* 页面正在卸载之类的边缘情况——尽力而为 */ }
     })
   },
 })
