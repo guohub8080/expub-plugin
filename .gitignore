@@ -44,8 +44,8 @@ desktop.ini
 .mimosa/
 .video_agent/
 
-# ---- AI 约定文件（本地，不入库；想公开则删除本节）----
-AGENTS.md
+# ---- AI 约定文件（本地，不入库；想公开则删除对应行）----
+# AGENTS.md 已入库（项目主文档：定位/职责表/踩坑/设计哲学）；仅 CLAUDE.md 保持本地
 CLAUDE.md
 
 # ---- WXT build ----
