@@ -4,7 +4,7 @@
 
 Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一键送进微信公众号编辑器（mp.weixin.qq.com）。基于 [WXT](https://wxt.dev)（Vite 系扩展框架）+ TypeScript：`pnpm dev` 热重载开发、`pnpm build` 编译到 `.output/chrome-mv3`、`pnpm pack-zip` 出商店包、`pnpm compile` 类型检查。产物是纯标准 MV3 目录，无运行时依赖。
 
-**数据流**：expubgo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/wechat.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文。
+**数据流**：expubgo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/wechat.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文/封面（封面经 `mp_editor_change_cover`）。
 
 **设计哲学：助力微信编辑器，不另起炉灶。** 一切写操作优先走微信自己的官方管线——正文/封面用 JSAPI（`set_content`/`change_cover`）而不是绕开编辑器重建；对页面内部状态（Vue 探测、crop_multi 捕获）**只读不写**，因为键位/结构未经实证、裸赋值 Vue 2 也不认，盲写 = 与平台开战；平台没有的能力（如「移除封面」——官方只支持换图/裁剪）就**如实告知用户**并说明无害理由（下次导入即覆盖），绝不黑进内部状态硬造。正文「代码锁」攻防是 JSAPI 不可用时被逼出来的唯一例外，不是可推广的模式——新功能设计时先问：微信自己的管线有没有出口？
 
@@ -16,9 +16,9 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 | `entrypoints/background.ts` | service worker（`defineBackground`），注册 declarativeNetRequest 会话规则给 mmbiz.qpic.cn / mmbiz.qlogo.cn 图片补 `Referer: https://mp.weixin.qq.com/` 绕防盗链；完整透明性说明在此文件头注释。**三个踩过的坑**（详细现场见 lib/referer-rules.ts 注释）：① modifyHeaders 的正确形状是 `action.requestHeaders: [{ header, operation: 'set', value }]`——没有 `setRequestHeaders`，写错规则从未注册（`getSessionRules()` 恒空）；② Referer 是特权头，要求 host_permissions **同时覆盖 initiator 和目标 URL 且按 scheme**，缺一边静默忽略；③ 新增部署域名要**同时**改三处：entrypoint 的 matches、wxt.config 的 host_permissions、`INITIATOR_ALLOWLIST`——0.3.4 的坑：GH Pages 漏了 matches 导致探测恒失败；match pattern 无结尾通配（`guohub8080.github.*` 非法，要写 `*.github.io`） |
 | `lib/referer-rules.ts` | DNR 规则数据单一事实源：`INITIATOR_ALLOWLIST`（本地 + guohub.top 全域 + 四大托管平台全域，给别的站开白名单往这加）+ `REFERER_RULES`（含全部坑的注释） |
 | `lib/messages.ts` | 消息协议单一事实源：expubgo shell 的 postMessage 协议（v3：v2 + 可选 `cover` 载荷——`{oriImgUrl, picCrop_235_1?, picCrop_1_1?}`，键名与 mp_editor_change_cover 参数一一对应原样透传，**外部协议**，expubgo 项目同源实现，改字段名/类型要两边同步并 bump protocolVersion）+ 主世界桥接 CustomEvent 协议（`expubgo-mp-invoke`/`expubgo-mp-result`，内部）+ 方形封面探测协议（第 3 节）+ `PendingInject` 等共享类型 |
-| `entrypoints/expubgo.content.ts` | expubgo 侧转发器（`defineContentScript`）：监听 `expubgo-plugin-inject` postMessage，写 storage 后回执 ack；另监听 `expubgo-plugin-hello` 探测（回 `hello-ack` 带 `protocolVersion`/`extVersion`，与数据通道解耦）；matches = localhost/127.0.0.1（`*://`）+ 四大托管平台 + `file:///*`（需手动开「允许访问文件网址」） |
+| `entrypoints/expubgo.content.ts` | expubgo 侧转发器（`defineContentScript`，**document_start**）：① 先于一切子资源注入 `<meta name="referrer" content="no-referrer">`（页面 index.html 零 referrer 声明——2026-10-09 定则：DNR 的 set 盖不过页面自带 Referer，防盗链插件全责；页面自带 meta 则尊重不覆盖）；② 监听 `expubgo-plugin-inject` postMessage，写 storage 后回执 ack；③ 监听 `expubgo-plugin-hello` 探测（回 `hello-ack` 带 `protocolVersion`/`extVersion`，与数据通道解耦）；matches = localhost/127.0.0.1（`*://`）+ 四大托管平台 + `file:///*`（需手动开「允许访问文件网址」） |
 | `entrypoints/page-bridge.content.ts` | 主世界桥接层（`world: "MAIN"`、`document_start`）：唯一能直接访问 `window.__MP_Editor_JSAPI__`（微信编辑器内部 JSAPI）的扩展代码；apiName 白名单（get_isready / get_content / set_content / change_cover），与隔离世界经 CustomEvent 通信（detail 为 JSON 字符串）；另承载方形封面探测通道（hook fetch/XHR 捕获 `cropimage?action=crop_multi` 响应 + 沿 `#js_cover_area` 只读遍历 `__vue__` 状态，协议见 lib/messages.ts 第 3 节）；主世界脚本没有扩展 API |
-| `entrypoints/wechat.content.ts` | 微信编辑器侧全部逻辑（隔离世界、`document_idle`）：侧栏面板（内嵌 `#js_side_article_list`）+ 正文写入双路线（JSAPI 优先 / DOM+代码锁回退）+ 保存钩子 + 方形封面（1:1）只读预览卡（挂在「封面和摘要」组 `content_main` 之后整行——塞在 `content_main` 内部会被 flex 挤成一行；crop-hook 真图 → Vue 坐标还原 → 居中近似三层降级，徽标颜色标可信度） |
+| `entrypoints/wechat.content.ts` | 微信编辑器侧全部逻辑（隔离世界、`document_idle`）：侧栏面板「微信草稿箱」（内嵌 `#js_side_article_list`，宽度对齐侧栏原生卡片——`all:unset` 块级默认占满容器宽会戳出侧栏；结构 = 头部行〔左 logo+标题，右「清空」按钮=**清空暂存区**（只抹 pendingInject，≠「清空编辑器」），仅在有暂存时显示；下缘灰色分界线**贯穿整卡**（负 margin 抵掉面板 padding）〕+ 封面行〔**pendingInject 在 expubgo 发送那一刻定格，编辑器后续怎么改都不影响**：大图 2.35:1（flex:1）+ 小图 1:1 **等高并排**（stretch + aspect-ratio 反推宽），无封面=居中灰字「无封面」，坐标缺失=官方居中规则本地渲染，零文字标注〕+ 标题/副标题〔两行省略〕+ 按钮列〔清空编辑器上 / 一键导入下〕+ 操作反馈区〔自管，3 秒自清〕）+ 正文写入双路线（JSAPI 优先 / DOM+代码锁回退）+ 保存钩子 + 导入封面域名护栏 + 清空编辑器尽力移除封面 + 方形封面（1:1）只读预览卡〔挂在「封面和摘要」组 `content_main` 之后整行——塞在 `content_main` 内部会被 flex 挤成一行；这才是**编辑器实时状态**的镜像（crop-hook 真图 → Vue 坐标还原 → 居中近似三层降级，徽标颜色标可信度），与面板快照语义不同〕 |
 | `public/` | 原样拷贝进产物根：`_locales/`（zh_CN/en 文案，商店语言识别源）+ `icons/`（16/32/48/128 PNG，manifest 引用） |
 | `dev/` | 开发工具，不打包：`icon.svg` 矢量源、`render-icon.html` 图标栅格化（输出到 `public/icons/`）、`store-assets/` 商店上架素材（见其目录内 README） |
 
@@ -51,7 +51,23 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 - **导入后 pendingInject 故意保留**（可反复导入），「取消暂存」按钮才是显式清除；不要改成自动清。
 - 旧版 UEditor 选择器（`#title` / `#digest` / `.edui-body-container`）保留作兜底，别删。
 
+## 微信图床防盗链：原理与方案谱系（本插件 DNR 的定位）
+
+**原理**：mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为微信自家域（`https://mp.weixin.qq.com/` 等）→ 200；**非空且不在白名单**（如 `http://localhost:6768`）→ 403 / 占位图；**空 Referer 目前放行**（社区多方实证，这也是「裂图右键用地址栏打开反而能看到」的原因——地址栏直开不带 Referer）。但「空放行」是平台策略选择而非承诺、可能收紧——所以本插件注入的是**合法 mp Referer**，不依赖空放行。
+
+**方案谱系**（临时偏方 → 本插件）：
+
+1. 页面加 `<meta name="referrer" content="no-referrer">`——最流行的民间偏方（靠空 Referer 放行），只改页面自身；本项目**否决**：定则是页面零配置、防盗链插件全责（2026-10-09），且它依赖「空放行」这一不受承诺的行为。
+2. 第三方图片代理（images.weserv.nl 等）——改写 img URL 经外部服务代取；依赖第三方、图片 URL 外泄，否决。
+3. 服务端代理/转存——最稳但要基础设施，违背「助力不另起炉灶」。
+4. **ModHeader 类扩展（用户曾用过的临时方案）**——浏览器层手动改写请求头：MV2 时代走 `webRequest.onBeforeSendHeaders`，MV3 就是 `declarativeNetRequest.modifyHeaders`；按域名规则把发往 mmbiz 的请求 Referer 设为 `https://mp.weixin.qq.com/`（或置空）。原理上与本插件**完全同层**——都是在请求离开浏览器网络栈之前改头。痛点：手动配置、容易忘了关（全局伪造 Referer 的隐私/安全面）、换机不可复制、无生效自证。
+5. **本插件方案 = 自动化·收敛版 ModHeader**：同是 DNR `modifyHeaders(set Referer)`，但四重收敛——仅 mmbiz 两域、仅 image/xmlhttprequest/other 三类资源、initiator 白名单（`lib/referer-rules.ts`）只放自发页面、会话级规则 + background 注册后回读自证（service worker console 一行定案）。另有 Chromium 实测行为补丁：**页面自带的 Referer 盖不过 DNR set**（2026-10-06），由 `expubgo.content.ts` 以 `allFrames` 在 `document_start` 逐帧注入 no-referrer，先把请求整理成「无 Referer」状态，DNR 再 set 合法值——iframe 里的文章（网络中继/fkg 公众号视图）因此也要逐帧覆盖。
+
+参考：[SegmentFault：前端解决第三方图片防盗链的办法](https://segmentfault.com/a/1190000019425093)、[CSDN：解决微信图片加载防盗链](https://blog.csdn.net/dx_shendu/article/details/105816216)、[掘金：ReferrerPolicy 解决防盗链](https://juejin.cn/post/7360499370012655679)、[CSDN：ModHeader 绕过防盗链](https://blog.csdn.net/weixin_30328063/article/details/95924248)。
+
 ## 编码约定
+
+- **提交纪律（2026-10-09 定则）**：每次会话结束前**自动 git commit**，无需用户点名；提交前**不必**先跑 lint / `pnpm compile`——快速提交优先，需要 lint 或类型检查时用户会明确说。AGENTS.md 自身的更新照常入库；跨仓库的改动（expubgo 主项目等）同样适用。
 
 - **注释一律用中文**，详细标注（0.4.0 起弃用英文注释）；文件头注释写明职责 + 实测结论/坑，这是本项目的主要文档——保持这个结构。
 - **类型与空值判断统一用 [es-toolkit](https://es-toolkit.slash.me/)，禁止 lodash**（对齐 expubgo 项目规范）：

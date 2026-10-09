@@ -376,10 +376,16 @@ export default defineContentScript({
     interface PanelRefs {
       panel: HTMLDivElement
       status: HTMLDivElement
+      snapshotText: HTMLDivElement
+      titleText: HTMLDivElement
+      subtitleText: HTMLDivElement
       btn: HTMLButtonElement
-      coverInput: HTMLInputElement
-      btnSetCover: HTMLButtonElement
-      btnSetCoverRandom: HTMLButtonElement
+      btnClear: HTMLButtonElement
+      btnClearPending: HTMLButtonElement
+      bigShot: HTMLDivElement
+      smallShot: HTMLDivElement
+      bigEmpty: HTMLSpanElement
+      smallEmpty: HTMLSpanElement
     }
 
     function createSidePanel() {
@@ -394,40 +400,87 @@ export default defineContentScript({
       panel.style.background = '#fff'
       panel.style.border = '1px solid #e7e7eb'
       panel.style.borderRadius = '4px'
-      panel.style.padding = '14px'
+      panel.style.padding = '10px'
       panel.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
       panel.style.fontSize = '12px'
       panel.style.color = '#333'
 
-      // 头部行：图标（expubgo logo）+ ExPubGo微信助手
+      // 头部行：左 = 图标 + 微信草稿箱；右 = 「清空」= 清空暂存区（≠ 操作列
+      // 里的「清空编辑器」——前者只抹 pendingInject，编辑器内容不动）。
+      // 头部与正文以灰色分界线隔开
       const header = document.createElement('div')
-      header.style.cssText = `display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:#333;margin-bottom:4px;`
+      // 间距栅格统一 10px 基准：面板 padding、块间距、块内 gap 全部 10px
+      header.style.cssText = `display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:#333;margin:0 -10px 10px;padding:0 10px 10px;border-bottom:1px solid #e7e7eb;`
       header.innerHTML = `
         <svg width="16" height="16" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">
           <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
           <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
           <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
         </svg>
-        ExPubGo微信助手
+        <span>微信草稿箱</span>
       `
+      const btnClearPending = document.createElement('button')
+      btnClearPending.type = 'button'
+      btnClearPending.textContent = '清空'
+      btnClearPending.title = '清空暂存区（编辑器内容不动）'
+      btnClearPending.style.cssText = `
+        margin-left:auto;border:none;background:none;padding:3px 8px;
+        font-size:11px;color:#999;font-weight:400;font-family:inherit;
+        line-height:1;cursor:pointer;border-radius:4px;transition:color .2s;
+      `
+      btnClearPending.onmouseenter = () => { btnClearPending.style.color = '#fa5151' }
+      btnClearPending.onmouseleave = () => { btnClearPending.style.color = '#999' }
+      header.appendChild(btnClearPending)
 
-      // 状态区（暂存文章信息 / 导入结果）
+      // 操作反馈区（导入/清空结果文案，由各操作流程自管，refreshStatus 不碰）。
+      // 放在面板底部：反馈出现时不挤压上方的快照（标题/副标题/封面）
       const status = document.createElement('div')
-      status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-bottom:12px;min-height:32px;word-break:break-all;`
-      status.textContent = '读取暂存数据…'
+      status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:10px;min-height:0;word-break:break-all;`
+      status.textContent = ''
 
-      // 按钮行：底部右侧三个——清空编辑器 / 取消暂存（白底次级）+ 一键导入
-      //（主按钮）；无数据时主按钮灰置
-      const btnRow = document.createElement('div')
-      btnRow.style.cssText = `display:flex;justify-content:flex-end;align-items:center;gap:8px;`
+      // 快照文字区：标题 + 副标题（pendingInject 定格，与封面快照同语义；
+      // 各最多两行省略，无暂存时整块隐藏）
+      const mkClampText = (fontSize: number, color: string, weight: number) => {
+        const el = document.createElement('div')
+        el.style.cssText = `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:${fontSize}px;line-height:1.5;color:${color};font-weight:${weight};word-break:break-all;`
+        return el
+      }
+      const snapshotText = document.createElement('div')
+      // 标题/副标题块（封面行之下，整宽）：初始 display:none，有文字时置 flex。
+      // 间距栅格统一：块间 10px / 块内 8px（与 coverRow、buttonCol 一致）
+      snapshotText.style.cssText = `flex-direction:column;gap:10px;margin-bottom:10px;display:none;`
+      const titleText = mkClampText(13, '#333', 600)
+      const subtitleText = mkClampText(11, '#999', 400)
 
+      // 封面快照（零文字标注）：大图 2.35:1 + 小图 1:1 **等高并排**。等高由
+      // 算术保证：行宽 W、行高 H 满足 2.35H + H + gap(10px) = W，故小图宽
+      // 直接取 calc((100% - 10px)/3.35)（= H），大图 flex:1 吃剩余（= 2.35H），
+      // 两图比例恒成立、高度恒相等。数据 = 暂存快照（pendingInject.cover 在
+      // expubgo 发送那一刻定格；渲染在 refreshStatus）。无封面=居中灰字占位
+      const mkShot = (extra: string) => {
+        const el = document.createElement('div')
+        el.style.cssText = `display:flex;align-items:center;justify-content:center;${extra}background:#f2f2f2 no-repeat;border-radius:3px;border:1px solid #eee;`
+        const empty = document.createElement('span')
+        empty.style.cssText = `font-size:11px;color:#bbb;`
+        empty.textContent = '无封面'
+        el.appendChild(empty)
+        return { el, empty }
+      }
+      const big = mkShot(`flex:1;min-width:0;aspect-ratio:2.35/1;`)
+      const bigShot = big.el
+      const bigEmpty = big.empty
+      const small = mkShot(`flex-shrink:0;width:calc((100% - 10px)/3.35);aspect-ratio:1/1;`)
+      const smallShot = small.el
+      const smallEmpty = small.empty
+
+      // 操作列（小图右侧）：清空编辑器（次，上）→ 一键导入（主，下）
       const mkSecondaryBtn = (text: string) => {
         const b = document.createElement('button')
         b.type = 'button'
         b.textContent = text
         b.style.cssText = `
           display:inline-flex;align-items:center;justify-content:center;
-          height:36px;padding:0 18px;
+          width:100%;height:34px;padding:0 10px;
           border:1px solid #dcdcdc;border-radius:4px;
           background:#fff;color:#666;font-size:13px;font-weight:500;
           cursor:pointer;font-family:inherit;line-height:1;
@@ -438,15 +491,13 @@ export default defineContentScript({
         return b
       }
       const btnClear = mkSecondaryBtn('清空编辑器')
-      btnClear.style.marginRight = 'auto' // auto 外边距把它钉在左侧，行内其余仍右对齐
-      const btnCancel = mkSecondaryBtn('取消暂存')
 
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.textContent = '一键导入'
       btn.style.cssText = `
         display:inline-flex;align-items:center;justify-content:center;
-        height:36px;padding:0 18px;
+        width:100%;height:36px;padding:0 10px;
         border:none;border-radius:4px;
         background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
         cursor:not-allowed;font-family:inherit;line-height:1;
@@ -455,55 +506,28 @@ export default defineContentScript({
       btn.disabled = true
       btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
       btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
-      btnRow.appendChild(btnClear)
-      btnRow.appendChild(btnCancel)
-      btnRow.appendChild(btn)
 
-      // 封面实验区（默认折叠——侧栏空间宝贵，实验不常用，点标题展开）：
-      // 验证官方 JSAPI mp_editor_change_cover 链路——粘贴 mmbiz 图链直接设为
-      // 大图封面（不传裁剪坐标 = 微信自动居中裁剪 2.35:1 与 1:1）。将来
-      // expubgo 侧随「发送至插件」带 coverUrl 后由「一键导入」统一调用同一
-      // 路径，此实验入口届时并入正式流程或移除。
-      const coverLab = document.createElement('div')
-      coverLab.style.cssText = `margin:0 0 12px;padding-top:10px;border-top:1px dashed #e7e7eb;`
-      const coverLabToggle = document.createElement('div')
-      coverLabToggle.style.cssText = `display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#666;cursor:pointer;user-select:none;`
-      const coverLabArrow = document.createElement('span')
-      coverLabArrow.textContent = '▸'
-      coverLabArrow.style.cssText = `font-size:9px;color:#999;`
-      const coverLabTitle = document.createElement('span')
-      coverLabTitle.textContent = '封面实验（点此展开）'
-      coverLabToggle.appendChild(coverLabArrow)
-      coverLabToggle.appendChild(coverLabTitle)
-      const coverLabBody = document.createElement('div')
-      coverLabBody.style.cssText = `display:none;padding-top:8px;`
-      coverLabToggle.onclick = () => {
-        const collapsed = coverLabBody.style.display === 'none'
-        coverLabBody.style.display = collapsed ? 'block' : 'none'
-        coverLabArrow.textContent = collapsed ? '▾' : '▸'
-      }
-      const coverInput = document.createElement('input')
-      coverInput.type = 'text'
-      coverInput.placeholder = '粘贴 mmbiz 图链；留空 = 重设当前封面'
-      coverInput.style.cssText = `box-sizing:border-box;width:100%;height:30px;padding:0 8px;border:1px solid #dcdcdc;border-radius:4px;font-size:12px;color:#333;outline:none;margin-bottom:6px;font-family:inherit;`
-      const btnSetCover = mkSecondaryBtn('设置大图封面（自动居中裁剪）')
-      btnSetCover.style.width = '100%'
-      // 随机方块裁剪实验：验证 picCrop_1_1 自定义坐标是否真被微信执行——
-      // 随机位置的正方形（按原图宽高比保证方形），成功则方图预览也应偏移
-      const btnSetCoverRandom = mkSecondaryBtn('随机方块裁剪实验（picCrop_1_1）')
-      btnSetCoverRandom.style.width = '100%'
-      btnSetCoverRandom.style.marginTop = '6px'
-      coverLabBody.appendChild(coverInput)
-      coverLabBody.appendChild(btnSetCover)
-      coverLabBody.appendChild(btnSetCoverRandom)
-      coverLab.appendChild(coverLabToggle)
-      coverLab.appendChild(coverLabBody)
+      // 正文装配：封面行（大图 + 小图等高并排）→ 标题/副标题 → 按钮列
+      //（清空编辑器上 / 一键导入下）→ 操作反馈
+      const coverRow = document.createElement('div')
+      coverRow.style.cssText = `display:flex;gap:10px;align-items:stretch;margin-bottom:10px;`
+      coverRow.appendChild(bigShot)
+      coverRow.appendChild(smallShot)
+
+      snapshotText.appendChild(titleText)
+      snapshotText.appendChild(subtitleText)
+
+      const buttonCol = document.createElement('div')
+      buttonCol.style.cssText = `display:flex;flex-direction:column;gap:10px;`
+      buttonCol.appendChild(btnClear)
+      buttonCol.appendChild(btn)
 
       panel.appendChild(header)
+      panel.appendChild(coverRow)
+      panel.appendChild(snapshotText)
+      panel.appendChild(buttonCol)
       panel.appendChild(status)
-      panel.appendChild(coverLab)
-      panel.appendChild(btnRow)
-      return { panel, status, btn, btnClear, btnCancel, coverInput, btnSetCover, btnSetCoverRandom }
+      return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
     }
 
     /** 切换按钮可用态：有暂存 = 微信绿可点；无 = 灰置 */
@@ -520,16 +544,50 @@ export default defineContentScript({
       }
     }
 
-    async function refreshStatus(status: HTMLDivElement, btn: HTMLButtonElement | null) {
+    /** 刷新快照（标题/副标题/封面）+ 导入按钮可用态 + 头部「清空」按钮显隐。
+        全部只依赖 storage 里的 pendingInject——快照在 expubgo 发送那一刻定格，
+        编辑器后续怎么改都与这里无关；操作反馈区（status）由各操作流程自管 */
+    async function refreshStatus(btn: HTMLButtonElement | null) {
       const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
       if (pendingInject) {
+        // 头部「清空」= 清空暂存区，只在有暂存时有意义
+        if (panelRefs) panelRefs.btnClearPending.style.display = ''
+        // 快照文字：标题（两行省略）+ 副标题（两行省略）——textContent 赋值天然防注入
+        if (panelRefs) {
+          panelRefs.titleText.textContent = pendingInject.title ?? ''
+          panelRefs.subtitleText.textContent = pendingInject.subtitle ?? ''
+          const hasText = (pendingInject.title ?? '') !== '' || (pendingInject.subtitle ?? '') !== ''
+          panelRefs.snapshotText.style.display = hasText ? 'flex' : 'none'
+        }
         const age = Math.floor((Date.now() - pendingInject.timestamp) / 1000)
         const ageStr = age < 60 ? `${age}秒前` : `${Math.floor(age / 60)}分钟前`
-        const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-        status.innerHTML = `<span style="display:inline-block;margin-top:6px;padding:2px 10px;border-radius:999px;background:#1565C0;color:#fff;font-size:12px;font-weight:500;line-height:1.4;vertical-align:1px;">就绪</span> <strong style="color:#1565C0;font-size:13px;">${esc(defaultTo(pendingInject.title?.slice(0, 16), ''))}</strong><span style="display:block;color:#aaa;font-size:11px;margin-top:6px;">${ageStr}前已暂存至插件</span>`
+        console.info(`[expubgo-panel] 暂存就绪：《${pendingInject.title ?? ''}》· ${ageStr}前`)
+        // 封面快照：pendingInject.cover 的归一化坐标 + 原图本地渲染（与微信
+        // crop 几何一致；坐标缺失 = 官方默认居中）。无封面 = 居中灰字占位
+        if (panelRefs) {
+          const cover = pendingInject.cover
+          if (cover?.oriImgUrl) {
+            applyCropBackground(panelRefs.bigShot, cover.oriImgUrl, normalizeCrop(cover.picCrop_235_1))
+            applyCropBackground(panelRefs.smallShot, cover.oriImgUrl, normalizeCrop(cover.picCrop_1_1))
+            panelRefs.bigEmpty.style.display = 'none'
+            panelRefs.smallEmpty.style.display = 'none'
+          } else {
+            panelRefs.bigShot.style.backgroundImage = 'none'
+            panelRefs.smallShot.style.backgroundImage = 'none'
+            panelRefs.bigEmpty.style.display = ''
+            panelRefs.smallEmpty.style.display = ''
+          }
+        }
         if (btn) setBtnEnabled(btn, true)
       } else {
-        status.textContent = '暂无暂存数据'
+        if (panelRefs) {
+          panelRefs.btnClearPending.style.display = 'none'
+          panelRefs.snapshotText.style.display = 'none'
+          panelRefs.bigShot.style.backgroundImage = 'none'
+          panelRefs.smallShot.style.backgroundImage = 'none'
+          panelRefs.bigEmpty.style.display = ''
+          panelRefs.smallEmpty.style.display = ''
+        }
         if (btn) setBtnEnabled(btn, false)
       }
     }
@@ -623,8 +681,8 @@ export default defineContentScript({
         status.style.color = '#1976D2'
         // 封面若被移除，方图预览同步隐藏（sync 内部自判有无封面）
         if (coverOutcome === 'removed') void syncSquarePreview()
-        // 3 秒后恢复状态区的常规显示（暂存胶囊 / 「无数据」）
-        setTimeout(() => void refreshStatus(status, null), 3000)
+        // 反馈自清（暂存胶囊/封面快照是独立区域，不受影响）
+        setTimeout(() => { status.textContent = '' }, 3000)
       } catch (err) {
         console.error('[expubgo-clear]', err)
         status.textContent = `清空失败：${(err as Error).message}`
@@ -636,12 +694,11 @@ export default defineContentScript({
     async function doCancelPending(status: HTMLDivElement, btn: HTMLButtonElement) {
       try {
         await browser.storage.local.remove(STORAGE_KEY_PENDING)
-        // 先让按钮/状态落定（storage 事件也会触发一次刷新），再写操作反馈文案
-        await refreshStatus(status, btn)
+        // 先让胶囊/快照/按钮落定（storage 事件也会触发一次刷新），再写反馈
+        await refreshStatus(btn)
         status.textContent = '已取消暂存（编辑器内容未动）'
         status.style.color = '#1976D2'
-        // 3 秒后恢复状态区的常规显示（暂存胶囊 / 「无数据」）
-        setTimeout(() => void refreshStatus(status, null), 3000)
+        setTimeout(() => { status.textContent = '' }, 3000)
       } catch (err) {
         console.error('[expubgo-cancel]', err)
         status.textContent = `取消失败：${(err as Error).message}`
@@ -748,7 +805,8 @@ export default defineContentScript({
         setTimeout(() => {
           btn.textContent = original
           btn.disabled = false
-          void refreshStatus(status, btn)
+          status.textContent = ''
+          void refreshStatus(btn)
         }, 3000)
       } catch (err) {
         console.error('[expubgo-import]', err)
@@ -756,110 +814,6 @@ export default defineContentScript({
         status.style.color = '#C62828'
         btn.textContent = original
         btn.disabled = false
-      }
-    }
-
-    /** 读取图片原始尺寸（隔离世界里 new Image 加载；mmbiz 图链的防盗链由
-     *  background 的 DNR 规则补 Referer 解决，页面上下文本就能加载） */
-    function loadImageDims(url: string): Promise<{ w: number; h: number } | null> {
-      return new Promise((resolve) => {
-        const img = new Image()
-        const timer = setTimeout(() => { img.src = ''; resolve(null) }, 8000)
-        img.onload = () => { clearTimeout(timer); resolve({ w: img.naturalWidth, h: img.naturalHeight }) }
-        img.onerror = () => { clearTimeout(timer); resolve(null) }
-        img.src = url
-      })
-    }
-
-    /** 实验：官方 JSAPI mp_editor_change_cover 直接设置大图封面。只收微信
-     *  图床（*.qpic.cn）http(s) 链接（外链先转 mmbiz 的结论见研究记录）。
-     *  两种模式：
-     *  - center：不传 picCrop_* = 微信按默认规则自动居中裁剪（输入留空 =
-     *    拿当前封面 URL 重设一遍，自证链路）
-     *  - random-square：先读原图尺寸，随机挑一个**真正的正方形**窗口（横图
-     *    随机水平偏移、竖图随机垂直偏移）作为 picCrop_1_1 传入——验证自定义
-     *    裁剪坐标是否被微信服务端执行（成功的话方图预览也应偏移到同位置）
-     *  成功后手动补一次方图预览同步——DOM observer 也会触发，这里是兜底。 */
-    async function doSetCover(input: HTMLInputElement, status: HTMLDivElement, mode: 'center' | 'random-square' = 'center') {
-      try {
-        let url = input.value.trim()
-        if (!url) {
-          url = extractBgUrl(document.querySelector('#js_cover_area .js_cover_preview_new'))
-          if (!url) {
-            status.textContent = '当前没有封面可复用，请粘贴一个 mmbiz 图链'
-            status.style.color = '#C62828'
-            return
-          }
-          console.info('[expubgo-cover] 实验输入为空，复用当前封面 URL：', url)
-        }
-        let parsed: URL
-        try { parsed = new URL(url) } catch {
-          status.textContent = '封面链接格式不合法'
-          status.style.color = '#C62828'
-          return
-        }
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          status.textContent = '封面链接仅支持 http/https'
-          status.style.color = '#C62828'
-          return
-        }
-        if (parsed.hostname !== 'qpic.cn' && !parsed.hostname.endsWith('.qpic.cn')) {
-          status.textContent = '实验仅接受微信图床（*.qpic.cn）链接——外链请先转存 mmbiz'
-          status.style.color = '#C62828'
-          return
-        }
-
-        // 随机方块模式：先拿原图尺寸，再随机一个正方形窗口
-        let picCrop1_1: number[] | undefined
-        if (mode === 'random-square') {
-          status.textContent = '读取原图尺寸…'
-          status.style.color = '#1976D2'
-          const dims = await loadImageDims(url)
-          if (!dims || dims.w <= 0 || dims.h <= 0) {
-            status.textContent = '原图尺寸读取失败（图片加载超时/防盗链？）'
-            status.style.color = '#C62828'
-            return
-          }
-          // 归一化坐标下的正方形：宽占比 s.t. (x2-x1)*W == (y2-y1)*H——
-          // 横图高度占满随机水平偏移，竖图宽度占满随机垂直偏移，方图唯一解
-          const round4 = (v: number) => Math.round(v * 10000) / 10000
-          if (dims.w >= dims.h) {
-            const frac = dims.h / dims.w
-            const x1 = Math.random() * (1 - frac)
-            picCrop1_1 = [round4(x1), 0, round4(x1 + frac), 1]
-          } else {
-            const frac = dims.w / dims.h
-            const y1 = Math.random() * (1 - frac)
-            picCrop1_1 = [0, round4(y1), 1, round4(y1 + frac)]
-          }
-          console.info(`[expubgo-cover] 随机方块：原图 ${dims.w}×${dims.h}，picCrop_1_1 =`, picCrop1_1)
-        }
-
-        status.textContent = mode === 'random-square' ? '正在按随机方块裁剪设置…' : '正在调用 change_cover…'
-        status.style.color = '#1976D2'
-        const apiParam: Record<string, unknown> = { oriImgUrl: url }
-        if (isNotNil(picCrop1_1)) apiParam.picCrop_1_1 = picCrop1_1
-        const result = await invokeMpEditorApi('mp_editor_change_cover', { ...apiParam }, 10000)
-        if (result.ok) {
-          if (mode === 'random-square') {
-            const c = picCrop1_1 ?? []
-            status.textContent = `✓ 随机方块已设置 [${c.join(', ')}]——对比方图预览偏移位置`
-          } else {
-            status.textContent = '✓ 封面已设置（自动居中裁剪）——看大图与方图预览是否联动'
-          }
-          status.style.color = '#2E7D32'
-          console.info('[expubgo-cover] change_cover 成功', result.value)
-          setTimeout(() => void syncSquarePreview(), 800)
-          setTimeout(() => void refreshStatus(status, null), 6000)
-        } else {
-          status.textContent = `封面设置失败：${defaultTo(result.error, '未知错误')}`
-          status.style.color = '#C62828'
-          console.warn('[expubgo-cover] change_cover 失败', result.error)
-        }
-      } catch (err) {
-        console.error('[expubgo-cover]', err)
-        status.textContent = `封面实验异常：${(err as Error).message}`
-        status.style.color = '#C62828'
       }
     }
 
@@ -871,7 +825,7 @@ export default defineContentScript({
       const sideList = document.querySelector('#js_side_article_list')
       if (!sideList) return
       if (document.getElementById(EXPUB_PANEL_ID)) return
-      const { panel, status, btn, btnClear, btnCancel, coverInput, btnSetCover, btnSetCoverRandom } = createSidePanel()
+      const { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty } = createSidePanel()
       // 宽度对齐侧栏原生卡片（实测坑：all:unset 后的块级面板默认占满容器
       // 宽，比卡片宽一圈、戳出侧栏挡住相邻区域）——读「新建内容」卡片的
       // 实际宽度跟随；读不到时退回保守固定值
@@ -889,11 +843,10 @@ export default defineContentScript({
       }
       btn.onclick = () => void doImport(btn, status)
       btnClear.onclick = () => void doClearEditor(status)
-      btnCancel.onclick = () => void doCancelPending(status, btn)
-      btnSetCover.onclick = () => void doSetCover(coverInput, status, 'center')
-      btnSetCoverRandom.onclick = () => void doSetCover(coverInput, status, 'random-square')
-      panelRefs = { panel, status, btn, coverInput, btnSetCover, btnSetCoverRandom }
-      void refreshStatus(status, btn)
+      // 头部右上角「清空」= 清空暂存区（只抹 pendingInject，编辑器内容不动）
+      btnClearPending.onclick = () => void doCancelPending(status, panelRefs?.btn ?? btn)
+      panelRefs = { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
+      void refreshStatus(btn)
     }
 
     /**
@@ -905,8 +858,8 @@ export default defineContentScript({
       const change = changes[STORAGE_KEY_PENDING]
       if (area !== 'local' || !change) return
       if (!panelRefs || !document.getElementById(EXPUB_PANEL_ID)) return
-      const { panel, status, btn } = panelRefs
-      void refreshStatus(status, btn)
+      const { panel, btn } = panelRefs
+      void refreshStatus(btn)
       if (change.newValue) {
         // 新数据到达：边框绿色闪烁两下
         panel.style.transition = 'box-shadow .4s'
@@ -1119,15 +1072,44 @@ export default defineContentScript({
       squareRefs = null
     }
 
+    interface SquareRender {
+      url: string
+      crop?: number[]
+      label: string
+      tone: 'green' | 'blue' | 'amber'
+    }
+
+    /** 三层探测决策（crop-hook 真图 > vue-state 坐标/URL > 大图近似居中），
+        返回渲染数据——编辑器内嵌方图预览卡与侧栏面板「小图」镜像共用同源 */
+    async function computeSquareRender(bigUrl: string): Promise<SquareRender> {
+      const probe = await queryCoverProbe()
+      console.info('[expubgo-cover] 探测来源:', probe.source)
+      // 1. 微信亲手生成的真方图（用户本会话在裁剪弹窗确认过）
+      if (probe.source === 'crop-hook' && isString(probe.squareUrl) && probe.squareUrl.length > 0) {
+        return { url: probe.squareUrl, label: '微信生成方图', tone: 'green' }
+      }
+      // 2. Vue 状态：方图 URL / 坐标还原 / 原图居中 / 宽图近似
+      const picked = pickVueCover(probe)
+      if (picked) {
+        if (picked.kind === 'square-url') return { url: picked.url, label: '微信方图（草稿数据）', tone: 'green' }
+        if (picked.kind === 'origin-crop') return { url: picked.url, crop: picked.crop, label: '按 1:1 裁剪坐标还原', tone: 'blue' }
+        if (picked.kind === 'origin-center') return { url: picked.url, label: '原图居中裁剪（默认规则）', tone: 'blue' }
+        return { url: picked.url, label: '近似（2.35 图居中）', tone: 'amber' }
+      }
+      // 3. 降级：大图预览图（本身已是 2.35 裁剪版）居中裁剪近似
+      return { url: bigUrl, label: '近似（2.35 图居中）', tone: 'amber' }
+    }
+
     async function syncSquarePreview() {
       try {
         const coverArea = document.querySelector('#js_cover_area')
-        // 只在头条图文模式（2.35:1 主封面）注入；次要图文微信自显方图
+        // 编辑器内嵌方图卡：仅头条图文模式注入（次要图文微信自显方图），
+        // 且要求已设封面（大图预览有 URL）。侧栏面板的封面快照与此无关
+        //（快照只随 storage 的 pendingInject 变化，见 refreshStatus）
         if (!coverArea || !coverArea.classList.contains('setting-group__cover_primary')) {
           removeSquarePreview()
           return
         }
-        // 没设封面（大图预览无 URL）就不显示
         const bigUrl = extractBgUrl(coverArea.querySelector('.js_cover_preview_new'))
         if (!bigUrl) {
           removeSquarePreview()
@@ -1135,29 +1117,7 @@ export default defineContentScript({
         }
         const refs = ensureSquarePreviewMounted()
         if (!refs) return
-        const probe = await queryCoverProbe()
-        console.info('[expubgo-cover] 探测来源:', probe.source)
-        // 1. 微信亲手生成的真方图（用户本会话在裁剪弹窗确认过）
-        if (probe.source === 'crop-hook' && isString(probe.squareUrl) && probe.squareUrl.length > 0) {
-          renderSquarePreview(refs, { url: probe.squareUrl, label: '微信生成方图', tone: 'green' })
-          return
-        }
-        // 2. Vue 状态：方图 URL / 坐标还原 / 原图居中 / 宽图近似
-        const picked = pickVueCover(probe)
-        if (picked) {
-          if (picked.kind === 'square-url') {
-            renderSquarePreview(refs, { url: picked.url, label: '微信方图（草稿数据）', tone: 'green' })
-          } else if (picked.kind === 'origin-crop') {
-            renderSquarePreview(refs, { url: picked.url, crop: picked.crop, label: '按 1:1 裁剪坐标还原', tone: 'blue' })
-          } else if (picked.kind === 'origin-center') {
-            renderSquarePreview(refs, { url: picked.url, label: '原图居中裁剪（默认规则）', tone: 'blue' })
-          } else {
-            renderSquarePreview(refs, { url: picked.url, label: '近似（2.35 图居中）', tone: 'amber' })
-          }
-          return
-        }
-        // 3. 降级：大图预览图（本身已是 2.35 裁剪版）居中裁剪近似
-        renderSquarePreview(refs, { url: bigUrl, label: '近似（2.35 图居中）', tone: 'amber' })
+        renderSquarePreview(refs, await computeSquareRender(bigUrl))
       } catch (err) {
         console.warn('[expubgo-cover]', err)
         removeSquarePreview()

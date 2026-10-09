@@ -9,6 +9,12 @@
  * 目标 URL，且按 scheme 匹配——这正是 wxt.config.ts 里所有 host 条目都用
  * `*://` 通配的原因（0.3.3 的教训：mmbiz 只写 https 时，http 图链的改写
  * 被静默忽略，全部命中防盗链占位图）。
+ *
+ * 补充定则（2026-10-09，实测）：DNR 的 modifyHeaders(set) **盖不过页面自带的
+ * Referer**——页面若按默认策略发出 Referer: http://localhost:6768，该值直达
+ * 图床即 403。因此本规则的生效前提 = 页面请求不带 Referer，由
+ * entrypoints/expubgo.content.ts 在 document_start 注入 no-referrer meta 保证
+ * （页面 index.html 零配置；防盗链插件全责）。
  */
 import type { Browser } from 'wxt/browser'
 
@@ -26,6 +32,11 @@ export const INITIATOR_ALLOWLIST: string[] = [
 // modifyHeaders 的正确形状：action.requestHeaders[]，每项 { header, operation: 'set', value }。
 // 不存在 setRequestHeaders 这个属性——曾写错导致规则从未注册成功（updateSessionRules
 // 报 Unexpected property，getSessionRules() 恒为 []，Referer 从未被改写）。
+//
+// resourceTypes 三类的由来：'image' 覆盖 <img>/CSS 图；'xmlhttprequest' 覆盖
+// JS/canvas 取图（blob 化再绘制的查看器）；'other' 兜底混合场景。iframe 内的
+// <img> 本身仍是 'image'——帧不是资源类型问题，帧的问题在 expubgo.content.ts
+// 的 allFrames 注入解决（initiator = iframe 文档 origin，已在白名单）。
 export const REFERER_RULES: Browser.declarativeNetRequest.Rule[] = [
   {
     id: 1,
@@ -33,7 +44,7 @@ export const REFERER_RULES: Browser.declarativeNetRequest.Rule[] = [
     condition: {
       requestDomains: ['mmbiz.qpic.cn'],
       initiatorDomains: INITIATOR_ALLOWLIST,
-      resourceTypes: ['image'],
+      resourceTypes: ['image', 'xmlhttprequest', 'other'],
     },
     action: {
       type: 'modifyHeaders',
@@ -48,7 +59,7 @@ export const REFERER_RULES: Browser.declarativeNetRequest.Rule[] = [
     condition: {
       requestDomains: ['mmbiz.qlogo.cn'],
       initiatorDomains: INITIATOR_ALLOWLIST,
-      resourceTypes: ['image'],
+      resourceTypes: ['image', 'xmlhttprequest', 'other'],
     },
     action: {
       type: 'modifyHeaders',

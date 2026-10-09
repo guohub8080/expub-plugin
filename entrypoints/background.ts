@@ -37,7 +37,12 @@ export default defineBackground(async () => {
         removeRuleIds: REFERER_RULES.map(r => r.id),
         addRules: REFERER_RULES,
       })
-      console.log('[expubgo-helper] 防盗链 Referer 规则已注册（qpic/qlogo 图片）')
+      // 注册后回读验证并把结果打进 SW 控制台——排查裂图时看这行即可定案
+      const registered = await browser.declarativeNetRequest.getSessionRules()
+      console.log(
+        `[expubgo-helper] 防盗链 Referer 规则已注册并回读验证：${registered.length} 条`
+        + `（mmbiz.qpic.cn / mmbiz.qlogo.cn，initiator 白名单见 lib/referer-rules.ts）`,
+      )
     } catch (err) {
       console.error('[expubgo-helper] 规则注册失败:', err)
     }

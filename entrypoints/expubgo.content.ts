@@ -3,8 +3,18 @@
  * 逻辑不变）。文件名遵循 WXT 约定 <name>.content.<ext>。
  *
  * 职责：转发器。监听 expubgo 页面「发送至插件」按钮 postMessage 出来的文章
- * 数据（标题 / 副标题 / 正文 HTML / articleId），写入 browser.storage.local 的
- * pendingInject，留给微信编辑器侧的 wechat.content.ts 消费。
+ * 数据（标题 / 副标题 / 正文 HTML / articleId / 封面载荷），写入
+ * browser.storage.local 的 pendingInject，留给微信编辑器侧的 wechat.content.ts
+ * 消费。
+ *
+ * 另一职责（document_start，先于一切子资源）：注入
+ * <meta name="referrer" content="no-referrer">。防盗链定则（2026-10-09）：
+ * 微信图床的 Referer 改写全权在插件——background 的 DNR 规则 set
+ * Referer: mp.weixin.qq.com；但 DNR 的 set **盖不过页面自带的 Referer**
+ * （2026-10-06 实测：页面默认策略发出 Referer: http://localhost:6768 直达
+ * 图床被判盗链 403，全图裂）。故链条 = 本脚本先注入 no-referrer（页面源码
+ * index.html 保持零 referrer 声明）→ 请求不带 Referer → DNR set 注入合法
+ * Referer → 图床放行。页面若自带 referrer meta，尊重之、不覆盖。
  *
  * 集成协议（v2，定义在 @lib/messages）：
  * - 入口按钮由 expubgo 外壳自带（ButtonTable 操作面板的「发送至插件」行）；
@@ -49,8 +59,32 @@ export default defineContentScript({
     '*://*.netlify.app/*',
     'file:///*',
   ],
-  runAt: 'document_idle',
+  runAt: 'document_start',
+  // allFrames：文章可能渲染在 iframe 里（网络文章中继、fkg 公众号视图等），
+  // iframe 是独立文档——顶层注入的 no-referrer meta 管不到它，其图片请求会
+  // 按默认策略自带 Referer: http://localhost:6768 发出去（DNR set 盖不过，
+  // 2026-10-09 实测）→ 图床 403 裂图。必须逐帧注入（消息通道天然按帧隔离，
+  // isSelfMessage 只认本 window，多帧监听无副作用）
+  allFrames: true,
   main() {
+    /**
+     * 防盗链前提注入（见文件头「另一职责」）。document_start 时 <head> 可能
+     * 尚未被解析出来——先补一个再插（解析器会认领现成的 head）；meta 必须
+     * 出现在任何子资源加载之前才生效，这也是 runAt 从 document_idle 提前的
+     * 唯一原因（消息监听本身早晚无所谓）。
+     */
+    function ensureNoReferrerMeta() {
+      if (document.querySelector('meta[name="referrer"]')) return
+      const meta = document.createElement('meta')
+      meta.setAttribute('name', 'referrer')
+      meta.setAttribute('content', 'no-referrer')
+      meta.setAttribute('data-expubgo', 'referrer-policy')
+      const head = document.head ?? document.documentElement.appendChild(document.createElement('head'))
+      head.insertBefore(meta, head.firstChild)
+    }
+
+    ensureNoReferrerMeta()
+
     /**
      * 同源消息守卫。硬校验是 e.source === window（必须是本脚本所在的那個
      * window）；origin 只是锦上添花的第二道保险。
