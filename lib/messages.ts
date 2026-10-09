@@ -1,21 +1,31 @@
 /**
  * lib/messages.ts —— 消息协议的单一事实源（类型 + 常量）。
  *
- * 这里承载两条通道：
+ * 这里承载三条通道：
  * 1. 与 expubgo 外壳的 postMessage 协议（**外部协议**：外壳构建「发送至插件」
  *    按钮并按此协议通信，改字段名/类型要两边同步并 bump protocolVersion）
  * 2. page-bridge.content.ts（主世界）与 wechat.content.ts（隔离世界）之间的
- *    CustomEvent 桥接协议 —— 本扩展内部使用
+ *    CustomEvent 桥接协议 —— 本扩展内部使用（JSAPI 白名单转发）
+ * 3. 方形封面预览探测（同为内部 CustomEvent，见文末）
  */
 
 // ── 1. expubgo 外壳 ⇄ 扩展（window.postMessage，同源） ──
 
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 export const MSG_INJECT = 'expubgo-plugin-inject'
 export const MSG_INJECT_ACK = 'expubgo-plugin-inject-ack'
 export const MSG_HELLO = 'expubgo-plugin-hello'
 export const MSG_HELLO_ACK = 'expubgo-plugin-hello-ack'
+
+/** 外壳随载荷发来的封面信息（微信归一化裁剪模型）——键名与官方 JSAPI
+ *  mp_editor_change_cover 的参数一一对应，插件侧原样透传即可；picCrop_* 缺失
+ *  = 该比例按微信官方规则自动居中裁剪 */
+export interface InjectCover {
+  oriImgUrl: string
+  picCrop_235_1?: number[]
+  picCrop_1_1?: number[]
+}
 
 /** 外壳随 MSG_INJECT 发来的文章载荷 */
 export interface InjectPayload {
@@ -23,6 +33,8 @@ export interface InjectPayload {
   subtitle?: string
   html: string
   articleId?: string
+  /** v3：封面信息（外壳配置了封面且校验通过时携带） */
+  cover?: InjectCover
   timestamp?: number
 }
 
@@ -58,6 +70,8 @@ export interface PendingInject {
   subtitle: string
   html: string
   articleId: string
+  /** v3：封面信息（可选；一键导入时经 mp_editor_change_cover 写入编辑器） */
+  cover?: InjectCover
   source: 'expubgo'
   timestamp: number
 }
@@ -76,11 +90,17 @@ export type MpApiName =
   | 'mp_editor_get_isready'
   | 'mp_editor_get_content'
   | 'mp_editor_set_content'
+  | 'mp_editor_change_cover'
 
 export const MP_ALLOWED_APIS: ReadonlySet<MpApiName> = new Set<MpApiName>([
   'mp_editor_get_isready',
   'mp_editor_get_content',
   'mp_editor_set_content',
+  // 官方文档化接口（MP Editor JS 拓展）：设置文章封面。参数 oriImgUrl 必填
+  //（封面原图 http 链接，示例为 mmbiz 域）；picCrop_235_1 / picCrop_1_1 裁剪
+  // 坐标可选，**不传 = 微信按默认规则自动居中裁剪两个比例**——这正是
+  // 「注入微信图链 + 自动按要求裁剪」的官方支持路径。暂仅图文消息草稿可用。
+  'mp_editor_change_cover',
 ])
 
 export interface MpInvokeRequest {
@@ -94,4 +114,42 @@ export interface MpResult {
   ok: boolean
   value?: unknown
   error?: string
+}
+
+// ── 3. 方形封面（1:1）预览探测（隔离世界 → 主世界，CustomEvent，detail = JSON 字符串） ──
+// 微信编辑器界面只显示 2.35:1 大图封面；1:1 方图在编辑期**没有独立 URL 可读**
+//（GitHub 全站搜索 + HAR 实证：数据模型 = 原图 + 裁剪坐标，真方图 URL 是用户
+// 在裁剪弹窗点「确定」时由 /cgi-bin/cropimage?action=crop_multi 服务端现场生成、
+// 只存于编辑器内存，保存草稿时才随请求体提交）。因此主世界桥接层提供两条
+// **只读**探测路径，按可信度降级：
+//   a) crop-hook：document_start 起 hook fetch/XHR，捕获 crop_multi 响应里的
+//      result[1].cdnurl —— 微信亲手生成的真 1:1 图（用户本会话裁过封面才有）
+//   b) vue-state：沿 #js_cover_area 遍历元素 __vue__ 状态，找 picCrop_1_1 /
+//      oriImgUrl / cdn_1_1_url 等键（坐标 + 原图 → 隔离世界做同款几何渲染）
+// 两路都空时由 wechat.content.ts 降级为「大图居中裁剪」近似预览。
+
+export const COVER_QUERY_EVENT = 'expubgo-cover-query'
+export const COVER_RESULT_EVENT = 'expubgo-cover-result'
+/** crop-hook 捕到新的 crop_multi 响应时由主世界主动广播（无载荷）——
+    弥补竞态：裁剪响应可能晚于大图预览的 DOM 变化到达，光靠 DOM observer
+    会停在旧方图上，收到本事件即补一次同步 */
+export const COVER_UPDATED_EVENT = 'expubgo-cover-updated'
+
+export interface CoverQuery {
+  requestId: string
+}
+
+/** 探测结果：source 标明数据来自哪一层（可信度 crop-hook > vue-state > none） */
+export interface CoverProbe {
+  source: 'crop-hook' | 'vue-state' | 'none'
+  /** crop-hook：微信服务端生成的 1:1 方图 URL */
+  squareUrl?: string
+  /** crop-hook：顺带缓存的 2.35:1 图 URL */
+  wideUrl?: string
+  /** vue-state：捞到的疑似封面状态对象（浅拷贝，只保留 string/number/array 值） */
+  vueMatches?: Record<string, unknown>[]
+}
+
+export interface CoverQueryResult extends CoverProbe {
+  requestId: string
 }

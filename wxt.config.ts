@@ -20,6 +20,18 @@ export default defineConfig({
       },
     },
   }),
+  // dev server 固定端口 3060。不配 port 时 WXT 会从 3000 起被占则顺延
+  // 3001-3010——端口每次可能漂移，排查热重载失联时极易误导。占用处理双保险：
+  // ① package.json 的 dev 脚本启动前预杀 3060 占用进程（对齐 expubgo 主项目
+  // 6768 的做法）；② strictPort: true 兜底——预杀失败时直接报错退出，绝不静默
+  // 换端口。注意：这个 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），
+  // 浏览器直接访问根路径是 404，属正常现象，不是故障。
+  dev: {
+    server: {
+      port: 3060,
+      strictPort: true,
+    },
+  },
   manifest: {
     name: '__MSG_extensionName__',
     description: '__MSG_extensionDescription__',

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wxt",
+    "dev": "lsof -ti:3060 | xargs kill -9 2>/dev/null; wxt",
     "build": "wxt build",
     "pack-zip": "wxt zip",
     "compile": "tsc --noEmit"

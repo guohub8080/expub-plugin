@@ -95,6 +95,7 @@ export default defineContentScript({
               subtitle: defaultTo(payload.subtitle, ''),
               html: payload.html,
               articleId: defaultTo(payload.articleId, ''),
+              cover: payload.cover,
               source: 'expubgo',
               timestamp: defaultTo(payload.timestamp, Date.now()),
             },

@@ -17,18 +17,27 @@
  * - 请求：document 事件 "expubgo-mp-invoke"，detail = JSON { requestId, apiName, apiParam }
  * - 响应：document 事件 "expubgo-mp-result"，detail = JSON { requestId, ok, value?, error? }
  *
+ * 另承载「方形封面（1:1）预览」的只读探测通道（协议第 3 节）：document_start
+ * 起 hook fetch/XHR 捕获 cropimage?action=crop_multi 响应（微信服务端生成的
+ * 真 1:1 方图 URL），并提供沿 #js_cover_area 遍历 __vue__ 状态的封面坐标
+ * 探测——两者都严格只读，绝不写页面任何状态。
+ *
  * 该 JSAPI 是内部未文档化接口（微信改版可能变）——调用方必须把每次调用
  * 当作可失败对待，并保留 DOM 回退路线。
  */
-import { isFunction } from 'es-toolkit/predicate'
-import { defaultTo } from 'es-toolkit/compat'
+import { isFunction, isString, isNumber, isNotNil } from 'es-toolkit/predicate'
+import { defaultTo, isArray, isPlainObject } from 'es-toolkit/compat'
 import {
   MP_INVOKE_EVENT,
   MP_RESULT_EVENT,
   MP_ALLOWED_APIS,
+  COVER_QUERY_EVENT,
+  COVER_RESULT_EVENT,
+  COVER_UPDATED_EVENT,
   type MpInvokeRequest,
   type MpResult,
   type MpApiName,
+  type CoverQueryResult,
 } from '@lib/messages'
 
 /** 编辑器内部桥接对象的形状（未文档化，仅用到部分） */
@@ -74,7 +83,8 @@ export default defineContentScript({
           }))
         } catch { /* 页面正在卸载——尽力而为 */ }
       }
-      // apiName 白名单校验：只放行 lib/messages 里列出的三个调用
+      // apiName 白名单校验：只放行 lib/messages 里列明的调用
+      //（正文三件套 + 封面 change_cover）
       if (!apiName || !MP_ALLOWED_APIS.has(apiName as MpApiName)) {
         reply({ ok: false, error: `api not allowed: ${apiName}` })
         return
@@ -101,6 +111,164 @@ export default defineContentScript({
         })
       } catch (err) {
         reply({ ok: false, error: String((err as Error)?.message || err) })
+      }
+    })
+    // ── 方形封面探测通道（只读；背景与证据链见 @lib/messages 第 3 节注释） ──
+
+    /** crop_multi 捕获缓存：微信服务端生成的方图（[1]）与宽图（[0]）URL */
+    const cropCache: { squareUrl?: string; wideUrl?: string } = {}
+
+    /** 从 cropimage?action=crop_multi 的响应体缓存两个比例的真 URL。
+        响应形状：{ result?: [{cdnurl,...}], list?: [...], cdn_url_list?: [...] }
+        ——result[0]=2.35:1、result[1]=1:1（HAR 实证；三种字段名都兼容） */
+    function cacheFromCropResponse(text: string) {
+      try {
+        const data = JSON.parse(text) as {
+          result?: unknown
+          list?: unknown
+          cdn_url_list?: unknown
+        }
+        const list = defaultTo(data.result, defaultTo(data.list, data.cdn_url_list))
+        if (!isArray(list)) return
+        const urlOf = (index: number): string | undefined => {
+          const item = list[index] as { cdnurl?: unknown } | undefined
+          return isString(item?.cdnurl) && item.cdnurl.length > 0 ? item.cdnurl : void 0
+        }
+        const squareUrl = urlOf(1)
+        const wideUrl = urlOf(0)
+        if (isNotNil(squareUrl) || isNotNil(wideUrl)) {
+          cropCache.squareUrl = squareUrl
+          cropCache.wideUrl = wideUrl
+          console.info('[expubgo-cover] crop_multi 捕获：square=%s wide=%s', squareUrl, wideUrl)
+          // 主动广播：裁剪响应常晚于大图预览的 DOM 变化——只靠 DOM observer
+          // 的同步会停在旧方图，收到本事件的隔离世界再补一次（见 messages.ts）
+          try {
+            document.dispatchEvent(new CustomEvent(COVER_UPDATED_EVENT, { detail: '{}' }))
+          } catch { /* 页面卸载——尽力而为 */ }
+        }
+      } catch { /* 响应非 JSON（页面改版/错误页）——静默忽略 */ }
+    }
+
+    function isCropMultiUrl(url: string): boolean {
+      return url.includes('cropimage') && url.includes('crop_multi')
+    }
+
+    // hook XHR（编辑器前端是 jQuery 体系，$.ajax 走 XHR）——document_start 早于
+    // 页面脚本执行，包得住。挂在 prototype 上一次性覆盖所有实例。
+    interface XhrTagged extends XMLHttpRequest { __expubgoUrl?: string }
+    // 给重载过的原生 open 一个单一签名，便于 wrapper 里展开透传
+    type XhrOpenArgs = [method: string, url: string | URL, async?: boolean, username?: string | null, password?: string | null]
+    const rawOpen: (...args: XhrOpenArgs) => void = XMLHttpRequest.prototype.open
+    const rawSend = XMLHttpRequest.prototype.send
+    XMLHttpRequest.prototype.open = function (
+      this: XhrTagged,
+      method: string,
+      url: string | URL,
+      async?: boolean,
+      username?: string | null,
+      password?: string | null,
+    ) {
+      this.__expubgoUrl = String(url)
+      return rawOpen.call(this, method, url, async, username, password)
+    }
+    XMLHttpRequest.prototype.send = function (this: XhrTagged, ...args: Parameters<typeof rawSend>) {
+      if (isCropMultiUrl(defaultTo(this.__expubgoUrl, ''))) {
+        this.addEventListener('load', () => cacheFromCropResponse(this.responseText))
+      }
+      return rawSend.apply(this, args)
+    }
+
+    // hook fetch（部分新版链路走 fetch）——同样只读旁路，原样放行
+    const rawFetch = window.fetch
+    if (isFunction(rawFetch)) {
+      window.fetch = async (...args: Parameters<typeof fetch>): Promise<Response> => {
+        const response = await rawFetch(...args)
+        try {
+          if (isCropMultiUrl(String(args[0]))) {
+            void response.clone().text().then(cacheFromCropResponse).catch(() => {})
+          }
+        } catch { /* 旁路失败不影响原响应 */ }
+        return response
+      }
+    }
+
+    /** 封面状态相关的键名（vue 状态里见过/预期会见的：坐标、URL、fileid） */
+    function isCoverKey(key: string): boolean {
+      return /pic_?crop/i.test(key)
+        || /^crop_?list/i.test(key)
+        || /^cdn_?1_?1/i.test(key)
+        || key === 'oriImgUrl'
+        || /^cdn_?url/i.test(key)
+    }
+
+    /** 沿 #js_cover_area 找挂 Vue 实例的元素（__vue__），在其 $data 里深度找
+        封面状态。全部只读 + 限深限宽（深度 3 层、单层最多 30 键、命中即止），
+        防止误碰巨型组件树。weui-desktop 是 Vue 体系、DOM 挂 __vue__ 属实，
+        但封面组件具体挂在哪个元素属**未现场验证的推测**——探测失败即静默
+        返回空，由隔离世界走降级路线。 */
+    function probeVueCoverState(): Record<string, unknown>[] {
+      const matches: Record<string, unknown>[] = []
+      const seen = new Set<unknown>()
+      const collect = (obj: unknown, depth: number) => {
+        if (depth > 3 || obj == null || matches.length >= 3) return
+        if (seen.has(obj)) return
+        seen.add(obj)
+        if (isArray(obj)) {
+          for (const item of obj.slice(0, 12)) collect(item, depth + 1)
+          return
+        }
+        if (!isPlainObject(obj)) return
+        const hit: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(obj)) {
+          if (isCoverKey(key) && (isString(value) || isNumber(value) || isArray(value))) hit[key] = value
+        }
+        if (Object.keys(hit).length > 0) matches.push(hit)
+        for (const value of Object.values(obj).slice(0, 30)) collect(value, depth + 1)
+      }
+      const root = document.querySelector('#js_cover_area')
+      if (!root) return matches
+      // 候选元素：封面区向上最多 8 层祖先 + 内部前 60 个后代
+      const nodes: Element[] = []
+      for (let el: Element | null = root; el != null && nodes.length < 8; el = el.parentElement) {
+        nodes.push(el)
+      }
+      nodes.push(...Array.from(root.querySelectorAll('*')).slice(0, 60))
+      for (const node of nodes) {
+        const vm = (node as Element & { __vue__?: unknown }).__vue__
+        if (vm == null) continue
+        collect((vm as { $data?: unknown }).$data ?? vm, 0)
+        if (matches.length >= 3) break
+      }
+      return matches
+    }
+
+    document.addEventListener(COVER_QUERY_EVENT, (event) => {
+      let query: { requestId?: string } | undefined
+      try { query = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+      if (!query?.requestId) return
+      const requestId = query.requestId
+      const reply = (payload: Omit<CoverQueryResult, 'requestId'>) => {
+        try {
+          document.dispatchEvent(new CustomEvent(COVER_RESULT_EVENT, {
+            detail: JSON.stringify({ requestId, ...payload } satisfies CoverQueryResult),
+          }))
+        } catch { /* 页面正在卸载——尽力而为 */ }
+      }
+      try {
+        // 优先级：crop_multi 捕获（真图）> Vue 状态（坐标/URL）> 什么都没有
+        if (isNotNil(cropCache.squareUrl)) {
+          reply({ source: 'crop-hook', squareUrl: cropCache.squareUrl, wideUrl: cropCache.wideUrl })
+          return
+        }
+        const vueMatches = probeVueCoverState()
+        if (vueMatches.length > 0) {
+          reply({ source: 'vue-state', vueMatches })
+          return
+        }
+        reply({ source: 'none', wideUrl: cropCache.wideUrl })
+      } catch (err) {
+        console.warn('[expubgo-cover] 探测异常，走降级', err)
+        reply({ source: 'none' })
       }
     })
   },
