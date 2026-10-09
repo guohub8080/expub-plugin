@@ -534,8 +534,55 @@ export default defineContentScript({
       }
     }
 
-    /** 清空编辑器：抹掉标题、正文、摘要——正文走与导入相同的 JSAPI 优先
-        引擎，标题/摘要走相同 DOM 原语 */
+    /** 数一下当前可见的 weui-desktop 弹窗（用于「点击后是否新弹了确认框」
+        的前后对比——只确认由我们自己触发的弹窗，绝不误点既有弹窗） */
+    function visibleDialogCount(): number {
+      return [...document.querySelectorAll<HTMLElement>('.weui-desktop-dialog__wrapper, .weui-desktop-dialog')]
+        .filter(el => el.offsetParent !== null).length
+    }
+
+    /**
+     * 尽力移除封面。事实背景（查证结论，2026-10）：微信编辑器**不提供移除
+     * 封面的入口**——官方仅支持替换/裁剪（hover 只有「修改」「换一张」），
+     * JSAPI 也只有 change_cover 无 remove，全网自动化项目均未找到删除控件。
+     * 策略 = 尽力探测 + 如实报告：
+     * - 没设封面 → 视为已清（removed）
+     * - 找到疑似移除控件（class 线索或「删除/移除/清除封面」文案）→ 点击；
+     *   若因此**新弹出**确认框则点其主按钮；以大图预览 URL 消失判成功
+     * - 找不到/没生效 → not-found / failed（调用方如实展示；残留封面会被
+     *   下次「一键导入」的 change_cover 直接覆盖，主流工作流里无害）
+     */
+    async function tryClearCover(): Promise<'removed' | 'not-found' | 'failed'> {
+      const coverArea = document.querySelector('#js_cover_area')
+      if (!coverArea) return 'not-found'
+      const bigPreview = coverArea.querySelector<HTMLElement>('.js_cover_preview_new')
+      if (!bigPreview || !extractBgUrl(bigPreview)) return 'removed' // 本来就没封面
+
+      // 候选控件：class 线索（js_del_cover 等未见实证，防御性枚举）+ 精确文案匹配
+      const byText = [...coverArea.querySelectorAll<HTMLElement>('a, button, span, div')]
+        .find(el => /删除封面|移除封面|清除封面/.test((el.textContent ?? '').replace(/\s+/g, '')))
+      const del = byText
+        ?? coverArea.querySelector<HTMLElement>('.js_del_cover, .js_delCover, .js_delete_cover, .js_remove_cover')
+      if (!del) return 'not-found'
+
+      const dialogsBefore = visibleDialogCount()
+      del.click()
+      await delay(600)
+      // 仅当**我们的点击**新弹出了确认框才点其主按钮
+      if (visibleDialogCount() > dialogsBefore) {
+        const confirmBtn = [...document.querySelectorAll<HTMLElement>(
+          '.weui-desktop-dialog__wrapper .weui-desktop-btn_primary, .weui-desktop-dialog .weui-desktop-btn_primary',
+        )].filter(el => el.offsetParent !== null).pop()
+        confirmBtn?.click()
+        await delay(600)
+      }
+      const stillThere = extractBgUrl(document.querySelector('#js_cover_area .js_cover_preview_new'))
+      console.info('[expubgo-clear] 封面移除探测：点击了候选控件，结果 =', stillThere ? '未生效' : '已移除')
+      return stillThere ? 'failed' : 'removed'
+    }
+
+    /** 清空编辑器：抹掉标题、正文、摘要、封面——正文走与导入相同的 JSAPI 优先
+        引擎，标题/摘要走相同 DOM 原语，封面尽力移除（微信无删除入口，如实报告） */
     async function doClearEditor(status: HTMLDivElement) {
       try {
         // 分片初始化未稳时动手会被还在灌入的分片淹没（已验证的坑）
@@ -545,6 +592,7 @@ export default defineContentScript({
           return
         }
         const cleared: string[] = []
+        let coverNote = ''
         // 1. 先正文：JSAPI set_content 一步到位走编辑器自身管线
         //   （回退：DOM 路线锁 + 空壳）
         await clearBody()
@@ -563,8 +611,18 @@ export default defineContentScript({
           setNativeValue(digestEl as HTMLTextAreaElement, '')
           cleared.push('摘要')
         }
-        status.innerHTML = `已清空：${cleared.join('、') || '无可清区域'}`
+        // 4. 封面（尽力而为 + 如实报告；详见 tryClearCover 注释）
+        const coverOutcome = await tryClearCover()
+        if (coverOutcome === 'removed') cleared.push('封面')
+        else if (coverOutcome === 'not-found') {
+          coverNote = '<br><span style="color:#B26A00;">封面未能移除：微信编辑器无删除入口（仅支持换图）；下次一键导入会直接覆盖</span>'
+        } else {
+          coverNote = '<br><span style="color:#B26A00;">封面移除未生效（已尝试），可手动换图或等下次导入覆盖</span>'
+        }
+        status.innerHTML = `已清空：${cleared.join('、') || '无可清区域'}${coverNote}`
         status.style.color = '#1976D2'
+        // 封面若被移除，方图预览同步隐藏（sync 内部自判有无封面）
+        if (coverOutcome === 'removed') void syncSquarePreview()
         // 3 秒后恢复状态区的常规显示（暂存胶囊 / 「无数据」）
         setTimeout(() => void refreshStatus(status, null), 3000)
       } catch (err) {
@@ -652,18 +710,29 @@ export default defineContentScript({
         }
 
         // 4. 封面（v3 载荷，外壳配置了封面才携带）：官方 JSAPI mp_editor_change_cover
-        //    ——picCrop_* 为微信归一化坐标原样透传，缺失的比例按官方规则居中裁剪
+        //    ——picCrop_* 为微信归一化坐标原样透传，缺失的比例按官方规则居中裁剪。
+        //    域名护栏（纵深防御，外壳侧 coverUrlValid 已把一道）：仅微信图床可进 JSAPI
         if (pendingInject.cover?.oriImgUrl) {
           const c = pendingInject.cover
-          const coverParam: Record<string, unknown> = { oriImgUrl: c.oriImgUrl }
-          if (isNotNil(c.picCrop_235_1)) coverParam.picCrop_235_1 = c.picCrop_235_1
-          if (isNotNil(c.picCrop_1_1)) coverParam.picCrop_1_1 = c.picCrop_1_1
-          const coverResult = await invokeMpEditorApi('mp_editor_change_cover', coverParam, 10000)
-          if (coverResult.ok) {
-            filled.push('封面')
-            setTimeout(() => void syncSquarePreview(), 800)
+          let coverUrlOk = false
+          try {
+            const u = new URL(c.oriImgUrl)
+            coverUrlOk = (u.protocol === 'http:' || u.protocol === 'https:')
+              && (u.hostname === 'qpic.cn' || u.hostname.endsWith('.qpic.cn'))
+          } catch { /* 非法 URL——按未通过处理 */ }
+          if (!coverUrlOk) {
+            missed.push('封面（非微信图床链接，已跳过）')
           } else {
-            missed.push(`封面（${defaultTo(coverResult.error, '未知错误')}）`)
+            const coverParam: Record<string, unknown> = { oriImgUrl: c.oriImgUrl }
+            if (isNotNil(c.picCrop_235_1)) coverParam.picCrop_235_1 = c.picCrop_235_1
+            if (isNotNil(c.picCrop_1_1)) coverParam.picCrop_1_1 = c.picCrop_1_1
+            const coverResult = await invokeMpEditorApi('mp_editor_change_cover', coverParam, 10000)
+            if (coverResult.ok) {
+              filled.push('封面')
+              setTimeout(() => void syncSquarePreview(), 800)
+            } else {
+              missed.push(`封面（${defaultTo(coverResult.error, '未知错误')}）`)
+            }
           }
         }
 
