@@ -447,10 +447,11 @@ export default defineContentScript({
       }
       const snapshotText = document.createElement('div')
       // 标题/副标题块（封面行之下，整宽）：初始 display:none，有文字时置 flex。
-      // 间距栅格统一：块间 10px / 块内 10px（与 coverRow、buttonRow 一致）
-      snapshotText.style.cssText = `flex-direction:column;gap:10px;margin-bottom:10px;display:none;`
+      // 块间距 10px；标题→副标题刻意收紧到 5px（半格，视觉成组）
+      snapshotText.style.cssText = `flex-direction:column;margin-bottom:10px;display:none;`
       const titleText = mkClampText(13, '#333', 600)
       const subtitleText = mkClampText(11, '#999', 400)
+      subtitleText.style.marginTop = '5px'
 
       // 封面快照（零文字标注）：大图 2.35:1 + 小图 1:1 **等高并排**。等高由
       // 算术保证：行宽 W、行高 H 满足 2.35H + H + gap(10px) = W，故小图宽
@@ -473,15 +474,15 @@ export default defineContentScript({
       const smallShot = small.el
       const smallEmpty = small.empty
 
-      // 按钮行：同一行左右两个——清空编辑器（次，左，占弹性宽）+ 一键导入
-      //（主，右，自然宽度不拉长）
+      // 按钮行：同一行，清空编辑器自然宽度**靠左**、一键导入自然宽度靠右
+      //（space-between 拉开两端，都不拉伸）
       const mkSecondaryBtn = (text: string) => {
         const b = document.createElement('button')
         b.type = 'button'
         b.textContent = text
         b.style.cssText = `
           display:inline-flex;align-items:center;justify-content:center;
-          flex:1;min-width:0;height:34px;padding:0 10px;
+          flex-shrink:0;height:34px;padding:0 14px;
           border:1px solid #dcdcdc;border-radius:4px;
           background:#fff;color:#666;font-size:13px;font-weight:500;
           cursor:pointer;font-family:inherit;line-height:1;
@@ -519,7 +520,7 @@ export default defineContentScript({
       snapshotText.appendChild(subtitleText)
 
       const buttonRow = document.createElement('div')
-      buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
+      buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;justify-content:space-between;`
       buttonRow.appendChild(btnClear)
       buttonRow.appendChild(btn)
 
