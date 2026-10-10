@@ -53,7 +53,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 
 ## 微信图床防盗链：原理与方案谱系（本插件 DNR 的定位）
 
-**原理**：mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为微信自家域（`https://mp.weixin.qq.com/` 等）→ 200；**非空且不在白名单**（如 `http://localhost:6768`）→ 403 / 占位图；**空 Referer 目前放行**（社区多方实证，这也是「裂图右键用地址栏打开反而能看到」的原因——地址栏直开不带 Referer）。但「空放行」是平台策略选择而非承诺、可能收紧——所以本插件注入的是**合法 mp Referer**，不依赖空放行。
+**原理**：mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为微信自家域（`https://mp.weixin.qq.com/` 等）或**空 Referer** → 200 + 真图；**非空且不在白名单**（如 `http://localhost:6768`）→ **200 + 140×140 JPEG 占位图**（「来自微信未经许可」；**不是 403**——2026-10-10 三姿势 curl 实测，因此资源报告/Network 的 200 状态无法区分拒绝与否，要看 Content-Type/尺寸）。**缓存尸体坑**：200 的占位图响应会被浏览器正常缓存——Referer 链路修好后旧占位图仍从缓存直出（现象 = 链路已通但图仍坏），必须清一次「缓存的图片和文件」才见真章。
 
 **方案谱系**（临时偏方 → 本插件）：
 
