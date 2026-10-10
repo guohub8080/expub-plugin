@@ -98,9 +98,14 @@ export default defineContentScript({
     )
     window.addEventListener('error', (e) => {
       const target = e.target as HTMLImageElement | null
-      if (target?.tagName === 'IMG' && target.src.includes('mmbiz')) {
-        console.warn(`[expubgo-diag] 图片加载失败：${target.src.slice(0, 100)}`)
-      }
+      if (target?.tagName !== 'IMG' || !target.src.includes('mmbiz')) return
+      console.warn(`[expubgo-diag] 图片加载失败：${target.src.slice(0, 100)}`)
+      // 失败自动复测（cache-bust 强制重新请求）：区分「缓存尸体/瞬态失败」
+      // 与「持续性问题」。复测走的是完整现行链路（帧策略 no-referrer + DNR set）
+      const probe = new Image()
+      probe.onload = () => console.info(`[expubgo-diag] ↻ 复测成功（首发失败属缓存/瞬态）: ${target.src.slice(0, 80)}`)
+      probe.onerror = () => console.warn(`[expubgo-diag] ↻ 复测仍失败（持续性问题，看响应体）: ${target.src.slice(0, 80)}`)
+      probe.src = `${target.src}${target.src.includes('?') ? '&' : '?'}expubgo-probe=${Date.now()}`
     }, true)
     const reportMmbiz = (wave: string) => {
       const rows = performance.getEntriesByType('resource')
