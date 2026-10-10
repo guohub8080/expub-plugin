@@ -63,6 +63,8 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 4. **ModHeader 类扩展（用户曾用过的临时方案）**——浏览器层手动改写请求头：MV2 时代走 `webRequest.onBeforeSendHeaders`，MV3 就是 `declarativeNetRequest.modifyHeaders`；按域名规则把发往 mmbiz 的请求 Referer 设为 `https://mp.weixin.qq.com/`（或置空）。原理上与本插件**完全同层**——都是在请求离开浏览器网络栈之前改头。痛点：手动配置、容易忘了关（全局伪造 Referer 的隐私/安全面）、换机不可复制、无生效自证。
 5. **本插件方案 = 自动化·收敛版 ModHeader**：同是 DNR `modifyHeaders(set Referer)`，但四重收敛——仅 mmbiz 两域、仅 image/xmlhttprequest/other 三类资源、initiator 白名单（`lib/referer-rules.ts`）只放自发页面、会话级规则 + background 注册后回读自证（service worker console 一行定案）。另有 Chromium 实测行为补丁：**页面自带的 Referer 盖不过 DNR set**（2026-10-06），由 `expubgo.content.ts` 以 `allFrames` 在 `document_start` 逐帧注入 no-referrer，先把请求整理成「无 Referer」状态，DNR 再 set 合法值——iframe 里的文章（网络中继/fkg 公众号视图）因此也要逐帧覆盖。
 
+**排障方法论（2026-10-10 裂图案实战总结）**：环境差异类问题（同代码不同浏览器/profile 表现不同）优先用「**新实例对照法**」二分，比 console 埋点快一个量级——`Microsoft Edge --user-data-dir=/tmp/xxx --load-extension=.output/chrome-mv3 --disable-extensions-except=… --remote-debugging-port=9222 <页面URL>` 起一个只装本扩展的干净实例，CDP（`/json/list` + WebSocket + `Network.requestWillBeSent`）能直接看到每个请求真实发出的 Referer 头。本案排除链：服务器（curl 三姿势验证 Referer 行为）→ 扩展代码（生产构建干净实例正常）→ 构建产物（dev 构建干净实例也正常）→ 其他扩展（全关仍坏）→ 缓存（清了仍坏）→ **无痕窗口正常 → 定位主 profile 存量数据损坏**（clearBrowserData 清不掉的部分），解法 `edge://settings/reset` 或迁新 profile。
+
 参考：[SegmentFault：前端解决第三方图片防盗链的办法](https://segmentfault.com/a/1190000019425093)、[CSDN：解决微信图片加载防盗链](https://blog.csdn.net/dx_shendu/article/details/105816216)、[掘金：ReferrerPolicy 解决防盗链](https://juejin.cn/post/7360499370012655679)、[CSDN：ModHeader 绕过防盗链](https://blog.csdn.net/weixin_30328063/article/details/95924248)。
 
 ## 编码约定
