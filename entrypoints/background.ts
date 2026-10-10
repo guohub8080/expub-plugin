@@ -67,14 +67,25 @@ export default defineBackground(async () => {
     onRuleMatchedDebug?: { addEventListener: (cb: (info: MatchedInfo) => void) => void }
   }).onRuleMatchedDebug
   if (dnrDebug) {
+    // 刷屏防护：逐条命中日志按 2s 节流 + 累计丢弃计数——微信编辑器一页
+    // 几百张 mmbiz 图，全量逐条打印会把 SW 控制台拖到卡死（实测教训）
+    let lastLogAt = 0
+    let dropped = 0
     dnrDebug.addListener((info) => {
-      // 旧版 lib 类型缺字段——按运行时实际形状窄化读取
+      const now = Date.now()
+      if (now - lastLogAt < 2000) {
+        dropped += 1
+        return
+      }
       const req = info.request as { url?: string; initiator?: string; resourceType?: string } | undefined
+      const dropNote = dropped > 0 ? `（节流丢弃 ${dropped} 条）` : ''
+      dropped = 0
+      lastLogAt = now
       console.log(
         `[expubgo-helper] DNR 命中 rule=${defaultTo(info.rule?.ruleId, '?')}`
         + ` ${defaultTo(req?.resourceType, '?')}`
         + ` initiator=${defaultTo(req?.initiator, '')}`
-        + ` url=${defaultTo(req?.url, '').slice(0, 90)}`,
+        + ` url=${defaultTo(req?.url, '').slice(0, 90)}${dropNote}`,
       )
     })
     console.log('[expubgo-helper] DNR 命中调试埋点已挂（每条命中会打到本控制台）')
