@@ -94,13 +94,24 @@ export default defineBackground(async () => {
   // commit 时刻（早于一切子资源加载）逐帧精确注入，dev/prod 行为一致，
   // 与 expubgo.content.ts 的注入幂等共存（后者自带去重查询）
   const ensureNoReferrerMetaInPage = () => {
-    if (document.querySelector('meta[name="referrer"]')) return
-    const meta = document.createElement('meta')
-    meta.setAttribute('name', 'referrer')
-    meta.setAttribute('content', 'no-referrer')
-    meta.setAttribute('data-expubgo', 'referrer-policy-nav')
-    const head = document.head ?? document.documentElement.appendChild(document.createElement('head'))
-    head.insertBefore(meta, head.firstChild)
+    const inject = () => {
+      if (document.querySelector('meta[name="referrer"]')) return true
+      const head = document.head
+      if (!head) return false
+      // 绝不能自建 head：解析器会另建真 head，document.head 指向自建的空 head，
+      // <link rel=icon> 等声明被 favicon 管线无视（双 head 坑，详见 no-referrer.js 注释）
+      const meta = document.createElement('meta')
+      meta.setAttribute('name', 'referrer')
+      meta.setAttribute('content', 'no-referrer')
+      meta.setAttribute('data-expubgo', 'referrer-policy-nav')
+      head.insertBefore(meta, head.firstChild)
+      return true
+    }
+    if (inject()) return
+    const observer = new MutationObserver(() => {
+      if (inject()) observer.disconnect()
+    })
+    observer.observe(document.documentElement, { childList: true, subtree: true })
   }
   browser.webNavigation.onCommitted.addListener((details) => {
     if (!EXPUBGO_URL_RE.test(details.url)) return

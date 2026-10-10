@@ -36,7 +36,7 @@
  * Uncaught Error。
  */
 import { browser } from 'wxt/browser'
-import { isString } from 'es-toolkit/predicate'
+import { isString, isNil } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import {
   PROTOCOL_VERSION,
@@ -68,19 +68,37 @@ export default defineContentScript({
   allFrames: true,
   main() {
     /**
-     * 防盗链前提注入（见文件头「另一职责」）。document_start 时 <head> 可能
-     * 尚未被解析出来——先补一个再插（解析器会认领现成的 head）；meta 必须
-     * 出现在任何子资源加载之前才生效，这也是 runAt 从 document_idle 提前的
-     * 唯一原因（消息监听本身早晚无所谓）。
+     * 防盗链前提注入（见文件头「另一职责」）。时机与位置双要点：
+     * - 时机：meta 必须在任何子资源加载之前生效（runAt 提前到 document_start 的
+     *   唯一理由）；head 缺席时等待窗口在解析早期，远早于子资源请求；
+     * - 位置：head 缺席时【绝不能自建 head】——解析器随后会另建真 head，
+     *   document.head 取第一个 → 指向自建的空 head，页面的 <link rel=icon>/
+     *   <title> 落在第二个 head 里被浏览器无视（2026-10-10 实测：双 head →
+     *   Chromium 回落 /favicon.ico → favicon 消失）。等真 head 出现再注入。
      */
     function ensureNoReferrerMeta() {
       if (document.querySelector('meta[name="referrer"]')) return
-      const meta = document.createElement('meta')
-      meta.setAttribute('name', 'referrer')
-      meta.setAttribute('content', 'no-referrer')
-      meta.setAttribute('data-expubgo', 'referrer-policy')
-      const head = document.head ?? document.documentElement.appendChild(document.createElement('head'))
-      head.insertBefore(meta, head.firstChild)
+      const head = document.head
+      if (head) {
+        const meta = document.createElement('meta')
+        meta.setAttribute('name', 'referrer')
+        meta.setAttribute('content', 'no-referrer')
+        meta.setAttribute('data-expubgo', 'referrer-policy')
+        head.insertBefore(meta, head.firstChild)
+        return
+      }
+      const observer = new MutationObserver(() => {
+        const realHead = document.head
+        if (isNil(realHead)) return
+        observer.disconnect()
+        if (document.querySelector('meta[name="referrer"]')) return
+        const meta = document.createElement('meta')
+        meta.setAttribute('name', 'referrer')
+        meta.setAttribute('content', 'no-referrer')
+        meta.setAttribute('data-expubgo', 'referrer-policy')
+        realHead.insertBefore(meta, realHead.firstChild)
+      })
+      observer.observe(document.documentElement, { childList: true, subtree: true })
     }
 
     ensureNoReferrerMeta()
