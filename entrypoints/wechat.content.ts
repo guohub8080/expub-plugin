@@ -447,7 +447,7 @@ export default defineContentScript({
       }
       const snapshotText = document.createElement('div')
       // 标题/副标题块（封面行之下，整宽）：初始 display:none，有文字时置 flex。
-      // 间距栅格统一：块间 10px / 块内 8px（与 coverRow、buttonCol 一致）
+      // 间距栅格统一：块间 10px / 块内 10px（与 coverRow、buttonRow 一致）
       snapshotText.style.cssText = `flex-direction:column;gap:10px;margin-bottom:10px;display:none;`
       const titleText = mkClampText(13, '#333', 600)
       const subtitleText = mkClampText(11, '#999', 400)
@@ -473,14 +473,15 @@ export default defineContentScript({
       const smallShot = small.el
       const smallEmpty = small.empty
 
-      // 操作列（小图右侧）：清空编辑器（次，上）→ 一键导入（主，下）
+      // 按钮行：同一行左右两个——清空编辑器（次，左，占弹性宽）+ 一键导入
+      //（主，右，自然宽度不拉长）
       const mkSecondaryBtn = (text: string) => {
         const b = document.createElement('button')
         b.type = 'button'
         b.textContent = text
         b.style.cssText = `
           display:inline-flex;align-items:center;justify-content:center;
-          width:100%;height:34px;padding:0 10px;
+          flex:1;min-width:0;height:34px;padding:0 10px;
           border:1px solid #dcdcdc;border-radius:4px;
           background:#fff;color:#666;font-size:13px;font-weight:500;
           cursor:pointer;font-family:inherit;line-height:1;
@@ -497,7 +498,7 @@ export default defineContentScript({
       btn.textContent = '一键导入'
       btn.style.cssText = `
         display:inline-flex;align-items:center;justify-content:center;
-        width:100%;height:36px;padding:0 10px;
+        flex-shrink:0;height:34px;padding:0 18px;
         border:none;border-radius:4px;
         background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
         cursor:not-allowed;font-family:inherit;line-height:1;
@@ -517,15 +518,15 @@ export default defineContentScript({
       snapshotText.appendChild(titleText)
       snapshotText.appendChild(subtitleText)
 
-      const buttonCol = document.createElement('div')
-      buttonCol.style.cssText = `display:flex;flex-direction:column;gap:10px;`
-      buttonCol.appendChild(btnClear)
-      buttonCol.appendChild(btn)
+      const buttonRow = document.createElement('div')
+      buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
+      buttonRow.appendChild(btnClear)
+      buttonRow.appendChild(btn)
 
       panel.appendChild(header)
       panel.appendChild(coverRow)
       panel.appendChild(snapshotText)
-      panel.appendChild(buttonCol)
+      panel.appendChild(buttonRow)
       panel.appendChild(status)
       return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
     }
