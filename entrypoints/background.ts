@@ -30,7 +30,44 @@ import { browser } from 'wxt/browser'
 import { defaultTo } from 'es-toolkit/compat'
 import { REFERER_RULES } from '@lib/referer-rules'
 
+/** 防盗链前提注入的匹配域（与 expubgo.content.ts 的 matches 保持一致） */
+const EXPUBGO_URL_RE = /^(https?:\/\/(localhost|127\.0\.0\.1|[^/]*\.(github\.io|pages\.dev|vercel\.app|netlify\.app))(\/|$)|file:\/\/)/
+
 export default defineBackground(async () => {
+  // ── 防盗链持久注册：no-referrer 注入脱离 SW 生死（2026-10-10 结案的根治项）──
+  // WXT dev 的内容脚本动态注册只在 SW 醒着时生效；重 profile 里 SW 冷启动慢于
+  // 页面导航（实测：导航发生时 Existing scripts: Array(0)），注册迟到 → iframe
+  // 图片带 localhost Referer 出发 → 200+占位图。本注册 persistAcrossSessions:
+  // true，注册一次浏览器永久在 document_start + 全帧注入 public/no-referrer.js
+  //（与 manifest 静态注册同机制、SW 死活无关）。幂等：先查后注册
+  const FUSE_SCRIPT_ID = 'expubgo-noreferrer-fuse'
+  async function ensureNoReferrerRegistration() {
+    try {
+      const registered = await browser.scripting.getRegisteredContentScripts()
+      if (registered.some(cs => cs.id === FUSE_SCRIPT_ID)) return
+      await browser.scripting.registerContentScripts([{
+        id: FUSE_SCRIPT_ID,
+        js: ['/no-referrer.js'],
+        matches: [
+          '*://localhost/*',
+          '*://127.0.0.1/*',
+          '*://*.github.io/*',
+          '*://*.pages.dev/*',
+          '*://*.vercel.app/*',
+          '*://*.netlify.app/*',
+          'file:///*',
+        ],
+        runAt: 'document_start',
+        allFrames: true,
+        persistAcrossSessions: true,
+      }])
+      console.log('[expubgo-helper] no-referrer 持久注册完成（SW 无关，浏览器接管注入）')
+    } catch (err) {
+      console.warn('[expubgo-helper] no-referrer 持久注册失败：', err)
+    }
+  }
+  await ensureNoReferrerRegistration()
+
   // 注册（或重注册）防盗链 Referer 规则：先按 id 移除旧规则再添加，幂等
   async function setupRefererRules() {
     try {
@@ -48,6 +85,34 @@ export default defineBackground(async () => {
       console.error('[expubgo-helper] 规则注册失败:', err)
     }
   }
+
+  // ── 防盗链保险丝：webNavigation.onCommitted → 立即注入 no-referrer meta ──
+  // 为什么需要（2026-10-10 结案）：内容脚本 document_start 注入在 **dev 动态
+  // 注册 + 跨域 iframe（OOPIF）** 场景下会迟到——meta 后上车，iframe 的图片
+  // 请求已带 localhost Referer 出发，收到 200+占位图。而 DNR modifyHeaders
+  // 对网络栈自带的 Referer set/remove 双双无效，网络层无解。本保险丝在
+  // commit 时刻（早于一切子资源加载）逐帧精确注入，dev/prod 行为一致，
+  // 与 expubgo.content.ts 的注入幂等共存（后者自带去重查询）
+  const ensureNoReferrerMetaInPage = () => {
+    if (document.querySelector('meta[name="referrer"]')) return
+    const meta = document.createElement('meta')
+    meta.setAttribute('name', 'referrer')
+    meta.setAttribute('content', 'no-referrer')
+    meta.setAttribute('data-expubgo', 'referrer-policy-nav')
+    const head = document.head ?? document.documentElement.appendChild(document.createElement('head'))
+    head.insertBefore(meta, head.firstChild)
+  }
+  browser.webNavigation.onCommitted.addListener((details) => {
+    if (!EXPUBGO_URL_RE.test(details.url)) return
+    // commit 阶段注入（injectImmediately：不等 document_idle）
+    void browser.scripting.executeScript({
+      target: { tabId: details.tabId, frameIds: [details.frameId] },
+      injectImmediately: true,
+      func: ensureNoReferrerMetaInPage,
+    }).catch((err) => {
+      console.warn(`[expubgo-helper] 保险丝注入失败（${details.url.slice(0, 60)}）：`, err?.message ?? err)
+    })
+  })
 
   // 安装/浏览器启动时注册；顶层直接调用兜底（SW 每次冷启动都会执行到这里）
   browser.runtime.onInstalled.addListener(setupRefererRules)

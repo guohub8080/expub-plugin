@@ -49,6 +49,10 @@ export const REFERER_RULES: Browser.declarativeNetRequest.Rule[] = [
     action: {
       type: 'modifyHeaders',
       requestHeaders: [
+        // set（合法 mp Referer）：请求本身无 Referer 时注入。注意 modifyHeaders
+        // 对页面自带的 Referer set/remove 双双无效（2026-10-10 CDP 实测：remove
+        // 也剥不掉 iframe 发出的 localhost Referer）——所以「请求无 Referer」这个
+        // 前提必须由注入保证，见 background 的 webNavigation 保险丝
         { header: 'Referer', operation: 'set', value: 'https://mp.weixin.qq.com/' },
       ],
     },
