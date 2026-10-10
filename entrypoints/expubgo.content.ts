@@ -96,15 +96,24 @@ export default defineContentScript({
       `[expubgo-diag] frame=${location.href.slice(0, 80)} policy=${(document as Document & { referrerPolicy?: string }).referrerPolicy}`
       + ` meta=${defaultTo(document.querySelector('meta[data-expubgo]')?.outerHTML, '未注入')}`,
     )
+    // 自愈集合（WeakSet 不落 DOM，避免污染「复制富文本」抓到的 HTML）
+    const healedImgs = new WeakSet<HTMLImageElement>()
     window.addEventListener('error', (e) => {
       const target = e.target as HTMLImageElement | null
       if (target?.tagName !== 'IMG' || !target.src.includes('mmbiz')) return
-      console.warn(`[expubgo-diag] 图片加载失败：${target.src.slice(0, 100)}`)
-      // 失败自动复测（cache-bust 强制重新请求）：区分「缓存尸体/瞬态失败」
-      // 与「持续性问题」。复测走的是完整现行链路（帧策略 no-referrer + DNR set）
+      if (healedImgs.has(target)) return
+      healedImgs.add(target)
+      console.warn(`[expubgo-diag] 图片加载失败（尝试自愈）：${target.src.slice(0, 100)}`)
+      // 自愈 = cache-bust 重拉：微信图床对多余 query 参数无感（仅改变缓存键），
+      // 绕开「坏时期的 200+占位图缓存尸体」（2026-10-10 定论：拒绝响应也是
+      // 200，会被正常缓存）；重拉走现行完整链路（帧 no-referrer + DNR set）。
+      // 成功则换 src 让用户肉眼看到复活；失败则是持续性问题，只记日志
       const probe = new Image()
-      probe.onload = () => console.info(`[expubgo-diag] ↻ 复测成功（首发失败属缓存/瞬态）: ${target.src.slice(0, 80)}`)
-      probe.onerror = () => console.warn(`[expubgo-diag] ↻ 复测仍失败（持续性问题，看响应体）: ${target.src.slice(0, 80)}`)
+      probe.onload = () => {
+        console.info(`[expubgo-diag] ↻ 自愈成功：${target.src.slice(0, 80)}`)
+        target.src = probe.src
+      }
+      probe.onerror = () => console.warn(`[expubgo-diag] ↻ 自愈失败（持续性问题，非缓存）：${target.src.slice(0, 80)}`)
       probe.src = `${target.src}${target.src.includes('?') ? '&' : '?'}expubgo-probe=${Date.now()}`
     }, true)
     const reportMmbiz = (wave: string) => {
