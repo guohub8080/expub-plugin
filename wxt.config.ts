@@ -39,7 +39,7 @@ export default defineConfig({
     version: '0.4.0',
     // content_scripts 用到 world:"MAIN"（主世界桥接层），Chromium 111+ 才支持
     minimum_chrome_version: '111',
-    permissions: ['storage', 'declarativeNetRequest'],
+    permissions: ['storage', 'declarativeNetRequest', 'declarativeNetRequestFeedback'],
     host_permissions: [
       '*://mp.weixin.qq.com/*',
       '*://mmbiz.qpic.cn/*',
