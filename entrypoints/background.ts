@@ -27,6 +27,7 @@
  *   任何数据；无远程代码。
  */
 import { browser } from 'wxt/browser'
+import { defaultTo } from 'es-toolkit/compat'
 import { REFERER_RULES } from '@lib/referer-rules'
 
 export default defineBackground(async () => {
@@ -52,4 +53,32 @@ export default defineBackground(async () => {
   browser.runtime.onInstalled.addListener(setupRefererRules)
   browser.runtime.onStartup.addListener(setupRefererRules)
   await setupRefererRules()
+
+  // ── 裂图诊断埋点：DNR 规则命中调试事件 ──
+  // onRuleMatchedDebug 只在**未打包的开发版**扩展上存在（打包版 undefined，
+  // 属正常）。每次我们的规则命中请求都会打进 SW 控制台，直接回答「Referer
+  // 改写有没有作用到这条请求」；配合 expubgo.content.ts 的帧埋点（status=0
+  // 本地拦截 / 403 到达微信被拒 / 200 与防盗链无关）可完整定位裂图环节
+  type MatchedInfo = {
+    rule?: { ruleId?: number }
+    request?: { url?: string; initiator?: string; resourceType?: string }
+  }
+  const dnrDebug = (browser.declarativeNetRequest as typeof browser.declarativeNetRequest & {
+    onRuleMatchedDebug?: { addEventListener: (cb: (info: MatchedInfo) => void) => void }
+  }).onRuleMatchedDebug
+  if (dnrDebug) {
+    dnrDebug.addListener((info) => {
+      // 旧版 lib 类型缺字段——按运行时实际形状窄化读取
+      const req = info.request as { url?: string; initiator?: string; resourceType?: string } | undefined
+      console.log(
+        `[expubgo-helper] DNR 命中 rule=${defaultTo(info.rule?.ruleId, '?')}`
+        + ` ${defaultTo(req?.resourceType, '?')}`
+        + ` initiator=${defaultTo(req?.initiator, '')}`
+        + ` url=${defaultTo(req?.url, '').slice(0, 90)}`,
+      )
+    })
+    console.log('[expubgo-helper] DNR 命中调试埋点已挂（每条命中会打到本控制台）')
+  } else {
+    console.log('[expubgo-helper] onRuleMatchedDebug 不可用（打包版正常，dev 版应可见）')
+  }
 })

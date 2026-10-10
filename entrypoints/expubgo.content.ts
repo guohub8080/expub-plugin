@@ -85,6 +85,37 @@ export default defineContentScript({
 
     ensureNoReferrerMeta()
 
+    // ── 裂图诊断埋点（隔离世界，allFrames 逐帧各自打）──
+    // 三类读数（配合 background 的 onRuleMatchedDebug 埋点构成完整链路定位）：
+    // ① 帧信息：policy 应为 no-referrer、meta 应带 data-expubgo——验证注入到位
+    // ② 图片失败监听：捕获阶段的资源 error 事件
+    // ③ mmbiz 资源报告：responseStatus=0 且 transferSize=0 → 请求没出浏览器
+    //   （本地拦截，多半是别的扩展）；403 → 到了微信、被 Referer 拒；
+    //   200 → 与防盗链无关（图链本身或内容问题）
+    console.info(
+      `[expubgo-diag] frame=${location.href.slice(0, 80)} policy=${(document as Document & { referrerPolicy?: string }).referrerPolicy}`
+      + ` meta=${defaultTo(document.querySelector('meta[data-expubgo]')?.outerHTML, '未注入')}`,
+    )
+    window.addEventListener('error', (e) => {
+      const target = e.target as HTMLImageElement | null
+      if (target?.tagName === 'IMG' && target.src.includes('mmbiz')) {
+        console.warn(`[expubgo-diag] 图片加载失败：${target.src.slice(0, 100)}`)
+      }
+    }, true)
+    const reportMmbiz = (wave: string) => {
+      const rows = performance.getEntriesByType('resource')
+        .filter(r => r.name.includes('mmbiz'))
+        .map(r => {
+          const res = r as PerformanceResourceTiming & { responseStatus?: number }
+          return `status=${defaultTo(res.responseStatus, '?')} transfer=${res.transferSize} ${res.name.slice(0, 70)}`
+        })
+      console.info(`[expubgo-diag] mmbiz 资源报告（${wave}，本帧 ${rows.length} 条）`, rows)
+    }
+    window.addEventListener('load', () => {
+      setTimeout(() => reportMmbiz('load+2s'), 2000)
+      setTimeout(() => reportMmbiz('load+6s'), 6000)
+    })
+
     /**
      * 同源消息守卫。硬校验是 e.source === window（必须是本脚本所在的那個
      * window）；origin 只是锦上添花的第二道保险。
