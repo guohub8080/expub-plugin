@@ -381,6 +381,7 @@ export default defineContentScript({
       subtitleText: HTMLDivElement
       btn: HTMLButtonElement
       btnClear: HTMLButtonElement
+      btnGetSource: HTMLButtonElement
       btnClearPending: HTMLButtonElement
       bigShot: HTMLDivElement
       smallShot: HTMLDivElement
@@ -493,6 +494,11 @@ export default defineContentScript({
         return b
       }
       const btnClear = mkSecondaryBtn('清空编辑器')
+      // 获取源码 = 反向通道：把编辑器**此刻**的真实内容整体拷到剪贴板。
+      // 场景是保存后微信可能改写样式（规范化），需要把「微信现在实际有的」
+      // HTML 取回来比对/回填 expubgo——刻意无视暂存与导入历史，只读现态
+      const btnGetSource = mkSecondaryBtn('获取源码')
+      btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
 
       const btn = document.createElement('button')
       btn.type = 'button'
@@ -520,7 +526,10 @@ export default defineContentScript({
       snapshotText.appendChild(subtitleText)
 
       const buttonRow = document.createElement('div')
-      buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;justify-content:space-between;`
+      // 左簇 = 获取源码 + 清空编辑器（自然宽、gap 成组），一键导入 margin-left:auto 靠右
+      buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
+      btn.style.marginLeft = 'auto'
+      buttonRow.appendChild(btnGetSource)
       buttonRow.appendChild(btnClear)
       buttonRow.appendChild(btn)
 
@@ -529,7 +538,7 @@ export default defineContentScript({
       panel.appendChild(snapshotText)
       panel.appendChild(buttonRow)
       panel.appendChild(status)
-      return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
+      return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
     }
 
     /** 切换按钮可用态：有暂存 = 微信绿可点；无 = 灰置 */
@@ -819,6 +828,85 @@ export default defineContentScript({
       }
     }
 
+    /** 复制文本到剪贴板：优先 navigator.clipboard（面板按钮点击自带用户激活），
+     *  回退 execCommand + 离屏 textarea（旧环境/权限受限场景） */
+    async function copyToClipboard(text: string): Promise<boolean> {
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch { /* 权限/焦点不满足——走回退 */ }
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;'
+        document.body.appendChild(ta)
+        ta.focus()
+        ta.select()
+        const ok = document.execCommand('copy')
+        ta.remove()
+        return ok
+      } catch {
+        return false
+      }
+    }
+
+    /** 获取源码（反向通道）：无视暂存与导入历史，把编辑器**此刻**的全部
+     *  HTML 复制到剪贴板。场景：保存后微信可能改写样式，点一下把「微信现在
+     *  实际有的」取回来。首选 mp_editor_get_content（走编辑器自身管线，与
+     *  保存所见一致；返回值兼容 string / {content} / {html} 三种形状），
+     *  JSAPI 不可用回退正文根节点 innerHTML。 */
+    async function doGetSourceHtml(status: HTMLDivElement) {
+      try {
+        status.textContent = '正在读取编辑器当前内容…'
+        status.style.color = '#1976D2'
+        // 初始化未稳时读取会拿到半截内容（与写入同理的坑）
+        if (!(await waitForStableDoc())) {
+          status.textContent = '编辑器仍在初始化，稍等几秒再点'
+          status.style.color = '#C62828'
+          return
+        }
+        let html = ''
+        if (await editorJsapiReady()) {
+          const result = await invokeMpEditorApi('mp_editor_get_content', {}, 8000)
+          if (result.ok) {
+            const value = result.value
+            if (isString(value)) html = value
+            else if (value && typeof value === 'object') {
+              const obj = value as Record<string, unknown>
+              const candidate = defaultTo(obj.content, obj.html)
+              if (isString(candidate)) html = candidate
+            }
+          }
+        }
+        if (!html) {
+          const root = findBodyEditor()
+          html = defaultTo(root?.innerHTML, '')
+        }
+        const textLen = html.replace(/<[^>]+>/g, '').trim().length
+        if (!html || (textLen === 0 && !html.includes('<img'))) {
+          status.textContent = '编辑器当前为空，无可获取的源码'
+          status.style.color = '#C62828'
+          setTimeout(() => { status.textContent = '' }, 3000)
+          return
+        }
+        const copied = await copyToClipboard(html)
+        if (copied) {
+          status.textContent = `已复制编辑器当前源码（${Math.round(html.length / 1000)}k 字符）——保存后被改写的样式以此为准`
+          status.style.color = '#2E7D32'
+          console.info('[expubgo-source] 已复制编辑器现态 HTML', `${html.length} 字符`)
+        } else {
+          status.textContent = '剪贴板写入失败（页面失去焦点？重试一次）'
+          status.style.color = '#C62828'
+        }
+        setTimeout(() => { status.textContent = '' }, 3000)
+      } catch (err) {
+        console.error('[expubgo-source]', err)
+        status.textContent = `获取源码失败：${(err as Error).message}`
+        status.style.color = '#C62828'
+        setTimeout(() => { status.textContent = '' }, 3000)
+      }
+    }
+
     /** 插入面板：侧栏 js_side_article_list，「新建内容」（#add_appmsg_container）
         与「历史版本」（remain_modify_count / js_editor_history_bar）之间的空隙 */
     let panelRefs: PanelRefs | null = null // storage 变化时直接刷新，免去 DOM 查询
@@ -827,7 +915,7 @@ export default defineContentScript({
       const sideList = document.querySelector('#js_side_article_list')
       if (!sideList) return
       if (document.getElementById(EXPUB_PANEL_ID)) return
-      const { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty } = createSidePanel()
+      const { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty } = createSidePanel()
       // 宽度对齐侧栏原生卡片（实测坑：all:unset 后的块级面板默认占满容器
       // 宽，比卡片宽一圈、戳出侧栏挡住相邻区域）——读「新建内容」卡片的
       // 实际宽度跟随；读不到时退回保守固定值
@@ -845,9 +933,10 @@ export default defineContentScript({
       }
       btn.onclick = () => void doImport(btn, status)
       btnClear.onclick = () => void doClearEditor(status)
+      btnGetSource.onclick = () => void doGetSourceHtml(status)
       // 头部右上角「清空」= 清空暂存区（只抹 pendingInject，编辑器内容不动）
       btnClearPending.onclick = () => void doCancelPending(status, panelRefs?.btn ?? btn)
-      panelRefs = { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
+      panelRefs = { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
       void refreshStatus(btn)
     }
 
