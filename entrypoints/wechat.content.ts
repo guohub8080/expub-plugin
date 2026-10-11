@@ -587,10 +587,24 @@ export default defineContentScript({
         if (panelRefs) {
           const cover = pendingInject.cover
           if (cover?.oriImgUrl) {
-            applyCropBackground(panelRefs.bigShot, cover.oriImgUrl, normalizeCrop(cover.picCrop_235_1))
-            applyCropBackground(panelRefs.smallShot, cover.oriImgUrl, normalizeCrop(cover.picCrop_1_1))
+            const bigCrop = normalizeCrop(cover.picCrop_235_1)
+            const smallCrop = normalizeCrop(cover.picCrop_1_1)
+            applyCropBackground(panelRefs.bigShot, cover.oriImgUrl, bigCrop)
+            applyCropBackground(panelRefs.smallShot, cover.oriImgUrl, smallCrop)
             panelRefs.bigEmpty.style.display = 'none'
             panelRefs.smallEmpty.style.display = 'none'
+            // 坐标缺失 + 组合图：快照与导入行为对齐——异步探测 AR 后改按
+            // 左/右段渲染（防错位：仅当面板仍显示同一张图时才覆盖）
+            if (!isNotNil(bigCrop) && !isNotNil(smallCrop)) {
+              const url = cover.oriImgUrl
+              void probeImageAspect(url).then((ar) => {
+                const combined = isNotNil(ar) ? combinedCoverCrops(ar) : null
+                if (!isNotNil(combined) || !panelRefs) return
+                if (!panelRefs.bigShot.style.backgroundImage.includes(url.slice(0, 60))) return
+                applyCropBackground(panelRefs.bigShot, url, combined.big)
+                applyCropBackground(panelRefs.smallShot, url, combined.small)
+              })
+            }
           } else {
             panelRefs.bigShot.style.backgroundImage = 'none'
             panelRefs.smallShot.style.backgroundImage = 'none'
@@ -796,6 +810,19 @@ export default defineContentScript({
             const coverParam: Record<string, unknown> = { oriImgUrl: c.oriImgUrl }
             if (isNotNil(c.picCrop_235_1)) coverParam.picCrop_235_1 = c.picCrop_235_1
             if (isNotNil(c.picCrop_1_1)) coverParam.picCrop_1_1 = c.picCrop_1_1
+            // 载荷无裁剪坐标（网络文章 frontmatter 只声明 url 的常态）：组合图
+            // （AR≈3.35）的官方居中默认会裁到拼接缝——主图应左段、次图右段
+            //（expubgo 同款智能默认，见 combinedCoverCrops 注释）。探测失败
+            // 则维持无坐标 = 微信官方居中，不阻断导入
+            if (!isNotNil(c.picCrop_235_1) && !isNotNil(c.picCrop_1_1)) {
+              const ar = await probeImageAspect(c.oriImgUrl)
+              const combined = isNotNil(ar) ? combinedCoverCrops(ar) : null
+              if (isNotNil(combined)) {
+                coverParam.picCrop_235_1 = combined.big
+                coverParam.picCrop_1_1 = combined.small
+                console.info('[expubgo-import] 组合封面图已落智能默认坐标（AR=', ar, '）')
+              }
+            }
             const coverResult = await invokeMpEditorApi('mp_editor_change_cover', coverParam, 10000)
             if (coverResult.ok) {
               filled.push('封面')
@@ -1061,6 +1088,44 @@ export default defineContentScript({
         if (m) return defaultTo(m[2], '')
       }
       return ''
+    }
+
+    // ── 组合封面图智能默认（与 expubgo ActionPanel 同源约定）──
+    // 网络文章的 frontmatter 通常只声明 cover.url 不带裁剪坐标；而组合封面图
+    // （主图 2.35:1 + 次图 1:1 横向合并共用高度 → AR = 3.35）按官方居中默认裁
+    // 会裁到两张图的拼接缝——正确裁法是主图取最左段、次图取最右段（宽度比
+    // 2.35 : 1）。expubgo 在裁剪编辑器里会落这套坐标，但用户不展开裁剪区就
+    // 不会触发，载荷无坐标直达本插件——所以插件侧要会自己算（±0.03 容差、
+    // mainFrac = 2.35/3.35，与 expubgo coverDefaultCrop 一字不差）。
+    const COVER_COMBINED_AR = 2.35 + 1
+
+    /** 探测原图宽高比（mmbiz 直链；防盗链由 DNR 规则兜底，页面上下文可加载） */
+    function probeImageAspect(url: string, timeoutMs = 6000): Promise<number | null> {
+      return new Promise((resolve) => {
+        const img = new Image()
+        let settled = false
+        const finish = (v: number | null) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          resolve(v)
+        }
+        const timer = setTimeout(() => finish(null), timeoutMs)
+        img.onload = () => finish(img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : null)
+        img.onerror = () => finish(null)
+        img.src = url
+      })
+    }
+
+    /** 组合图（AR≈3.35）默认裁法：主图左段 [0, mainFrac]、次图右段 [mainFrac, 1]。
+     *  非组合图返回 null（保持坐标缺失 = 微信官方居中默认，不显式发坐标） */
+    function combinedCoverCrops(ar: number): {
+      big: [number, number, number, number]
+      small: [number, number, number, number]
+    } | null {
+      if (Math.abs(ar - COVER_COMBINED_AR) >= 0.03) return null
+      const mainFrac = 2.35 / COVER_COMBINED_AR
+      return { big: [0, 0, mainFrac, 1], small: [mainFrac, 0, 1, 1] }
     }
 
     /** 把「原图 + 归一化裁剪矩形」渲染进正方形容器——与微信服务端 crop_multi
