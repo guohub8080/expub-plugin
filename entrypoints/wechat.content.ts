@@ -811,7 +811,7 @@ export default defineContentScript({
             const coverParam: Record<string, unknown> = { oriImgUrl: c.oriImgUrl }
             if (isNotNil(c.picCrop_235_1)) coverParam.picCrop_235_1 = c.picCrop_235_1
             if (isNotNil(c.picCrop_1_1)) coverParam.picCrop_1_1 = c.picCrop_1_1
-            // 任一比例坐标缺失就探测（frontmatter 可只声明一半 crops，如只裁过
+            // 任一比例坐标缺失就探测（载荷可只带一半坐标，如只带 picCrop_235_1
             // 主图没裁次图；组合图 AR≈3.35 的官方居中默认会裁到拼接缝，缺哪个
             // 补哪个——已声明的坐标一律尊重不覆盖。探测失败则缺的保持缺失 =
             // 微信官方居中，不阻断导入）
@@ -1092,12 +1092,15 @@ export default defineContentScript({
     }
 
     // ── 组合封面图智能默认（与 expubgo ActionPanel 同源约定）──
-    // 网络文章的 frontmatter 通常只声明 cover.url 不带裁剪坐标；而组合封面图
-    // （主图 2.35:1 + 次图 1:1 横向合并共用高度 → AR = 3.35）按官方居中默认裁
-    // 会裁到两张图的拼接缝——正确裁法是主图取最左段、次图取最右段（宽度比
-    // 2.35 : 1）。expubgo 在裁剪编辑器里会落这套坐标，但用户不展开裁剪区就
-    // 不会触发，载荷无坐标直达本插件——所以插件侧要会自己算（±0.03 容差、
-    // mainFrac = 2.35/3.35，与 expubgo coverDefaultCrop 一字不差）。
+    // 契约按载荷陈述（与上游内容方案无关——frontmatter 只是 MDX 方案的实现
+    // 细节，别的方案没有它）：载荷可只带 cover.oriImgUrl 而缺裁剪坐标，也可只
+    // 带一半（picCrop_235_1 / picCrop_1_1 任一）。组合封面图（主图 2.35:1 +
+    // 次图 1:1 横向合并共用高度 → AR = 3.35）按官方居中默认裁会裁到两张图的
+    // 拼接缝——正确裁法是主图取最左段、次图取最右段（宽度比 2.35 : 1）。
+    // 上游（expubgo 裁剪编辑器）可能已落这套坐标，但没展开裁剪区的载荷不含
+    // 坐标直达本插件——所以插件侧要会自己算、缺哪个补哪个（已声明的尊重不
+    // 覆盖；±0.03 容差、mainFrac = 2.35/3.35，与 expubgo coverDefaultCrop
+    // 一字不差）。
     const COVER_COMBINED_AR = 2.35 + 1
 
     /** 探测原图宽高比（mmbiz 直链；防盗链由 DNR 规则兜底，页面上下文可加载） */
