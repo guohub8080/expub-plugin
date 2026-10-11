@@ -891,7 +891,10 @@ export default defineContentScript({
         }
         const copied = await copyToClipboard(html)
         if (copied) {
-          status.textContent = `✓ 已复制源码 ${Math.round(html.length / 1000)}k`
+          const sizeText = html.length >= 10000
+            ? `约 ${(html.length / 10000).toFixed(1)} 万字符`
+            : `${html.length} 字符`
+          status.textContent = `✓ 源码已复制到剪贴板（${sizeText}）`
           status.style.color = '#2E7D32'
           console.info('[expubgo-source] 已复制编辑器现态 HTML', `${html.length} 字符`)
         } else {
