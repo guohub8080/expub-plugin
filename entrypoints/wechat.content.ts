@@ -593,16 +593,17 @@ export default defineContentScript({
             applyCropBackground(panelRefs.smallShot, cover.oriImgUrl, smallCrop)
             panelRefs.bigEmpty.style.display = 'none'
             panelRefs.smallEmpty.style.display = 'none'
-            // 坐标缺失 + 组合图：快照与导入行为对齐——异步探测 AR 后改按
-            // 左/右段渲染（防错位：仅当面板仍显示同一张图时才覆盖）
-            if (!isNotNil(bigCrop) && !isNotNil(smallCrop)) {
+            // 任一比例坐标缺失 + 组合图：快照与导入行为对齐（缺哪个补哪个，
+            // 已声明的尊重原值）——异步探测 AR 后渲染，防错位守卫：仅当面板
+            // 仍显示同一张图时才覆盖
+            if (!isNotNil(bigCrop) || !isNotNil(smallCrop)) {
               const url = cover.oriImgUrl
               void probeImageAspect(url).then((ar) => {
                 const combined = isNotNil(ar) ? combinedCoverCrops(ar) : null
                 if (!isNotNil(combined) || !panelRefs) return
                 if (!panelRefs.bigShot.style.backgroundImage.includes(url.slice(0, 60))) return
-                applyCropBackground(panelRefs.bigShot, url, combined.big)
-                applyCropBackground(panelRefs.smallShot, url, combined.small)
+                applyCropBackground(panelRefs.bigShot, url, isNotNil(bigCrop) ? bigCrop : combined.big)
+                applyCropBackground(panelRefs.smallShot, url, isNotNil(smallCrop) ? smallCrop : combined.small)
               })
             }
           } else {
@@ -810,17 +811,17 @@ export default defineContentScript({
             const coverParam: Record<string, unknown> = { oriImgUrl: c.oriImgUrl }
             if (isNotNil(c.picCrop_235_1)) coverParam.picCrop_235_1 = c.picCrop_235_1
             if (isNotNil(c.picCrop_1_1)) coverParam.picCrop_1_1 = c.picCrop_1_1
-            // 载荷无裁剪坐标（网络文章 frontmatter 只声明 url 的常态）：组合图
-            // （AR≈3.35）的官方居中默认会裁到拼接缝——主图应左段、次图右段
-            //（expubgo 同款智能默认，见 combinedCoverCrops 注释）。探测失败
-            // 则维持无坐标 = 微信官方居中，不阻断导入
-            if (!isNotNil(c.picCrop_235_1) && !isNotNil(c.picCrop_1_1)) {
+            // 任一比例坐标缺失就探测（frontmatter 可只声明一半 crops，如只裁过
+            // 主图没裁次图；组合图 AR≈3.35 的官方居中默认会裁到拼接缝，缺哪个
+            // 补哪个——已声明的坐标一律尊重不覆盖。探测失败则缺的保持缺失 =
+            // 微信官方居中，不阻断导入）
+            if (!isNotNil(c.picCrop_235_1) || !isNotNil(c.picCrop_1_1)) {
               const ar = await probeImageAspect(c.oriImgUrl)
               const combined = isNotNil(ar) ? combinedCoverCrops(ar) : null
               if (isNotNil(combined)) {
-                coverParam.picCrop_235_1 = combined.big
-                coverParam.picCrop_1_1 = combined.small
-                console.info('[expubgo-import] 组合封面图已落智能默认坐标（AR=', ar, '）')
+                if (!isNotNil(coverParam.picCrop_235_1)) coverParam.picCrop_235_1 = combined.big
+                if (!isNotNil(coverParam.picCrop_1_1)) coverParam.picCrop_1_1 = combined.small
+                console.info('[expubgo-import] 组合封面图智能默认补齐缺失坐标（AR=', ar, '）')
               }
             }
             const coverResult = await invokeMpEditorApi('mp_editor_change_cover', coverParam, 10000)
