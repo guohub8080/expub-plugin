@@ -436,8 +436,8 @@ export default defineContentScript({
       // 操作反馈区（导入/清空结果文案，由各操作流程自管，refreshStatus 不碰）。
       // 放在面板底部：反馈出现时不挤压上方的快照（标题/副标题/封面）
       const status = document.createElement('div')
-      status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:10px;min-height:0;word-break:break-all;`
-      status.textContent = ''
+      status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
+      setFeedback(status, '')
 
       // 快照文字区：标题 + 副标题（pendingInject 定格，与封面快照同语义；
       // 各最多两行省略，无暂存时整块隐藏）
@@ -539,6 +539,15 @@ export default defineContentScript({
       panel.appendChild(buttonRow)
       panel.appendChild(status)
       return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
+    }
+
+    /** 操作反馈统一写入口：有文案 = 与按钮行拉开 10px；清空 = 连 margin 一起
+     *  收掉——否则空的反馈区留着 margin，和面板 padding-bottom 叠成双倍底距 */
+    function setFeedback(status: HTMLDivElement, msg: string, color = '#1976D2', asHtml = false) {
+      if (asHtml) status.innerHTML = msg
+      else status.textContent = msg
+      status.style.color = color
+      status.style.marginTop = msg ? '10px' : '0'
     }
 
     /** 切换按钮可用态：有暂存 = 微信绿可点；无 = 灰置 */
@@ -656,8 +665,7 @@ export default defineContentScript({
       try {
         // 分片初始化未稳时动手会被还在灌入的分片淹没（已验证的坑）
         if (!(await waitForStableDoc())) {
-          status.textContent = '编辑器仍在初始化（内容分片加载中），稍等几秒再点'
-          status.style.color = '#C62828'
+          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
           return
         }
         const cleared: string[] = []
@@ -688,16 +696,14 @@ export default defineContentScript({
         } else {
           coverNote = '<br><span style="color:#B26A00;">封面移除未生效（已尝试），可手动换图或等下次导入覆盖</span>'
         }
-        status.innerHTML = `已清空：${cleared.join('、') || '无可清区域'}${coverNote}`
-        status.style.color = '#1976D2'
+        setFeedback(status, `已清空：${cleared.join('、') || '无可清区域'}${coverNote}`, '#1976D2', true)
         // 封面若被移除，方图预览同步隐藏（sync 内部自判有无封面）
         if (coverOutcome === 'removed') void syncSquarePreview()
         // 反馈自清（暂存胶囊/封面快照是独立区域，不受影响）
-        setTimeout(() => { status.textContent = '' }, 3000)
+        setTimeout(() => { setFeedback(status, '') }, 3000)
       } catch (err) {
         console.error('[expubgo-clear]', err)
-        status.textContent = `清空失败：${(err as Error).message}`
-        status.style.color = '#C62828'
+        setFeedback(status, `清空失败：${(err as Error).message}`, '#C62828')
       }
     }
 
@@ -707,13 +713,11 @@ export default defineContentScript({
         await browser.storage.local.remove(STORAGE_KEY_PENDING)
         // 先让胶囊/快照/按钮落定（storage 事件也会触发一次刷新），再写反馈
         await refreshStatus(btn)
-        status.textContent = '已取消暂存（编辑器内容未动）'
-        status.style.color = '#1976D2'
-        setTimeout(() => { status.textContent = '' }, 3000)
+        setFeedback(status, '已取消暂存（编辑器内容未动）', '#1976D2')
+        setTimeout(() => { setFeedback(status, '') }, 3000)
       } catch (err) {
         console.error('[expubgo-cancel]', err)
-        status.textContent = `取消失败：${(err as Error).message}`
-        status.style.color = '#C62828'
+        setFeedback(status, `取消失败：${(err as Error).message}`, '#C62828')
       }
     }
 
@@ -725,8 +729,7 @@ export default defineContentScript({
 
         const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
         if (!pendingInject) {
-          status.textContent = '没有暂存数据：请先在 expubgo 点「发送至插件」'
-          status.style.color = '#C62828'
+          setFeedback(status, '没有暂存数据：请先在 expubgo 点「发送至插件」', '#C62828')
           btn.textContent = original
           btn.disabled = false
           return
@@ -738,8 +741,7 @@ export default defineContentScript({
 
         // 初始化稳定检查（分片加载中途动手会被淹没）
         if (!(await waitForStableDoc())) {
-          status.textContent = '编辑器仍在初始化（内容分片加载中），稍等几秒再点'
-          status.style.color = '#C62828'
+          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
           btn.textContent = original
           btn.disabled = false
           return
@@ -808,21 +810,19 @@ export default defineContentScript({
         // 按钮才是显式清除
 
         const missedTip = missed.length ? `<br><span style="color:#C62828;">未填充：${missed.join('、')}</span>` : ''
-        status.innerHTML = `已导入${filled.join('、')}${missedTip}`
-        status.style.color = '#2E7D32'
+        setFeedback(status, `已导入${filled.join('、')}${missedTip}`, '#2E7D32', true)
         btn.textContent = '✓ 已导入'
         btn.style.background = '#2E7D32'
 
         setTimeout(() => {
           btn.textContent = original
           btn.disabled = false
-          status.textContent = ''
+          setFeedback(status, '')
           void refreshStatus(btn)
         }, 3000)
       } catch (err) {
         console.error('[expubgo-import]', err)
-        status.textContent = `导入失败：${(err as Error).message}`
-        status.style.color = '#C62828'
+        setFeedback(status, `导入失败：${(err as Error).message}`, '#C62828')
         btn.textContent = original
         btn.disabled = false
       }
@@ -857,12 +857,10 @@ export default defineContentScript({
      *  JSAPI 不可用回退正文根节点 innerHTML。 */
     async function doGetSourceHtml(status: HTMLDivElement) {
       try {
-        status.textContent = '正在读取编辑器当前内容…'
-        status.style.color = '#1976D2'
+        setFeedback(status, '正在读取编辑器当前内容…', '#1976D2')
         // 初始化未稳时读取会拿到半截内容（与写入同理的坑）
         if (!(await waitForStableDoc())) {
-          status.textContent = '编辑器仍在初始化，稍等几秒再点'
-          status.style.color = '#C62828'
+          setFeedback(status, '编辑器仍在初始化，稍等几秒再点', '#C62828')
           return
         }
         let html = ''
@@ -884,9 +882,8 @@ export default defineContentScript({
         }
         const textLen = html.replace(/<[^>]+>/g, '').trim().length
         if (!html || (textLen === 0 && !html.includes('<img'))) {
-          status.textContent = '编辑器当前为空，无可获取的源码'
-          status.style.color = '#C62828'
-          setTimeout(() => { status.textContent = '' }, 3000)
+          setFeedback(status, '编辑器当前为空，无可获取的源码', '#C62828')
+          setTimeout(() => { setFeedback(status, '') }, 3000)
           return
         }
         const copied = await copyToClipboard(html)
@@ -894,19 +891,16 @@ export default defineContentScript({
           const sizeText = html.length >= 10000
             ? `约 ${(html.length / 10000).toFixed(1)} 万字符`
             : `${html.length} 字符`
-          status.textContent = `✓ 源码已复制到剪贴板（${sizeText}）`
-          status.style.color = '#2E7D32'
+          setFeedback(status, `✓ 源码已复制到剪贴板（${sizeText}）`, '#2E7D32')
           console.info('[expubgo-source] 已复制编辑器现态 HTML', `${html.length} 字符`)
         } else {
-          status.textContent = '剪贴板写入失败（页面失去焦点？重试一次）'
-          status.style.color = '#C62828'
+          setFeedback(status, '剪贴板写入失败（页面失去焦点？重试一次）', '#C62828')
         }
-        setTimeout(() => { status.textContent = '' }, 3000)
+        setTimeout(() => { setFeedback(status, '') }, 3000)
       } catch (err) {
         console.error('[expubgo-source]', err)
-        status.textContent = `获取源码失败：${(err as Error).message}`
-        status.style.color = '#C62828'
-        setTimeout(() => { status.textContent = '' }, 3000)
+        setFeedback(status, `获取源码失败：${(err as Error).message}`, '#C62828')
+        setTimeout(() => { setFeedback(status, '') }, 3000)
       }
     }
 
