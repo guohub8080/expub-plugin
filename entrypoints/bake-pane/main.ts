@@ -832,8 +832,9 @@ const buildRuleMatcher = (doc: Document): ((root: Element, rule: CSSStyleRule) =
 }
 
 /** 规则级 CSS 收集器：命中选择器的规则 + @media/@supports 包装保留（响应式
- *  行为不丢）+ @import 递归 + 出处注释。跨域表抛 SecurityError 跳过——由
- *  面板沙箱 iframe 代理补全（扩展 host_permissions，此处反超 CSS Used） */
+ *  行为不丢）+ @import 递归。产物只含纯 CSS 规则，不带任何注释标记。跨域
+ *  表抛 SecurityError 跳过——由面板沙箱 iframe 代理补全（扩展
+ *  host_permissions，此处反超 CSS Used） */
 const collectRuleCss = (
   doc: Document,
   root: Element,
@@ -868,11 +869,7 @@ const collectRuleCss = (
     } catch {
       continue // 跨域表：面板侧另行处理
     }
-    const inner = walk(rules)
-    if (inner.length > 0) {
-      parts.push(`/*! from: ${sheet.href != null ? sheet.href : 'inline <style>'} */`)
-      parts.push(...inner)
-    }
+    parts.push(...walk(rules))
   }
   return parts
 }
@@ -1124,8 +1121,8 @@ function render() {
   }
 
   /** 「复制CSS规则」：CSS Used 等价物 + 两处反超——跨域表扩展代理补全、
-   *  伪类剥离匹配对齐。产物 = 命中规则（含 @media/@supports 包装、出处
-   *  注释）+ 用到的 @keyframes + 用到的 @font-face（原始 src 地址） */
+   *  伪类剥离匹配对齐。产物 = 纯 CSS 规则：命中规则（含 @media/@supports
+   *  包装）+ 用到的 @keyframes + 用到的 @font-face，零注释 */
   ruleCssBtn.onclick = async () => {
     if (lastRuleData == null) return
     hint.textContent = '正在收集规则级 CSS…'
@@ -1134,13 +1131,11 @@ function render() {
     const readable = defaultTo(data.ruleCss, []).join('\n')
     if (readable !== '') sections.push(readable)
     const blocked = await completeBlockedRuleCss(data, defaultTo(data.htmlWithClasses, ''))
-    if (blocked.css !== '') {
-      sections.push(`/*! via 扩展代理抓取的跨域样式表（页面同源策略读不到的部分）：${blocked.sheets} 张 */\n${blocked.css}`)
-    }
+    if (blocked.css !== '') sections.push(blocked.css)
     const anim = buildKeyframesCss(data)
-    if (anim.css !== '') sections.push(`/*! 用到的 @keyframes */\n${anim.css}`)
+    if (anim.css !== '') sections.push(anim.css)
     const ff = buildFontFaceUrlsCss(data)
-    if (ff !== '') sections.push(`/*! 用到的 @font-face */\n${ff}`)
+    if (ff !== '') sections.push(ff)
     const css = sections.join('\n')
     const failNote = blocked.failed > 0 ? `（${blocked.failed} 张跨域表抓取失败）` : ''
     const ok = await writeClipboard(css)
