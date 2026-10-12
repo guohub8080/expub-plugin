@@ -77,6 +77,20 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
 
   /** 同标签裸元素的默认计算值缓存（diff 模式求差基准） */
   const defaultsCache = new Map<string, Map<string, string>>()
+
+  /** 系统字体栈关键词——font-family 含这些词的视为「随处可用」；不含的
+      视为自定义字体（icon font / web font），离开原页面大概率不渲染 */
+  const SYSTEM_FONT_RE = /^(inherit|initial|unset|revert|revert-layer)$|system-ui|sans-serif|serif|monospace|cursive|fantasy|^-apple-system|^\.?SF|^Segoe UI|^Roboto|^Helvetica|^Arial|^「|^Courier|^Georgia|^Times|^Verdana|^PingFang|^Hiragino|^Microsoft YaHei|^Heiti|^SimSun|^SimHei|^Noto Sans/i
+
+  /** 检测元素的 font-family 是否含非系统字体；返回字体名（不含引号）或 null */
+  const customFontOf = (cs: CSSStyleDeclaration): string | null => {
+    const ff = cs.getPropertyValue('font-family')
+    if (ff === '' || SYSTEM_FONT_RE.test(ff)) return null
+    // 提取第一个非系统字体名（可能是 icon font 如 woo / iconfont）
+    const first = ff.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '').replace(/\\?['"]/g, '')
+    if (first == null || first === '' || SYSTEM_FONT_RE.test(first)) return null
+    return first
+  }
   const defaultsFor = (tag: string): Map<string, string> => {
     const cached = defaultsCache.get(tag)
     if (cached) return cached
@@ -182,10 +196,19 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     let contentCount = 0
     let utilityCount = 0
     const unsupported: string[] = []
-    originals.forEach((orig, i) => {
-      const target = clones[i]
-      if (target == null) return
-      for (const pseudo of ['::before', '::after']) {
+  originals.forEach((orig, i) => {
+    const target = clones[i]
+    if (target == null) return
+    // 字体图标检测：font-family 含非系统字体（如微博 woo / iconfont）时，
+    // 即使样式全部内联，离开原页面字体文件不跟随 → PUA 字符渲染为空白。
+    // 逐元素如实记录，让用户知道哪里会缺图标
+    const iconFont = customFontOf(getComputedStyle(orig))
+    if (iconFont != null) {
+      if (!/字体图标/.test(losses[losses.length - 1] ?? '')) {
+        losses.push(`字体图标：${iconFont} 等自定义字体的元素（如 ${describe(orig, i)}）——font-family 已内联但字体文件不随产物走，离开原页面图标渲染为空白；需手动替换为 SVG/图片`)
+      }
+    }
+    for (const pseudo of ['::before', '::after']) {
         const pcs = getComputedStyle(orig, pseudo)
         const c = pcs.getPropertyValue('content')
         if (c === '' || c === 'none' || c === 'normal') continue // 伪元素不存在
