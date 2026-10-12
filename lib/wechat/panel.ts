@@ -12,10 +12,11 @@
  *   → 封面行（pendingInject 在 expubgo 发送那一刻定格：大图 2.35:1 flex:1 +
  *   小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保证；无封面=居中灰字）
  *   → 标题/副标题（两行省略，标题→副标题收紧 5px 成组）
- *   → 按钮行（左簇 = 获取源码 + 清空编辑器 + 手动导入 自然宽成组，行可
- *     wrap 防窄卡挤爆；一键导入 margin-left:auto 靠右）
- *   → 手动粘贴区（「手动导入」展开的折叠框：textarea + 导入按钮；与暂存
- *     通道互补——暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
+ *   → 按钮行（左 =「更多 ▾」下拉——次级动作全部收编：获取源码 / 清空
+ *     编辑器 / 手动导入；菜单项点击即收、点面板外收起；一键导入靠右）
+ *   → 手动粘贴区（「更多 → 手动导入」展开的折叠框：textarea + 导入按钮；
+ *     与暂存通道互补——暂存 = expubgo 发来的完整四件套，手动 = 任意来源
+ *     只进正文）
  *   → 操作反馈区（setFeedback 自管：有文案 10px、清空连 margin 归零——
  *   否则空反馈区留 margin 与面板 padding 叠成双倍底距）
  *
@@ -48,6 +49,9 @@ export interface PanelRefs {
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
   btnClearPending: HTMLButtonElement
+  /** 「更多 ▾」下拉开关（次级动作：获取源码 / 清空编辑器 / 手动导入） */
+  btnMore: HTMLButtonElement
+  moreMenu: HTMLDivElement
   /** 「手动导入」= 展开粘贴框的开关（动作在入口：toggle manualBox） */
   btnManual: HTMLButtonElement
   /** 折叠粘贴框本体（display:none 默认，按钮切换） */
@@ -62,6 +66,21 @@ export interface PanelRefs {
 
 /** 面板 refs 单例（storage 变化、动作流程、挂载逻辑共享同一实例） */
 let panelRefs: PanelRefs | null = null
+
+/** 「更多」下拉的外点收起监听（document 级，单例管理——面板被微信重渲染
+ *  移除再挂载时 createSidePanel 会重跑，先摘旧监听再挂新的，不泄漏） */
+let outsideCloseHandler: ((e: MouseEvent) => void) | null = null
+function armOutsideClose(wrap: HTMLElement, menu: HTMLElement) {
+  if (isNotNil(outsideCloseHandler)) document.removeEventListener('click', outsideCloseHandler)
+  outsideCloseHandler = (e) => {
+    // 只在菜单开着且点击落在 moreWrap 之外时收起（wrap 内的点击由
+    // 开关/条目自己的逻辑处理，避免「点开瞬间又被收起」的竞态）
+    if (menu.style.display !== 'none' && !(e.target instanceof Node && wrap.contains(e.target))) {
+      menu.style.display = 'none'
+    }
+  }
+  document.addEventListener('click', outsideCloseHandler)
+}
 
 export function getPanelRefs(): PanelRefs | null {
   return panelRefs
@@ -167,15 +186,70 @@ export function createSidePanel(): PanelRefs {
     b.onmouseleave = () => { b.style.borderColor = '#dcdcdc'; b.style.color = '#666' }
     return b
   }
-  const btnClear = mkSecondaryBtn('清空编辑器')
+  // 菜单项样式（「更多」下拉里的动作条目）：全宽左对齐、透明底，
+  // hover 微信绿——与外层二级按钮的 hover 语言一致
+  const mkMenuItem = (text: string) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = text
+    b.style.cssText = `
+      display:flex;align-items:center;width:100%;
+      padding:8px 10px;border:none;border-radius:4px;
+      background:none;color:#333;font-size:12px;font-weight:400;
+      cursor:pointer;font-family:inherit;line-height:1.4;text-align:left;
+      transition:background .15s,color .15s;
+    `
+    b.onmouseenter = () => { b.style.background = '#f5f5f5'; b.style.color = '#07c160' }
+    b.onmouseleave = () => { b.style.background = 'none'; b.style.color = '#333' }
+    return b
+  }
+  const btnClear = mkMenuItem('清空编辑器')
   // 获取源码 = 反向通道（定位见 AGENTS.md：验证微信保存后会不会改写 DOM 的
   // 检验器）：刻意无视暂存与导入历史，只读编辑器现态
-  const btnGetSource = mkSecondaryBtn('获取源码')
+  const btnGetSource = mkMenuItem('获取源码')
   btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
   // 手动导入 = 粘贴通道：不经暂存，任意来源（另存文件 / CSS 烘焙产物 / 手写）
   // 的 HTML 直接写正文——展开下方 manualBox，动作在入口
-  const btnManual = mkSecondaryBtn('手动导入')
+  const btnManual = mkMenuItem('手动导入')
   btnManual.title = '展开粘贴框：手动粘贴 HTML 写入正文（不经草稿箱暂存）'
+
+  // 「更多 ▾」下拉：三个次级动作收进菜单，按钮行只剩 更多 + 一键导入
+  //（四个平铺按钮在窄卡里 wrap 成两行，视觉一坨——2026-10-12 收编）。
+  // moreWrap = 定位锚（relative），菜单 absolute 挂其下
+  const moreWrap = document.createElement('div')
+  moreWrap.style.cssText = `position:relative;display:inline-flex;`
+  const btnMore = mkSecondaryBtn('更多')
+  const chevron = document.createElement('span')
+  chevron.textContent = '▾'
+  chevron.style.cssText = `margin-left:4px;font-size:10px;color:#999;transition:transform .2s;`
+  btnMore.appendChild(chevron)
+  const moreMenu = document.createElement('div')
+  moreMenu.style.cssText = `
+    display:none;position:absolute;top:calc(100% + 6px);left:0;
+    min-width:132px;padding:4px;flex-direction:column;
+    background:#fff;border:1px solid #dcdcdc;border-radius:4px;
+    box-shadow:0 4px 14px rgba(0,0,0,.13);z-index:30;
+  `
+  const menuDivider = document.createElement('div')
+  menuDivider.style.cssText = `height:1px;background:#eee;margin:3px 6px;`
+  moreMenu.appendChild(btnGetSource)
+  moreMenu.appendChild(btnClear)
+  moreMenu.appendChild(menuDivider)
+  moreMenu.appendChild(btnManual)
+  moreWrap.appendChild(btnMore)
+  moreWrap.appendChild(moreMenu)
+  // 开关 + 箭头转向；点菜单内任意条目即收（委托——条目 onclick 由入口赋值，
+  // 两不干扰）
+  btnMore.onclick = () => {
+    const open = moreMenu.style.display !== 'none'
+    moreMenu.style.display = open ? 'none' : 'flex'
+    chevron.style.transform = open ? '' : 'rotate(180deg)'
+  }
+  moreMenu.addEventListener('click', () => {
+    moreMenu.style.display = 'none'
+    chevron.style.transform = ''
+  })
+  armOutsideClose(moreWrap, moreMenu)
 
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -239,13 +313,10 @@ export function createSidePanel(): PanelRefs {
   snapshotText.appendChild(subtitleText)
 
   const buttonRow = document.createElement('div')
-  // 左簇 = 获取源码 + 清空编辑器 + 手动导入（自然宽、gap 成组），一键导入
-  // margin-left:auto 靠右。wrap：侧栏卡窄时第四个按钮换行，不挤爆
-  buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;`
+  // 左 =「更多 ▾」下拉（次级动作收编），一键导入 margin-left:auto 靠右
+  buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
   btn.style.marginLeft = 'auto'
-  buttonRow.appendChild(btnGetSource)
-  buttonRow.appendChild(btnClear)
-  buttonRow.appendChild(btnManual)
+  buttonRow.appendChild(moreWrap)
   buttonRow.appendChild(btn)
 
   panel.appendChild(header)
@@ -254,7 +325,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(buttonRow)
   panel.appendChild(manualBox)
   panel.appendChild(status)
-  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, btnManual, manualBox, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, btnMore, moreMenu, btnManual, manualBox, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与按钮行拉开 10px；清空 = 连 margin 一起

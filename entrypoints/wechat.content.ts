@@ -441,7 +441,8 @@ export default defineContentScript({
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.status)
       // 头部右上角「清空」= 清空暂存区（只抹 pendingInject，编辑器内容不动）
       refs.btnClearPending.onclick = () => void doCancelPending(refs.status, refs.btn)
-      // 「手动导入」= 开关折叠粘贴框（再点收起）；展开即聚焦，粘贴即用
+      // 「更多 → 手动导入」= 开关折叠粘贴框（再点收起；菜单自身点项即收）；
+      // 展开即聚焦，粘贴即用
       refs.btnManual.onclick = () => {
         const open = refs.manualBox.style.display !== 'none'
         refs.manualBox.style.display = open ? 'none' : 'flex'
