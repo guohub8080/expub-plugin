@@ -32,7 +32,10 @@
  *   用布局启发式尽力恢复语义：满宽元素（border-box 宽 ≈ 父级内容宽）
  *   width 改写为 100% 且以原宽降级为 max-width 保底（窄容器收缩、宽容器
  *   封顶——原宽多来自祖先约束，元素自身计算样式里无 max-width 可烤）、
- *   内容驱动高度（内容高 ≈ 子元素外高之和）放开 height 定格；识别不到的
+ *   内容驱动高度（内容高 ≈ 子元素外高之和）放开 height 定格、内容驱动
+ *   宽度（定格值 == 放开 auto 后的自然宽，v1.7）删除 width 定格——后者
+ *   定格的只是「文本 × 源页面字体」的度量快照，预览机缺该字体时 fallback
+ *   字体量宽一丝就把行尾元素挤掉行（有道登录页协议行实锤）；识别不到的
  *   （margin 折叠 / 叶子元素 / 绝对定位等）维持像素定格并如实计数——
  *   宁可定格也不误放，放开错 = 布局塌陷。
  * - 换行敏感样式（white-space: preserve / pre-wrap 系）：会把 DOM 源码
@@ -56,6 +59,13 @@
  *   实 CSSOM/选择器引擎匹配（原版只有 tabs 权限读不全）；与计算值烘焙
  *   同屏双轨——规则级管「还原度」（本地/合并单文件），计算值管「可移植」
  *   （微信编辑器剥 <style>/class，只有行内样式能活）。
+ * - 内容驱动宽度放开（v1.7，fluid ③）：width 定格值 == 临时放开 auto 后
+ *   的自然宽（content 口径）且无任何声明来源的元素，删除 width 定格。
+ *   定格的只是「文本 × 源页面字体」的度量快照，预览机缺该字体（如有道
+ *   登录页的微软雅黑）时 fallback 字体量宽一丝就把行尾元素挤掉行。实测
+ *   放行判据：flex 分配/grow 所得、图标空盒（auto=0）、有 width 声明的
+ *   元素全部自然排除。顺带修复：whitelist 全量烤出的「max-width: none」
+ *   默认值噪音会挡掉满宽分支的 max-width 保底（hasMaxWidth 只认真值）。
  */
 import { defaultTo } from 'es-toolkit/compat'
 
@@ -233,10 +243,66 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
   // ── 尺寸自适应计数（fluid 开启时在主循环里累计，循环后汇总入丢失说明）──
   let fullWidthCount = 0
   let autoHeightCount = 0
+  let autoWidthCount = 0
   /** 计算值里的 "18px" / "normal" → 数字（normal 等非像素值按 0 算） */
   const pxOf = (v: string): number => {
     const n = parseFloat(v)
     return Number.isNaN(n) ? 0 : n
+  }
+
+  // ── 「width 有声明来源」元素集（fluid ③ 用，全局一次）──
+  // 内容驱动宽度放开的护栏：CSS 规则或内联 style 里明确声明了 width /
+  // inline-size 的元素，其定格值承载设计意图（图标盒、定宽栏），换字体
+  // 环境也该保持——永不放开。只有「谁都没声明过 width、计算值纯是内容
+  // 度量快照」的元素才允许放开。判定走 CSSOM：声明了 width 的规则若命中
+  // 子树，把命中的元素收进集合（与 collectRuleCss 同一套伪类剥离探测）
+  const declaredWidthEls = new Set<Element>()
+  if (fluid) {
+    // 内联 style 属性里的 width 声明
+    const inlineRe = /(?:^|;)\s*(?:width|inline-size)\s*:/i
+    selected.querySelectorAll('[style]').forEach((el) => {
+      if (inlineRe.test(el.getAttribute('style') ?? '')) declaredWidthEls.add(el)
+    })
+    // CSSOM：声明了 width 的规则 → 命中子树的元素
+    const stripPseudo = (sel: string): string =>
+      sel
+        .replace(/::[a-z-]+(\([^()]*\))?/g, '')
+        .replace(/\(\s*:[a-z-]+(?:\([^()]*\))?\s*\)/g, '(*)')
+        .replace(/::?(?:hover|active|focus|focus-within|focus-visible|visited|link|target|checked|disabled|enabled)\b/g, '')
+    const walkRules = (rules: CSSRuleList): void => {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) {
+          if (rule.style.width !== '' || rule.style.inlineSize !== '') {
+            for (const raw of rule.selectorText.split(',')) {
+              const probe = stripPseudo(raw).trim()
+              if (probe === '') continue
+              try {
+                if (selected.matches(probe)) declaredWidthEls.add(selected)
+                selected.querySelectorAll(probe).forEach((el) => declaredWidthEls.add(el))
+              } catch {
+                // 剥离后仍非法的选择器（容错写法）放弃
+              }
+            }
+          }
+        } else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
+          walkRules(rule.cssRules)
+        } else if (rule instanceof CSSImportRule) {
+          if (rule.styleSheet != null) walkRules(rule.styleSheet.cssRules)
+        } else {
+          const nested = (rule as { cssRules?: CSSRuleList | null }).cssRules
+          if (nested != null) walkRules(nested) // @layer 等容器剥壳
+        }
+      }
+    }
+    for (const sheet of document.styleSheets) {
+      let rules: CSSRuleList | undefined
+      try {
+        rules = sheet.cssRules // 跨域样式表抛 SecurityError——面板侧沙箱补全，此处跳过
+      } catch {
+        continue
+      }
+      walkRules(rules)
+    }
   }
 
   // ── 换行敏感文本预检（全局一次）──
@@ -360,11 +426,13 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
     // ── 尺寸语义恢复（fluid 开启时）──
     // computed style 只有解析后的绝对像素，百分比 / max-width / auto 高度
-    // 在取值瞬间即消失。两条布局启发式恢复「不该定格」的尺寸：
+    // 在取值瞬间即消失。三条布局启发式恢复「不该定格」的尺寸：
     //   ① 满宽（border-box 宽 ≈ 父级内容宽，常规流）→ width/inline-size
     //      的像素值改写为 100%，贴进目标容器后随栏宽伸缩；
     //   ② 内容驱动高度（内容高 ≈ 常规流子元素外高之和；行向 flex 取最大）
-    //      → 放开 height/block-size 定格，目标环境换行变化不被像素卡死。
+    //      → 放开 height/block-size 定格，目标环境换行变化不被像素卡死；
+    //   ③ 内容驱动宽度（width 定格值 == 临时放开 auto 后的自然宽）→ 删除
+    //      width 定格，目标环境字体度量差异不再挤掉行（v1.7 有道案）。
     // 识别不到的（margin 折叠、叶子元素、绝对定位填充等）维持像素定格：
     // 宁可定格也不误放——放开错 = 布局塌陷，定格错 = 只是僵硬。
     if (fluid) {
@@ -394,8 +462,11 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
               - pxOf(pcs2.borderLeftWidth) - pxOf(pcs2.borderRightWidth)
               - pxOf(pcs2.paddingLeft) - pxOf(pcs2.paddingRight)
             if (Math.abs(rect.width - parentContentW) < 1) {
-              // 已有 max-width 声明（源元素自带）则尊重，不重复不覆盖
-              const hasMaxWidth = decls.some((d) => /^max-width: /.test(d ?? ''))
+              // 已有 max-width 声明（源元素自带）则尊重，不重复不覆盖；
+              // 「max-width: none」是 whitelist 全量烤出的默认值噪音（diff
+              // 模式下与默认相同会被滤掉），不算声明——否则满宽保底永远被
+              // 它挡掉，宽容器里产物会无限铺开（v1.7 有道案实测）
+              const hasMaxWidth = decls.some((d) => /^max-width: (?!none)/.test(d ?? ''))
               for (let d = 0; d < decls.length; d++) {
                 const m = /^(width|inline-size): ([\d.]+)px$/.exec(decls[d] ?? '')
                 if (m != null) {
@@ -414,6 +485,38 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
                   }
                 }
               }
+            }
+          }
+        }
+      }
+      // ③ 内容驱动宽度：width 定格值与「临时放开成 auto 后的自然宽」相等
+      // 的元素——定格只是拍了内容度量的快照（文本长度 + 当前字体度量），
+      // 换字体环境必失真（实测：有道登录页协议行 label 定格 294px，预览机
+      // 无微软雅黑、fallback 字体量宽一丝，《隐私政策》链接被挤掉行）。
+      // 放开判据用「自然宽度 == 定格值」逐一实测：不等说明宽度来自声明 /
+      // flex 分配 / shrink 压缩 / 图标空盒，放开即改变布局——一律保持定格
+      // （含 natural=0 的纯背景图标盒：定格 32px ≠ auto 0px，天然被排除）。
+      // 有 width 声明来源（declaredWidthEls）的尊重设计意图，永不放开；
+      // 替换元素（img/iframe/input 等）原生尺寸语义，同永不放开
+      if (!declaredWidthEls.has(orig)) {
+        const wIdx = decls.findIndex((d) => /^(width|inline-size): [\d.]+px$/.test(d ?? ''))
+        if (wIdx >= 0) {
+          const REPLACED_RE = /^(?:img|iframe|video|canvas|input|select|textarea|button|embed|object|svg)$/i
+          const frozenW = pxOf(/^[\w-]+: ([\d.]+)px$/.exec(decls[wIdx] ?? '')?.[1] ?? '0')
+          if (!REPLACED_RE.test(orig.tagName) && frozenW >= 2) {
+            const self = orig as HTMLElement
+            const savedW = self.style.width
+            self.style.width = 'auto'
+            const naturalRect = orig.getBoundingClientRect().width
+            self.style.width = savedW
+            // decls 的 width 值是 content-box 口径（getComputedStyle 语义），
+            // 自然宽的 rect 是 border-box——差自身的 border+padding，换算对齐
+            const naturalContent = naturalRect
+              - pxOf(cs.borderLeftWidth) - pxOf(cs.borderRightWidth)
+              - pxOf(cs.paddingLeft) - pxOf(cs.paddingRight)
+            if (Math.abs(naturalContent - frozenW) < 1) {
+              decls.splice(wIdx, 1)
+              autoWidthCount += 1
             }
           }
         }
@@ -467,6 +570,9 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
     if (autoHeightCount > 0) {
       losses.push(`尺寸自适应：${autoHeightCount} 处内容驱动的容器已放开 height 定格（目标环境换行变化不被像素卡死；margin 折叠等识别不到的维持定格）`)
+    }
+    if (autoWidthCount > 0) {
+      losses.push(`尺寸自适应：${autoWidthCount} 处内容驱动的宽度已放开定格（定格值 = 文本内容 × 源页面字体的度量快照，换字体环境必然失真——放开后随目标环境字体自然收缩；有 width 声明来源的、flex 分配/压缩所得的、图标空盒全部实测排除，维持定格）`)
     }
   }
 
@@ -973,7 +1079,7 @@ function render() {
       <label title="只烘焙与浏览器默认不同的属性——产物最小（推荐）"><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
       <label title="只烘焙常用视觉属性白名单——语义明确、条目可预期"><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
       <label title="::before/::after 物化成真实元素（文本/图片/装饰盒）；关闭则只在丢失说明里列出"><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
-      <label title="满宽容器改写为 width:100% + 原宽 max-width 保底、内容驱动高度放开像素定格——窄容器收缩、宽容器不越界"><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
+      <label title="满宽容器改写为 width:100% + 原宽 max-width 保底；内容驱动的高度/宽度放开像素定格（宽度以「自然宽 == 定格值」实测放行，字体环境差异不再挤掉行）——窄容器收缩、宽容器不越界"><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
       <label title="默认剥离类名（产物自包含、防目标环境同名类误命中）；勾选保留作溯源"><input type="checkbox" id="keep-class" /> 保留类名</label>
       <label title="用到的自定义字体抓取转 base64、@keyframes 按名回捞，注入产物内 <style>——本地预览图标/动画真渲染；微信导入会剥 <style>，编辑器内仍空白"><input type="checkbox" id="inline-assets" checked /> 内联字体/动画</label>
       <span class="sep"></span>
