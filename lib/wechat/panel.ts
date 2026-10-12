@@ -10,15 +10,16 @@
  * head-as-tab 做法——2026-10-12 第四版定稿，演化史：平铺四钮窄卡 wrap 成
  * 一坨 → 「更多」下拉浮层被微信侧栏 DOM 挡住 → 内联抽屉点击逻辑绕 →
  * head 即 tab 一锤定音）：
- *   头部 tab 栏（紧凑；logo + 「微信草稿箱」/「工具」两个 tab，右端
- *   「清空」= 清空暂存区 ≠「清空编辑器」，仅有暂存时显示；激活 tab =
+ *   头部 tab 栏（紧凑；logo + 「微信草稿箱」/「小工具」两个 tab；激活 tab =
  *   blue800（Material #1565C0）胶囊 + 加粗白字，未激活 = 灰字裸文本
  *   （绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
  *   定则）；head 无分隔线——胶囊自成分区）
  *   → 草稿箱 tab：封面行（pendingInject 在 expubgo 发送那一刻定格：大图
  *     2.35:1 flex:1 + 小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保
- *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 全宽「一键导入」
- *   → 工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
+ *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 按钮行〔左下角暗色
+ *     「清除暂存」（只抹 pendingInject ≠「清空编辑器」，仅有暂存时显示，
+ *     hover 泛红）+ 右下角自然宽「一键导入」〕
+ *   → 小工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
  *     手动导入粘贴区（**常驻**——tab 切换即显隐，无展开/收起；与暂存通道
  *     互补：暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
  *   → 操作反馈区（两 tab 共用，setFeedback 自管：有文案 10px、清空连
@@ -52,7 +53,8 @@ export interface PanelRefs {
   btn: HTMLButtonElement
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
-  btnClearPending: HTMLButtonElement
+  /** 草稿箱 tab 左下角的暗色「清除暂存」（原头部右上「清空」，2026-10-12 迁位） */
+  btnClearStash: HTMLButtonElement
   /** 工具 tab 的手动导入粘贴框（textarea + 导入按钮，常驻于工具 tab） */
   manualInput: HTMLTextAreaElement
   btnManualGo: HTMLButtonElement
@@ -91,7 +93,7 @@ export function createSidePanel(): PanelRefs {
   panel.style.color = '#333'
 
   // ── 头部 = tab 栏（胶囊形态）──
-  // logo + 两个 tab + 右端「清空」。激活 tab = blue800 胶囊 + 加粗白字
+  // logo + 两个 tab（右上无按钮——「清空」迁至草稿箱 tab 左下角）。激活 tab = blue800 胶囊 + 加粗白字
   //（绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
   // 定则）；head 无分隔线——胶囊自成分区，细线撤除
   const header = document.createElement('div')
@@ -135,20 +137,6 @@ export function createSidePanel(): PanelRefs {
   header.appendChild(tabStash)
   header.appendChild(tabTools)
 
-  // 右端「清空」= 清空暂存区（≠ 工具 tab 里的「清空编辑器」——前者只抹
-  // pendingInject，编辑器内容不动），仅有暂存时显示（refreshStatus 控制）
-  const btnClearPending = document.createElement('button')
-  btnClearPending.type = 'button'
-  btnClearPending.textContent = '清空'
-  btnClearPending.title = '清空暂存区（编辑器内容不动）'
-  btnClearPending.style.cssText = `
-    margin-left:auto;border:none;background:none;padding:3px 8px;
-    font-size:11px;color:#999;font-weight:400;font-family:inherit;
-    line-height:1;cursor:pointer;border-radius:4px;transition:color .2s;
-  `
-  btnClearPending.onmouseenter = () => { btnClearPending.style.color = '#fa5151' }
-  btnClearPending.onmouseleave = () => { btnClearPending.style.color = '#999' }
-  header.appendChild(btnClearPending)
 
   // 操作反馈区（两 tab 共用：工具 tab 的动作反馈也落这里）。放在面板底部：
   // 反馈出现时不挤压上方的快照（标题/副标题/封面）
@@ -227,9 +215,24 @@ export function createSidePanel(): PanelRefs {
   btn.disabled = true
   btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
   btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
-  // 按钮行：右对齐（一键导入缩右下角）
+  // 按钮行：左下角暗色「清除暂存」（≠ 小工具 tab 的「清空编辑器」——只抹
+  // pendingInject，编辑器内容不动；暗文本刻意不起眼，hover 才泛红提示破
+  // 坏性，仅有暂存时显示），右下角「一键导入」——margin-right:auto 分居，
+  // 左钮隐藏时右侧仍靠右
+  const btnClearStash = document.createElement('button')
+  btnClearStash.type = 'button'
+  btnClearStash.textContent = '清除暂存'
+  btnClearStash.title = '清空暂存区（编辑器内容不动）'
+  btnClearStash.style.cssText = `
+    margin-right:auto;border:none;background:none;padding:3px 4px;
+    font-size:11px;color:#bbb;font-weight:400;font-family:inherit;
+    line-height:1;cursor:pointer;border-radius:4px;transition:color .2s;
+  `
+  btnClearStash.onmouseenter = () => { btnClearStash.style.color = '#fa5151' }
+  btnClearStash.onmouseleave = () => { btnClearStash.style.color = '#bbb' }
   const importRow = document.createElement('div')
-  importRow.style.cssText = `display:flex;justify-content:flex-end;`
+  importRow.style.cssText = `display:flex;justify-content:flex-end;align-items:center;`
+  importRow.appendChild(btnClearStash)
   importRow.appendChild(btn)
   stashView.appendChild(coverRow)
   stashView.appendChild(snapshotText)
@@ -310,7 +313,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
   panel.appendChild(status)
-  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin
@@ -343,7 +346,7 @@ export async function refreshStatus(btn: HTMLButtonElement | null) {
   const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
   if (pendingInject) {
     // 头部「清空」= 清空暂存区，只在有暂存时有意义
-    if (panelRefs) panelRefs.btnClearPending.style.display = ''
+    if (panelRefs) panelRefs.btnClearStash.style.display = ''
     // 快照文字：标题（两行省略）+ 副标题（两行省略）——textContent 赋值天然防注入
     if (panelRefs) {
       panelRefs.titleText.textContent = defaultToStr(pendingInject.title)
@@ -388,7 +391,7 @@ export async function refreshStatus(btn: HTMLButtonElement | null) {
     if (btn) setBtnEnabled(btn, true)
   } else {
     if (panelRefs) {
-      panelRefs.btnClearPending.style.display = 'none'
+      panelRefs.btnClearStash.style.display = 'none'
       panelRefs.snapshotText.style.display = 'none'
       panelRefs.bigShot.style.backgroundImage = 'none'
       panelRefs.smallShot.style.backgroundImage = 'none'
