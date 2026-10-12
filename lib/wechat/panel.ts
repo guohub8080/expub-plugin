@@ -12,8 +12,10 @@
  *   → 封面行（pendingInject 在 expubgo 发送那一刻定格：大图 2.35:1 flex:1 +
  *   小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保证；无封面=居中灰字）
  *   → 标题/副标题（两行省略，标题→副标题收紧 5px 成组）
- *   → 按钮行（左 =「更多 ▾」下拉——次级动作全部收编：获取源码 / 清空
- *     编辑器 / 手动导入；菜单项点击即收、点面板外收起；一键导入靠右）
+ *   → 按钮行（左 =「更多 ▾」——次级动作收编：获取源码 / 清空编辑器 /
+ *     手动导入，点开在内联抽屉展开【文档流内、推挤下方内容，不用浮层——
+ *     绝对定位下拉会被微信侧栏容器的 overflow 裁剪 / 层叠上下文挡住，
+ *     2026-10-12 实测用户反馈】；一键导入靠右）
  *   → 手动粘贴区（「更多 → 手动导入」展开的折叠框：textarea + 导入按钮；
  *     与暂存通道互补——暂存 = expubgo 发来的完整四件套，手动 = 任意来源
  *     只进正文）
@@ -49,8 +51,9 @@ export interface PanelRefs {
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
   btnClearPending: HTMLButtonElement
-  /** 「更多 ▾」下拉开关（次级动作：获取源码 / 清空编辑器 / 手动导入） */
+  /** 「更多 ▾」开关（次级动作：获取源码 / 清空编辑器 / 手动导入） */
   btnMore: HTMLButtonElement
+  /** 次级动作抽屉（内联展开，非浮层——不会被微信 DOM 挡住/裁剪） */
   moreMenu: HTMLDivElement
   /** 「手动导入」= 展开粘贴框的开关（动作在入口：toggle manualBox） */
   btnManual: HTMLButtonElement
@@ -67,15 +70,15 @@ export interface PanelRefs {
 /** 面板 refs 单例（storage 变化、动作流程、挂载逻辑共享同一实例） */
 let panelRefs: PanelRefs | null = null
 
-/** 「更多」下拉的外点收起监听（document 级，单例管理——面板被微信重渲染
+/** 「更多」抽屉的外点收起监听（document 级，单例管理——面板被微信重渲染
  *  移除再挂载时 createSidePanel 会重跑，先摘旧监听再挂新的，不泄漏） */
 let outsideCloseHandler: ((e: MouseEvent) => void) | null = null
-function armOutsideClose(wrap: HTMLElement, menu: HTMLElement) {
+function armOutsideClose(trigger: HTMLElement, menu: HTMLElement) {
   if (isNotNil(outsideCloseHandler)) document.removeEventListener('click', outsideCloseHandler)
   outsideCloseHandler = (e) => {
-    // 只在菜单开着且点击落在 moreWrap 之外时收起（wrap 内的点击由
-    // 开关/条目自己的逻辑处理，避免「点开瞬间又被收起」的竞态）
-    if (menu.style.display !== 'none' && !(e.target instanceof Node && wrap.contains(e.target))) {
+    // 只在抽屉开着且点击落在触发按钮之外时收起（按钮自身的点击由开关
+    // 逻辑处理，避免「点开瞬间又被收起」的竞态）
+    if (menu.style.display !== 'none' && !(e.target instanceof Node && trigger.contains(e.target))) {
       menu.style.display = 'none'
     }
   }
@@ -213,11 +216,10 @@ export function createSidePanel(): PanelRefs {
   const btnManual = mkMenuItem('手动导入')
   btnManual.title = '展开粘贴框：手动粘贴 HTML 写入正文（不经草稿箱暂存）'
 
-  // 「更多 ▾」下拉：三个次级动作收进菜单，按钮行只剩 更多 + 一键导入
-  //（四个平铺按钮在窄卡里 wrap 成两行，视觉一坨——2026-10-12 收编）。
-  // moreWrap = 定位锚（relative），菜单 absolute 挂其下
-  const moreWrap = document.createElement('div')
-  moreWrap.style.cssText = `position:relative;display:inline-flex;`
+  // 「更多 ▾」+ 内联抽屉：三个次级动作收编，按钮行只剩 更多 + 一键导入
+  //（四个平铺按钮在窄卡里 wrap 成两行，视觉一坨）。抽屉是**文档流内**的
+  // 展开区（与手动粘贴框同机制）——第一版用绝对定位下拉浮层，实测会被
+  // 微信侧栏容器的 overflow 裁剪 / 相邻层叠上下文挡住，浮层方案否决
   const btnMore = mkSecondaryBtn('更多')
   const chevron = document.createElement('span')
   chevron.textContent = '▾'
@@ -225,21 +227,17 @@ export function createSidePanel(): PanelRefs {
   btnMore.appendChild(chevron)
   const moreMenu = document.createElement('div')
   moreMenu.style.cssText = `
-    display:none;position:absolute;top:calc(100% + 6px);left:0;
-    min-width:132px;padding:4px;flex-direction:column;
-    background:#fff;border:1px solid #dcdcdc;border-radius:4px;
-    box-shadow:0 4px 14px rgba(0,0,0,.13);z-index:30;
+    display:none;margin-top:10px;flex-direction:column;padding:4px;
+    background:#fafafa;border:1px solid #ececec;border-radius:4px;
   `
   const menuDivider = document.createElement('div')
-  menuDivider.style.cssText = `height:1px;background:#eee;margin:3px 6px;`
+  menuDivider.style.cssText = `height:1px;background:#e5e5e5;margin:3px 6px;`
   moreMenu.appendChild(btnGetSource)
   moreMenu.appendChild(btnClear)
   moreMenu.appendChild(menuDivider)
   moreMenu.appendChild(btnManual)
-  moreWrap.appendChild(btnMore)
-  moreWrap.appendChild(moreMenu)
-  // 开关 + 箭头转向；点菜单内任意条目即收（委托——条目 onclick 由入口赋值，
-  // 两不干扰）
+  // 开关 + 箭头转向；点抽屉内任意条目即收（委托——条目 onclick 由入口赋
+  // 值，两不干扰）
   btnMore.onclick = () => {
     const open = moreMenu.style.display !== 'none'
     moreMenu.style.display = open ? 'none' : 'flex'
@@ -249,7 +247,7 @@ export function createSidePanel(): PanelRefs {
     moreMenu.style.display = 'none'
     chevron.style.transform = ''
   })
-  armOutsideClose(moreWrap, moreMenu)
+  armOutsideClose(btnMore, moreMenu)
 
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -313,16 +311,17 @@ export function createSidePanel(): PanelRefs {
   snapshotText.appendChild(subtitleText)
 
   const buttonRow = document.createElement('div')
-  // 左 =「更多 ▾」下拉（次级动作收编），一键导入 margin-left:auto 靠右
+  // 左 =「更多 ▾」（次级动作抽屉的开关），一键导入 margin-left:auto 靠右
   buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
   btn.style.marginLeft = 'auto'
-  buttonRow.appendChild(moreWrap)
+  buttonRow.appendChild(btnMore)
   buttonRow.appendChild(btn)
 
   panel.appendChild(header)
   panel.appendChild(coverRow)
   panel.appendChild(snapshotText)
   panel.appendChild(buttonRow)
+  panel.appendChild(moreMenu)
   panel.appendChild(manualBox)
   panel.appendChild(status)
   return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, btnMore, moreMenu, btnManual, manualBox, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
