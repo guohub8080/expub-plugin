@@ -31,6 +31,11 @@
  *   内容驱动高度（内容高 ≈ 子元素外高之和）放开 height 定格；识别不到的
  *   （margin 折叠 / 叶子元素 / 绝对定位等）维持像素定格并如实计数——
  *   宁可定格也不误放，放开错 = 布局塌陷。
+ * - 换行敏感样式（white-space: preserve / pre-wrap 系）：会把 DOM 源码
+ *   换行渲染成真实断行——产物单行序列化时无感，但编辑器格式化/微信导入
+ *   重排插入的换行会让行内元素（表情 img 等）集体掉行（v1.4 实测复现）。
+ *   预检文本节点：无换行/连续空格 → 剔除该类样式（渲染零差异、免疫格
+ *   式化）；有 → 如实烘焙并提示产物怕格式化。
  */
 import { defaultTo } from 'es-toolkit/compat'
 
@@ -197,6 +202,31 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     return Number.isNaN(n) ? 0 : n
   }
 
+  // ── 换行敏感文本预检（全局一次）──
+  // white-space-collapse: preserve（= pre-wrap 的折叠半边）会把 DOM 源码里
+  // 的换行符渲染成真实断行。产物 DOM 本身不含换行（outerHTML 单行序列化，
+  // 微博等 JS 渲染页的换行都是 <br> 元素），但保存文件的编辑器格式化、微信
+  // 导入时的 HTML 重排都会在元素之间插入换行——preserve 一旦烘焙进去，行
+  // 内元素（表情 img 等）全部掉行。实测复现：文字与 <img> 之间插一个 \n
+  // 即断行。只有文本节点真含换行/连续空格时才保留 pre-wrap 语义（此时它
+  // 承载真实内容）；否则跳过，渲染零差异、彻底免疫格式化
+  let sensitiveWhitespace = false
+  {
+    const walker = document.createTreeWalker(selected, NodeFilter.SHOW_TEXT)
+    let textNode = walker.nextNode()
+    while (textNode != null) {
+      if (/[\n\t]| {2}/.test(textNode.nodeValue ?? '')) {
+        sensitiveWhitespace = true
+        break
+      }
+      textNode = walker.nextNode()
+    }
+  }
+  /** 换行敏感的 white-space 值（preserve-spaces 不在内——它保留空格但
+      折叠换行，本来就免疫格式化，如实烘焙） */
+  const NEWLINE_SENSITIVE_RE = /^white-space(?:-collapse)?: (?:preserve|preserve-breaks|pre|pre-wrap|pre-line|break-spaces)$/
+  let droppedWhitespaceCount = 0
+
   originals.forEach((orig, i) => {
     const target = clones[i]
     if (target == null) return
@@ -234,6 +264,15 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
         const value = cs.getPropertyValue(camel)
         if (value === '' || value === defaults.get(camel)) continue
         decls.push(`${kebabName}: ${value}`)
+      }
+    }
+    // ── 换行敏感样式剔除（预检无敏感文本时）──
+    if (!sensitiveWhitespace) {
+      for (let d = decls.length - 1; d >= 0; d--) {
+        if (NEWLINE_SENSITIVE_RE.test(decls[d] ?? '')) {
+          decls.splice(d, 1)
+          droppedWhitespaceCount += 1
+        }
       }
     }
     // ── 尺寸语义恢复（fluid 开启时）──
@@ -337,6 +376,14 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
   }
 
+  // ── 换行敏感样式处理汇总 ──
+  if (!sensitiveWhitespace && droppedWhitespaceCount > 0) {
+    losses.push(`换行敏感样式（white-space: preserve/pre-wrap 系）：已剔除 ${droppedWhitespaceCount} 处——产物文本节点不含换行/连续空格（微博等 JS 渲染页的换行都是 <br> 元素），pre-wrap 语义只会把编辑器格式化/微信导入 HTML 重排时插入的换行变成真实断行（行内表情掉行即此）；剔除后渲染零差异，且彻底免疫格式化`)
+  }
+  if (sensitiveWhitespace) {
+    losses.push('检测到文本节点含换行/连续空格：white-space: preserve 系已如实烘焙（承载真实内容）——但注意产物对 HTML 格式化敏感，编辑器格式化/微信重排插入的换行会改变排版，建议保持单行')
+  }
+
   // ── 伪元素物化（materialize 开启时）──
   // 区分依据 = computed content 值（浏览器自己的判定标准）：
   //   - none / normal → 伪元素没生成盒子，跳过
@@ -395,6 +442,15 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
           }
         }
         const display = pcs.getPropertyValue('display')
+        // 物化元素的样式同样剔除换行敏感项（物化文本无换行，同主循环理由）
+        if (!sensitiveWhitespace) {
+          for (let d = pseudoDecls.length - 1; d >= 0; d--) {
+            if (NEWLINE_SENSITIVE_RE.test(pseudoDecls[d] ?? '')) {
+              pseudoDecls.splice(d, 1)
+              droppedWhitespaceCount += 1
+            }
+          }
+        }
         let mat: Element
         if (c.startsWith('url(')) {
           // 内容型·图片：url(...) → <img>（最接近替换元素的原始行为）
