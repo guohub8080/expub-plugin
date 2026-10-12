@@ -36,7 +36,7 @@ export default defineConfig({
     name: '__MSG_extensionName__',
     description: '__MSG_extensionDescription__',
     default_locale: 'zh_CN',
-    version: '0.4.16',
+    version: '0.4.17',
     // content_scripts 用到 world:"MAIN"（主世界桥接层），Chromium 111+ 才支持
     minimum_chrome_version: '111',
     permissions: ['storage', 'declarativeNetRequest', 'declarativeNetRequestFeedback', 'scripting', 'webNavigation'],

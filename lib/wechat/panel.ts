@@ -24,8 +24,9 @@
  *     SectionHead：整行触发、SVG 箭头 > / v 指示（rotate 过渡）、默认折叠只留区块头、体内
  *     padding-top 10 + gap 8；与暂存通道互补：暂存 = expubgo 发来的完
  *     整四件套，手动 = 任意来源只进正文）
- *   → 操作反馈区（两 tab 共用，setFeedback 自管：有文案 10px、清空连
- *     margin 归零——否则空反馈区留 margin 与面板 padding 叠成双倍底距）
+ *   → 操作反馈区（每 tab 各自持有：草稿箱在按钮行下、小工具在两按钮正
+ *     下方——反馈跟动作走；setFeedback 自管：有文案 10px、清空连 margin
+ *     归零——否则空反馈区留 margin 与面板 padding 叠成双倍底距）
  *
  * 全内联样式自绘（all:unset 切断微信样式渗入），不复用微信任何 class；
  * 宽度由入口挂载时对齐侧栏原生卡片（实测坑：unset 后块级默认占满容器宽
@@ -48,7 +49,11 @@ export const EXPUB_PANEL_ID = 'expubgo-side-panel'
 
 export interface PanelRefs {
   panel: HTMLDivElement
+  /** 草稿箱 tab 的操作反馈（按钮行下方） */
   status: HTMLDivElement
+  /** 小工具 tab 的操作反馈（获取源码/清空编辑器两按钮正下方——反馈跟
+   *  动作走，落到手动导入折叠区下面不合适，2026-10-12 用户定则） */
+  statusTools: HTMLDivElement
   snapshotText: HTMLDivElement
   titleText: HTMLDivElement
   subtitleText: HTMLDivElement
@@ -141,8 +146,8 @@ export function createSidePanel(): PanelRefs {
   header.appendChild(tabTools)
 
 
-  // 操作反馈区（两 tab 共用：工具 tab 的动作反馈也落这里）。放在面板底部：
-  // 反馈出现时不挤压上方的快照（标题/副标题/封面）
+  // 草稿箱 tab 的操作反馈区（放本 tab 按钮行下方；小工具 tab 另有
+  // statusTools——反馈跟动作走，两 tab 各自持有）
   const status = document.createElement('div')
   status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
   setFeedback(status, '')
@@ -245,6 +250,7 @@ export function createSidePanel(): PanelRefs {
   stashView.appendChild(coverRow)
   stashView.appendChild(snapshotText)
   stashView.appendChild(importRow)
+  stashView.appendChild(status)
 
   // ── 工具 tab 内容：全宽两个动作按钮 + 手动导入粘贴区（常驻）──
   const toolsView = document.createElement('div')
@@ -263,6 +269,11 @@ export function createSidePanel(): PanelRefs {
   btnClear.style.flex = '1'
   toolsBtns.appendChild(btnGetSource)
   toolsBtns.appendChild(btnClear)
+  // 小工具 tab 的操作反馈：两按钮正下方（获取源码/清空编辑器/手动导入
+  // 的反馈都落这里）
+  const statusTools = document.createElement('div')
+  statusTools.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
+  setFeedback(statusTools, '')
 
   // 手动导入折叠区（学 expubgo ActionPanel 的 SectionHead：整行即触发区、
   // 折叠后仅留区块头、默认折叠）。与暂存通道互补——粘贴只进正文（标题/
@@ -329,6 +340,7 @@ export function createSidePanel(): PanelRefs {
     manualChevron.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)'
   }
   toolsView.appendChild(toolsBtns)
+  toolsView.appendChild(statusTools)
   toolsView.appendChild(toolsDivider)
   toolsView.appendChild(manualHead)
   toolsView.appendChild(manualBody)
@@ -349,8 +361,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
-  panel.appendChild(status)
-  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusTools, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin

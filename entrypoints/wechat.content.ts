@@ -443,12 +443,12 @@ export default defineContentScript({
         sideList.appendChild(refs.panel)
       }
       refs.btn.onclick = () => void doImport(refs.btn, refs.status)
-      refs.btnClear.onclick = () => void doClearEditor(refs.status)
-      refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.status)
+      refs.btnClear.onclick = () => void doClearEditor(refs.statusTools)
+      refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusTools)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
       // 工具 tab 的手动导入：tab 切换即显隐（无展开/收起），粘贴即用
-      refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.status)
+      refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.statusTools)
       setPanelRefs(refs)
       void refreshStatus(refs.btn)
     }
