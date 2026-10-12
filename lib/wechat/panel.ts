@@ -1,26 +1,29 @@
 /**
- * lib/wechat/panel.ts —— 侧栏面板「微信草稿箱」的 UI（创建 / 反馈 / 快照
- * 刷新），由 entrypoints/wechat.content.ts 消费。
+ * lib/wechat/panel.ts —— 侧栏面板的 UI（创建 / 反馈 / 快照刷新），由
+ * entrypoints/wechat.content.ts 消费。
  *
  * 从 wechat.content.ts 按功能拆出（2026-10-12）：本模块只管「面板长什么样、
- * 怎么随 pendingInject 刷新」，动作逻辑（导入/清空/获取源码）在入口，
- * 编辑器交互在 editor.ts，封面数学在 cover.ts。
+ * 怎么随 pendingInject 刷新」，动作逻辑（导入/清空/获取源码/手动导入）在
+ * 入口，编辑器交互在 editor.ts，封面数学在 cover.ts。
  *
- * 面板结构（间距栅格 10px 基准）：
- *   头部行（左 logo+「微信草稿箱」，右「清空」=清空暂存区 ≠「清空编辑器」，
- *   仅在有暂存时显示；下缘灰色分界线贯穿整卡——负 margin 抵掉面板 padding）
- *   → 封面行（pendingInject 在 expubgo 发送那一刻定格：大图 2.35:1 flex:1 +
- *   小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保证；无封面=居中灰字）
- *   → 标题/副标题（两行省略，标题→副标题收紧 5px 成组）
- *   → 按钮行（左 =「更多 ▾」——次级动作收编：获取源码 / 清空编辑器 /
- *     手动导入，点开在内联抽屉展开【文档流内、推挤下方内容，不用浮层——
- *     绝对定位下拉会被微信侧栏容器的 overflow 裁剪 / 层叠上下文挡住，
- *     2026-10-12 实测用户反馈】；一键导入靠右）
- *   → 手动粘贴区（「更多 → 手动导入」展开的折叠框：textarea + 导入按钮；
- *     与暂存通道互补——暂存 = expubgo 发来的完整四件套，手动 = 任意来源
- *     只进正文）
- *   → 操作反馈区（setFeedback 自管：有文案 10px、清空连 margin 归零——
- *   否则空反馈区留 margin 与面板 padding 叠成双倍底距）
+ * 面板结构（间距栅格 10px 基准；头部 = tab 栏，学 expubgo ActionPanel 的
+ * head-as-tab 做法——2026-10-12 第四版定稿，演化史：平铺四钮窄卡 wrap 成
+ * 一坨 → 「更多」下拉浮层被微信侧栏 DOM 挡住 → 内联抽屉点击逻辑绕 →
+ * head 即 tab 一锤定音）：
+ *   头部 tab 栏（紧凑 ~28px；logo + 「微信草稿箱」/「工具」两个 tab，右端
+ *   「清空」= 清空暂存区 ≠「清空编辑器」，仅有暂存时显示；激活 tab =
+ *   深字 #333 + 深色 2px 下划线 margin-bottom:-1px 压住头部 1px 分隔线
+ *   连体——极简下划线形态，零底色零圆角、head 不用绿色（绿底/绿字像
+ *   按钮，2026-10-12 用户定则）；分界线不贯穿整卡，随面板 padding 左右
+ *   各留 10px）
+ *   → 草稿箱 tab：封面行（pendingInject 在 expubgo 发送那一刻定格：大图
+ *     2.35:1 flex:1 + 小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保
+ *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 全宽「一键导入」
+ *   → 工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
+ *     手动导入粘贴区（**常驻**——tab 切换即显隐，无展开/收起；与暂存通道
+ *     互补：暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
+ *   → 操作反馈区（两 tab 共用，setFeedback 自管：有文案 10px、清空连
+ *     margin 归零——否则空反馈区留 margin 与面板 padding 叠成双倍底距）
  *
  * 全内联样式自绘（all:unset 切断微信样式渗入），不复用微信任何 class；
  * 宽度由入口挂载时对齐侧栏原生卡片（实测坑：unset 后块级默认占满容器宽
@@ -51,14 +54,7 @@ export interface PanelRefs {
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
   btnClearPending: HTMLButtonElement
-  /** 「更多 ▾」开关（次级动作：获取源码 / 清空编辑器 / 手动导入） */
-  btnMore: HTMLButtonElement
-  /** 次级动作抽屉（内联展开，非浮层——不会被微信 DOM 挡住/裁剪） */
-  moreMenu: HTMLDivElement
-  /** 「手动导入」= 展开粘贴框的开关（动作在入口：toggle manualBox） */
-  btnManual: HTMLButtonElement
-  /** 折叠粘贴框本体（display:none 默认，按钮切换） */
-  manualBox: HTMLDivElement
+  /** 工具 tab 的手动导入粘贴框（textarea + 导入按钮，常驻于工具 tab） */
   manualInput: HTMLTextAreaElement
   btnManualGo: HTMLButtonElement
   bigShot: HTMLDivElement
@@ -69,21 +65,6 @@ export interface PanelRefs {
 
 /** 面板 refs 单例（storage 变化、动作流程、挂载逻辑共享同一实例） */
 let panelRefs: PanelRefs | null = null
-
-/** 「更多」抽屉的外点收起监听（document 级，单例管理——面板被微信重渲染
- *  移除再挂载时 createSidePanel 会重跑，先摘旧监听再挂新的，不泄漏） */
-let outsideCloseHandler: ((e: MouseEvent) => void) | null = null
-function armOutsideClose(trigger: HTMLElement, menu: HTMLElement) {
-  if (isNotNil(outsideCloseHandler)) document.removeEventListener('click', outsideCloseHandler)
-  outsideCloseHandler = (e) => {
-    // 只在抽屉开着且点击落在触发按钮之外时收起（按钮自身的点击由开关
-    // 逻辑处理，避免「点开瞬间又被收起」的竞态）
-    if (menu.style.display !== 'none' && !(e.target instanceof Node && trigger.contains(e.target))) {
-      menu.style.display = 'none'
-    }
-  }
-  document.addEventListener('click', outsideCloseHandler)
-}
 
 export function getPanelRefs(): PanelRefs | null {
   return panelRefs
@@ -110,25 +91,57 @@ export function createSidePanel(): PanelRefs {
   panel.style.fontSize = '12px'
   panel.style.color = '#333'
 
-  // 头部行：左 = 图标 + 微信草稿箱；右 = 「清空」= 清空暂存区（≠ 操作列
-  // 里的「清空编辑器」——前者只抹 pendingInject，编辑器内容不动）。
-  // 头部与正文以灰色分界线隔开
+  // ── 头部 = tab 栏（极简下划线形态）──
+  // logo + 两个 tab + 右端「清空」。紧凑高度：tab 上下 padding 共 12px
+  //（初版 8+10 撑到 34px+，被嫌高）；激活 tab = 深字 + 深下划线、零底色
+  // 零圆角（浅绿底/绿字被嫌像按钮——head 不用绿色，2026-10-12 用户定则）；
+  // 分界线不贯穿整卡——随面板 padding 左右各留 10px
   const header = document.createElement('div')
-  header.style.cssText = `display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:#333;margin:0 -10px 10px;padding:0 10px 10px;border-bottom:1px solid #e7e7eb;`
-  header.innerHTML = `
-    <svg width="16" height="16" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">
+  header.style.cssText = `display:flex;align-items:flex-end;gap:8px;font-size:13px;color:#333;margin:0 0 10px;border-bottom:1px solid #e7e7eb;`
+  const logo = document.createElement('span')
+  logo.style.cssText = `flex-shrink:0;line-height:0;padding-bottom:6px;`
+  logo.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
       <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
       <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
       <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
     </svg>
-    <span>微信草稿箱</span>
   `
+  header.appendChild(logo)
+
+  const mkTabBtn = (text: string) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = text
+    b.style.cssText = `
+      border:none;background:none;padding:4px 10px 8px;
+      font-size:13px;font-weight:500;color:#999;font-family:inherit;
+      cursor:pointer;line-height:1.2;
+      border-bottom:2px solid transparent;margin-bottom:-1px;
+      transition:color .2s,border-color .2s;
+    `
+    return b
+  }
+  const tabStash = mkTabBtn('微信草稿箱')
+  const tabTools = mkTabBtn('工具')
+  // 激活态 = 深字 + 深下划线，零底色零圆角——head 不用绿色（绿底/绿字
+  // 实测像按钮，2026-10-12 用户定则）
+  const setTabActive = (tab: HTMLButtonElement, active: boolean) => {
+    tab.style.color = active ? '#333' : '#999'
+    tab.style.fontWeight = active ? '600' : '500'
+    tab.style.borderBottomColor = active ? '#333' : 'transparent'
+  }
+  header.appendChild(tabStash)
+  header.appendChild(tabTools)
+
+  // 右端「清空」= 清空暂存区（≠ 工具 tab 里的「清空编辑器」——前者只抹
+  // pendingInject，编辑器内容不动），仅有暂存时显示（refreshStatus 控制）
   const btnClearPending = document.createElement('button')
   btnClearPending.type = 'button'
   btnClearPending.textContent = '清空'
   btnClearPending.title = '清空暂存区（编辑器内容不动）'
   btnClearPending.style.cssText = `
-    margin-left:auto;border:none;background:none;padding:3px 8px;
+    margin-left:auto;margin-bottom:6px;border:none;background:none;padding:3px 8px;
     font-size:11px;color:#999;font-weight:400;font-family:inherit;
     line-height:1;cursor:pointer;border-radius:4px;transition:color .2s;
   `
@@ -136,8 +149,8 @@ export function createSidePanel(): PanelRefs {
   btnClearPending.onmouseleave = () => { btnClearPending.style.color = '#999' }
   header.appendChild(btnClearPending)
 
-  // 操作反馈区（导入/清空结果文案，由各操作流程自管，refreshStatus 不碰）。
-  // 放在面板底部：反馈出现时不挤压上方的快照（标题/副标题/封面）
+  // 操作反馈区（两 tab 共用：工具 tab 的动作反馈也落这里）。放在面板底部：
+  // 反馈出现时不挤压上方的快照（标题/副标题/封面）
   const status = document.createElement('div')
   status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
   setFeedback(status, '')
@@ -189,72 +202,21 @@ export function createSidePanel(): PanelRefs {
     b.onmouseleave = () => { b.style.borderColor = '#dcdcdc'; b.style.color = '#666' }
     return b
   }
-  // 菜单项样式（「更多」下拉里的动作条目）：全宽左对齐、透明底，
-  // hover 微信绿——与外层二级按钮的 hover 语言一致
-  const mkMenuItem = (text: string) => {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.textContent = text
-    b.style.cssText = `
-      display:flex;align-items:center;width:100%;
-      padding:8px 10px;border:none;border-radius:4px;
-      background:none;color:#333;font-size:12px;font-weight:400;
-      cursor:pointer;font-family:inherit;line-height:1.4;text-align:left;
-      transition:background .15s,color .15s;
-    `
-    b.onmouseenter = () => { b.style.background = '#f5f5f5'; b.style.color = '#07c160' }
-    b.onmouseleave = () => { b.style.background = 'none'; b.style.color = '#333' }
-    return b
-  }
-  const btnClear = mkMenuItem('清空编辑器')
-  // 获取源码 = 反向通道（定位见 AGENTS.md：验证微信保存后会不会改写 DOM 的
-  // 检验器）：刻意无视暂存与导入历史，只读编辑器现态
-  const btnGetSource = mkMenuItem('获取源码')
-  btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
-  // 手动导入 = 粘贴通道：不经暂存，任意来源（另存文件 / CSS 烘焙产物 / 手写）
-  // 的 HTML 直接写正文——展开下方 manualBox，动作在入口
-  const btnManual = mkMenuItem('手动导入')
-  btnManual.title = '展开粘贴框：手动粘贴 HTML 写入正文（不经草稿箱暂存）'
 
-  // 「更多 ▾」+ 内联抽屉：三个次级动作收编，按钮行只剩 更多 + 一键导入
-  //（四个平铺按钮在窄卡里 wrap 成两行，视觉一坨）。抽屉是**文档流内**的
-  // 展开区（与手动粘贴框同机制）——第一版用绝对定位下拉浮层，实测会被
-  // 微信侧栏容器的 overflow 裁剪 / 相邻层叠上下文挡住，浮层方案否决
-  const btnMore = mkSecondaryBtn('更多')
-  const chevron = document.createElement('span')
-  chevron.textContent = '▾'
-  chevron.style.cssText = `margin-left:4px;font-size:10px;color:#999;transition:transform .2s;`
-  btnMore.appendChild(chevron)
-  const moreMenu = document.createElement('div')
-  moreMenu.style.cssText = `
-    display:none;margin-top:10px;flex-direction:column;padding:4px;
-    background:#fafafa;border:1px solid #ececec;border-radius:4px;
-  `
-  const menuDivider = document.createElement('div')
-  menuDivider.style.cssText = `height:1px;background:#e5e5e5;margin:3px 6px;`
-  moreMenu.appendChild(btnGetSource)
-  moreMenu.appendChild(btnClear)
-  moreMenu.appendChild(menuDivider)
-  moreMenu.appendChild(btnManual)
-  // 开关 + 箭头转向；点抽屉内任意条目即收（委托——条目 onclick 由入口赋
-  // 值，两不干扰）
-  btnMore.onclick = () => {
-    const open = moreMenu.style.display !== 'none'
-    moreMenu.style.display = open ? 'none' : 'flex'
-    chevron.style.transform = open ? '' : 'rotate(180deg)'
-  }
-  moreMenu.addEventListener('click', () => {
-    moreMenu.style.display = 'none'
-    chevron.style.transform = ''
-  })
-  armOutsideClose(btnMore, moreMenu)
-
+  // ── 草稿箱 tab 内容：封面 + 标题快照 + 全宽一键导入 ──
+  const stashView = document.createElement('div')
+  const coverRow = document.createElement('div')
+  coverRow.style.cssText = `display:flex;gap:10px;align-items:stretch;margin-bottom:10px;`
+  coverRow.appendChild(bigShot)
+  coverRow.appendChild(smallShot)
+  snapshotText.appendChild(titleText)
+  snapshotText.appendChild(subtitleText)
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = '一键导入'
   btn.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
-    flex-shrink:0;height:34px;padding:0 18px;
+    width:100%;height:34px;padding:0 18px;
     border:none;border-radius:4px;
     background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
     cursor:not-allowed;font-family:inherit;line-height:1;
@@ -263,11 +225,32 @@ export function createSidePanel(): PanelRefs {
   btn.disabled = true
   btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
   btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
+  stashView.appendChild(coverRow)
+  stashView.appendChild(snapshotText)
+  stashView.appendChild(btn)
 
-  // 手动粘贴区（默认折叠）：textarea + 提示/导入行。与暂存通道互补——
-  // 粘贴只进正文（标题/摘要/封面是微信独立字段，仍走一键导入）
-  const manualBox = document.createElement('div')
-  manualBox.style.cssText = `display:none;margin-top:10px;flex-direction:column;gap:8px;`
+  // ── 工具 tab 内容：全宽两个动作按钮 + 手动导入粘贴区（常驻）──
+  const toolsView = document.createElement('div')
+  toolsView.style.display = 'none'
+  const btnGetSource = mkSecondaryBtn('获取源码')
+  // 获取源码 = 反向通道（定位见 AGENTS.md：验证微信保存后会不会改写 DOM 的
+  // 检验器）：刻意无视暂存与导入历史，只读编辑器现态
+  btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
+  btnGetSource.style.width = '100%'
+  const btnClear = mkSecondaryBtn('清空编辑器')
+  btnClear.style.width = '100%'
+  const toolsBtns = document.createElement('div')
+  toolsBtns.style.cssText = `display:flex;flex-direction:column;gap:10px;`
+  toolsBtns.appendChild(btnGetSource)
+  toolsBtns.appendChild(btnClear)
+
+  // 手动导入粘贴区：textarea + 提示/导入行。与暂存通道互补——粘贴只进
+  // 正文（标题/摘要/封面是微信独立字段，仍走一键导入）
+  const toolsDivider = document.createElement('div')
+  toolsDivider.style.cssText = `height:1px;background:#e7e7eb;margin:12px 0;`
+  const manualLabel = document.createElement('div')
+  manualLabel.style.cssText = `font-size:12px;font-weight:600;color:#333;margin-bottom:8px;`
+  manualLabel.textContent = '手动导入'
   const manualInput = document.createElement('textarea')
   manualInput.style.cssText = `
     width:100%;box-sizing:border-box;height:120px;resize:vertical;
@@ -280,7 +263,7 @@ export function createSidePanel(): PanelRefs {
   manualInput.onfocus = () => { manualInput.style.borderColor = '#07c160' }
   manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
   const manualRow = document.createElement('div')
-  manualRow.style.cssText = `display:flex;align-items:center;gap:8px;`
+  manualRow.style.cssText = `display:flex;align-items:center;gap:8px;margin-top:8px;`
   const manualHint = document.createElement('span')
   manualHint.style.cssText = `flex:1;font-size:11px;color:#999;line-height:1.4;`
   manualHint.textContent = '只填正文；标题 / 摘要 / 封面走「一键导入」'
@@ -298,37 +281,34 @@ export function createSidePanel(): PanelRefs {
   btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
   manualRow.appendChild(manualHint)
   manualRow.appendChild(btnManualGo)
-  manualBox.appendChild(manualInput)
-  manualBox.appendChild(manualRow)
+  toolsView.appendChild(toolsBtns)
+  toolsView.appendChild(toolsDivider)
+  toolsView.appendChild(manualLabel)
+  toolsView.appendChild(manualInput)
+  toolsView.appendChild(manualRow)
 
-  // 正文装配：封面行 → 标题/副标题 → 按钮行 → 手动粘贴区 → 操作反馈
-  const coverRow = document.createElement('div')
-  coverRow.style.cssText = `display:flex;gap:10px;align-items:stretch;margin-bottom:10px;`
-  coverRow.appendChild(bigShot)
-  coverRow.appendChild(smallShot)
+  // ── tab 切换（纯显隐，无浮层无展开态）──
+  const setTab = (tab: 'stash' | 'tools') => {
+    const tools = tab === 'tools'
+    setTabActive(tabStash, !tools)
+    setTabActive(tabTools, tools)
+    stashView.style.display = tools ? 'none' : 'block'
+    toolsView.style.display = tools ? 'block' : 'none'
+  }
+  tabStash.onclick = () => setTab('stash')
+  tabTools.onclick = () => setTab('tools')
+  setTab('stash')
 
-  snapshotText.appendChild(titleText)
-  snapshotText.appendChild(subtitleText)
-
-  const buttonRow = document.createElement('div')
-  // 左 =「更多 ▾」（次级动作抽屉的开关），一键导入 margin-left:auto 靠右
-  buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
-  btn.style.marginLeft = 'auto'
-  buttonRow.appendChild(btnMore)
-  buttonRow.appendChild(btn)
-
+  // 正文装配：头部 tab 栏 → 草稿箱 tab → 工具 tab → 操作反馈（共用）
   panel.appendChild(header)
-  panel.appendChild(coverRow)
-  panel.appendChild(snapshotText)
-  panel.appendChild(buttonRow)
-  panel.appendChild(moreMenu)
-  panel.appendChild(manualBox)
+  panel.appendChild(stashView)
+  panel.appendChild(toolsView)
   panel.appendChild(status)
-  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, btnMore, moreMenu, btnManual, manualBox, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
-/** 操作反馈统一写入口：有文案 = 与按钮行拉开 10px；清空 = 连 margin 一起
- *  收掉——否则空的反馈区留着 margin，和面板 padding-bottom 叠成双倍底距 */
+/** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin
+ *  一起收掉——否则空的反馈区留着 margin，和面板 padding-bottom 叠成双倍底距 */
 export function setFeedback(status: HTMLDivElement, msg: string, color = '#1976D2', asHtml = false) {
   if (asHtml) status.innerHTML = msg
   else status.textContent = msg
