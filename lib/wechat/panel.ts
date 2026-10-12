@@ -14,7 +14,7 @@
  *   「清空」= 清空暂存区 ≠「清空编辑器」，仅有暂存时显示；激活 tab =
  *   blue800（Material #1565C0）胶囊 + 加粗白字，未激活 = 灰字裸文本
  *   （绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
- *   定则）；分界线不贯穿整卡，随面板 padding 左右各留 10px）
+ *   定则）；head 无分隔线——胶囊自成分区）
  *   → 草稿箱 tab：封面行（pendingInject 在 expubgo 发送那一刻定格：大图
  *     2.35:1 flex:1 + 小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保
  *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 全宽「一键导入」
@@ -93,9 +93,10 @@ export function createSidePanel(): PanelRefs {
   // ── 头部 = tab 栏（胶囊形态）──
   // logo + 两个 tab + 右端「清空」。激活 tab = blue800 胶囊 + 加粗白字
   //（绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
-  // 定则）；分界线不贯穿整卡——随面板 padding 左右各留 10px
+  // 定则）；head 无分隔线——胶囊自成分区，细线撤除
   const header = document.createElement('div')
-  header.style.cssText = `display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin:0 0 10px;border-bottom:1px solid #e7e7eb;`
+  // head 无分隔线——胶囊已自成分区，细线被嫌多余（2026-10-12 用户定则）
+  header.style.cssText = `display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin:0 0 10px;`
   const logo = document.createElement('span')
   logo.style.cssText = `flex-shrink:0;line-height:0;`
   logo.innerHTML = `
@@ -122,7 +123,7 @@ export function createSidePanel(): PanelRefs {
     return b
   }
   const tabStash = mkTabBtn('微信草稿箱')
-  const tabTools = mkTabBtn('工具')
+  const tabTools = mkTabBtn('小工具')
   // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
   // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿
   //（2026-10-12 用户定则）
