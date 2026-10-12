@@ -314,7 +314,7 @@ export function createSidePanel(): PanelRefs {
   manualRow.style.cssText = `display:flex;align-items:center;gap:8px;`
   const manualHint = document.createElement('span')
   manualHint.style.cssText = `flex:1;font-size:11px;color:#999;line-height:1.4;`
-  manualHint.textContent = '只填正文；标题 / 摘要 / 封面走「一键导入」'
+  manualHint.textContent = '仅替换正文'
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入'
