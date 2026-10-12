@@ -21,7 +21,7 @@
  *     hover 泛红）+ 右下角「一键导入」（宽度与 1:1 小封面同总宽）〕
  *   → 小工具 tab（display:none 默认）：「获取源码」+「清空编辑器」一行
  *     两键平分 + 贯穿整卡分隔线 + 「手动导入源码」折叠区（学 ActionPanel
- *     SectionHead：整行触发、▸/▾ 指示、默认折叠只留区块头、体内
+ *     SectionHead：整行触发、SVG 箭头 > / v 指示（rotate 过渡）、默认折叠只留区块头、体内
  *     padding-top 10 + gap 8；与暂存通道互补：暂存 = expubgo 发来的完
  *     整四件套，手动 = 任意来源只进正文）
  *   → 操作反馈区（两 tab 共用，setFeedback 自管：有文案 10px、清空连
@@ -281,10 +281,11 @@ export function createSidePanel(): PanelRefs {
   const manualHeadTitle = document.createElement('span')
   manualHeadTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
   manualHeadTitle.textContent = '手动导入源码'
-  // 折叠指示箭头：▸ 折叠 / ▾ 展开，加大加显眼（初版 11px 被嫌看不见）
+  // 折叠指示箭头：SVG 画 v 形折角（lucide chevron-down 路径），折叠时
+  // 右旋 90° 指 >、展开时朝下指 v，transform 过渡——字符 ▸/▾ 被嫌不明显
   const manualChevron = document.createElement('span')
-  manualChevron.textContent = '▸'
-  manualChevron.style.cssText = `font-size:13px;line-height:1;color:#666;`
+  manualChevron.style.cssText = `display:inline-flex;line-height:0;transform:rotate(-90deg);transition:transform .2s;`
+  manualChevron.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
   manualHead.appendChild(manualHeadTitle)
   manualHead.appendChild(manualChevron)
   const manualInput = document.createElement('textarea')
@@ -325,7 +326,7 @@ export function createSidePanel(): PanelRefs {
   manualHead.onclick = () => {
     const open = manualBody.style.display !== 'none'
     manualBody.style.display = open ? 'none' : 'flex'
-    manualChevron.textContent = open ? '▸' : '▾'
+    manualChevron.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)'
   }
   toolsView.appendChild(toolsBtns)
   toolsView.appendChild(toolsDivider)
