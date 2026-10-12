@@ -534,7 +534,6 @@ function render() {
   `
   const style = document.createElement('style')
   style.textContent = `
-    .hd { margin-bottom:10px; font-size:13px; font-weight:600; color:#1f2328; }
     .bar { display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; margin-bottom:10px;
            padding:8px 10px; background:#f6f8fa; border:1px solid #eaeef2; border-radius:6px; }
     .bar label { display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none; color:#3b424d; }
@@ -556,7 +555,6 @@ function render() {
   `
   document.head.appendChild(style)
   document.body.innerHTML = `
-    <div class="hd">CSS 烘焙</div>
     <div class="bar">
       <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
       <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
