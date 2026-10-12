@@ -670,8 +670,11 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
   }
 }
 
-/** 最近一次烘焙的纯 HTML（「复制 DOM」按钮用；与 Markdown 输出分离） */
+/** 最近一次烘焙的纯 HTML（「复制行内HTML」按钮用；与 Markdown 输出分离） */
 let lastBakedHtml = ''
+
+/** 最近一次 Markdown 报告全文（复制后在输出区回显用） */
+let lastMarkdown = ''
 
 /** 最近一次烘焙的完整结果（「复制规则 CSS」/「复制 HTML(类名)」用——
  *  规则级输出要点按需补全跨域表，需要 blockedSheets/fontFaces 等全量数据） */
@@ -979,12 +982,12 @@ function render() {
       <label title="用到的自定义字体抓取转 base64、@keyframes 按名回捞，注入产物内 <style>——本地预览图标/动画真渲染；微信导入会剥 <style>，编辑器内仍空白"><input type="checkbox" id="inline-assets" checked /> 内联字体/动画</label>
       <span class="sep"></span>
       <button id="bake" title="对 Elements 选中节点烘焙：子树全部计算样式内联成行内 style（自包含快照）">烘焙</button>
-      <button id="copy" disabled title="完整报告 = HTML + 丢失说明（带不走的东西与自动处理清单）——存档 / 审阅 / 排查用">复制 Markdown</button>
-      <button id="copy-dom" disabled title="纯 HTML 本体（行内样式、类名已剥）——微信编辑器只认这个形态，即贴即用">复制 DOM</button>
-      <button id="copy-rule-css" disabled title="命中选择器的原始 CSS 规则（含伪元素、@media、用到的动画/字体）——本地 HTML / expubgo CSS 栏用，须与「复制 HTML(类名)」配对">复制规则 CSS</button>
-      <button id="copy-html-classes" disabled title="规则 CSS 的配对 HTML：保留 class（选择器挂载点）+ 内联样式兜底，不含物化伪元素">复制 HTML(类名)</button>
+      <button id="copy" disabled title="完整报告 = HTML + 丢失说明（带不走的东西与自动处理清单）——存档 / 审阅 / 排查用">复制Markdown</button>
+      <button id="copy-dom" disabled title="纯 HTML：全部样式已内联进各元素的 style 属性、类名已剥；「内联字体/动画」开启时根节点首位会多一个内嵌 <style>（base64 字体/动画，微信导入时被剥、不影响行内样式）——贴微信的即用形态">复制行内HTML</button>
+      <button id="copy-rule-css" disabled title="纯 CSS 文本（无 HTML）：命中选择器的原始规则，含伪元素规则、@media 包装、用到的 @keyframes/@font-face 与出处注释——贴进能放 <style> 的环境，须与「复制带类名HTML」配对">复制CSS规则</button>
+      <button id="copy-html-classes" disabled title="HTML：保留 class（CSS 规则的选择器挂载点）+ 全部内联样式兜底、不含物化伪元素——与「复制CSS规则」配对使用">复制带类名HTML</button>
     </div>
-    <div class="legend">贴微信 → 复制 DOM ｜ 本地复刻 → 规则 CSS + HTML(类名) 成对 ｜ 看丢了什么 → Markdown</div>
+    <div class="legend">贴微信 → 复制行内HTML ｜ 本地复刻 → CSS规则 + 带类名HTML 成对 ｜ 看丢了什么 → Markdown</div>
     <textarea id="out" readonly placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
     <div id="hint"></div>
   `
@@ -1073,6 +1076,7 @@ function render() {
           ? ['- 尺寸：百分比 / max-width / vw 无法从计算样式还原——满宽已尽力转 100% 并以原宽为 max-width 保底，其余维持像素定格']
           : []),
       ].join('\n')
+      lastMarkdown = out.value
       lastBakedHtml = html
       lastRuleData = data
       copyBtn.disabled = false
@@ -1105,16 +1109,21 @@ function render() {
   }
 
   copyBtn.onclick = async () => {
-    hint.textContent = (await writeClipboard(out.value)) ? '已复制 Markdown 到剪贴板' : '复制失败（页面失去焦点？）'
+    const ok = await writeClipboard(lastMarkdown)
+    out.value = lastMarkdown
+    hint.textContent = ok ? '已复制 Markdown 到剪贴板——输出区现在显示的就是剪贴板内容' : '复制失败（页面失去焦点？）'
   }
 
   copyDomBtn.onclick = async () => {
-    // 纯 DOM = 只有烘焙后的 HTML 本体，无 Markdown 包装、无丢失说明——
-    // 直接粘贴进微信编辑器 / expubgo 的即用形态
-    hint.textContent = (await writeClipboard(lastBakedHtml)) ? '已复制纯 DOM 到剪贴板' : '复制失败（页面失去焦点？）'
+    // 产物 = 纯 HTML 本体：全部样式已内联进 style 属性、类名已剥；「内联
+    // 字体/动画」开启时根节点首位会多一个 <style> 块（base64 字体/动画），
+    // 微信导入时会被剥掉、不影响行内样式——即贴微信的即用形态
+    const ok = await writeClipboard(lastBakedHtml)
+    out.value = lastBakedHtml
+    hint.textContent = ok ? '已复制行内 HTML——输出区现在显示的就是剪贴板内容' : '复制失败（页面失去焦点？）'
   }
 
-  /** 「复制规则 CSS」：CSS Used 等价物 + 两处反超——跨域表扩展代理补全、
+  /** 「复制CSS规则」：CSS Used 等价物 + 两处反超——跨域表扩展代理补全、
    *  伪类剥离匹配对齐。产物 = 命中规则（含 @media/@supports 包装、出处
    *  注释）+ 用到的 @keyframes + 用到的 @font-face（原始 src 地址） */
   ruleCssBtn.onclick = async () => {
@@ -1135,16 +1144,19 @@ function render() {
     const css = sections.join('\n')
     const failNote = blocked.failed > 0 ? `（${blocked.failed} 张跨域表抓取失败）` : ''
     const ok = await writeClipboard(css)
+    out.value = css
     hint.textContent = ok
-      ? `已复制规则级 CSS：${css !== '' ? css.split('{').length - 1 : 0} 条规则${failNote}`
+      ? `已复制 CSS 规则（${css !== '' ? css.split('{').length - 1 : 0} 条）——输出区现在显示的就是剪贴板内容${failNote}`
       : '复制失败（页面失去焦点？）'
   }
 
   copyHtmlBtn.onclick = async () => {
-    // 与规则 CSS 配对的 HTML：保留类名（选择器挂载点）、含全部内联样式
+    // 与 CSS 规则配对的 HTML：保留类名（选择器挂载点）、含全部内联样式
     // （规则没覆盖到的元素仍有兜底）、不含物化伪元素（原始结构）
     const htmlWithClasses = lastRuleData != null ? defaultTo(lastRuleData.htmlWithClasses, '') : ''
-    hint.textContent = (await writeClipboard(htmlWithClasses)) ? '已复制带类名 HTML（规则 CSS 配对用）' : '复制失败（页面失去焦点？）'
+    const ok = await writeClipboard(htmlWithClasses)
+    out.value = htmlWithClasses
+    hint.textContent = ok ? '已复制带类名 HTML（CSS 规则的配对）——输出区现在显示的就是剪贴板内容' : '复制失败（页面失去焦点？）'
   }
 }
 
