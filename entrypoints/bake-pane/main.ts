@@ -14,6 +14,10 @@
  *     逻辑属性长腿与物理属性等价，剔除防同值双写）
  *   - whitelist：只烘焙常用视觉属性白名单——语义明确、可预期
  *
+ * 开关（默认态先保证「贴哪都一样」）：物化伪元素（开）、尺寸自适应（开）、
+ * 保留 CSS 类名（关——样式已全内联，类名不承载任何样式，剥离省体积且防
+ * 目标环境同名类意外命中；勾选后保留作溯源/调试）。
+ *
  * 实现：核心烘焙函数序列化后经 chrome.devtools.inspectedWindow.eval 在被检
  * 页面里执行（$0 = Elements 当前选中节点，命令行 API 默认可用），返回纯 JSON
  * 数据；Markdown 拼装在本页做。烘焙用 getComputedStyle——变量/继承/层叠在
@@ -81,7 +85,7 @@ interface BakeResult {
  * 烘焙函数本体（序列化后在被检页面执行；自包含、零外部依赖）。
  * whitelist 由调用方序列化注入（函数 toString 后参数原样保留，编译不影响）。
  */
-function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean, fluid: boolean): BakeResult {
+function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean, fluid: boolean, keepClass: boolean): BakeResult {
   // $0 = DevTools 命令行 API（inspectedWindow.eval 上下文默认可用）
   const selected = (globalThis as { $0?: Element }).$0
   if (!selected || selected.nodeType !== 1) {
@@ -191,6 +195,24 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
     walk(clone)
     if (commentCount > 0) losses.push(`HTML 注释：已清理 ${commentCount} 条（静态快照里无用）`)
+  }
+
+  // ── CSS 类名剥离（keepClass 关闭时）──
+  // 产物是纯行内样式的自包含快照，类名不承载任何样式——留着只增加体积，
+  // 且可能撞上目标环境自己的同名类（微信/expubgo 的 CSS 意外命中）。
+  // 勾选「保留类名」则原样保留（溯源/调试用）。丢失说明里的元素指认
+  // （describe）读的是原树，不受剥离影响
+  if (!keepClass) {
+    let classCount = 0
+    for (const el of clones) {
+      if (el.hasAttribute('class')) {
+        el.removeAttribute('class')
+        classCount += 1
+      }
+    }
+    if (classCount > 0) {
+      losses.push(`CSS 类名：已剥离 ${classCount} 处（样式已全部内联，类名不承载样式；勾选「保留类名」可保留作溯源）`)
+    }
   }
 
   // ── 尺寸自适应计数（fluid 开启时在主循环里累计，循环后汇总入丢失说明）──
@@ -542,6 +564,7 @@ function render() {
       <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
       <label><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
       <label><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
+      <label><input type="checkbox" id="keep-class" /> 保留类名</label>
       <span class="sep"></span>
       <button id="bake">烘焙</button>
       <button id="copy" disabled>复制 Markdown</button>
@@ -560,10 +583,11 @@ function render() {
     const mode = (modeInput?.value === 'whitelist' ? 'whitelist' : 'diff') as 'diff' | 'whitelist'
     const materialize = (document.getElementById('materialize') as HTMLInputElement).checked
     const fluid = (document.getElementById('fluid') as HTMLInputElement).checked
+    const keepClass = (document.getElementById('keep-class') as HTMLInputElement).checked
     hint.textContent = '烘焙中…'
-    // 烘焙函数 toString 序列化 + 模式/白名单/物化/尺寸自适应开关作参数注入
-    // （编译后参数原样保留）
-    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid})`
+    // 烘焙函数 toString 序列化 + 模式/白名单/物化/尺寸自适应/保留类名开关
+    // 作参数注入（编译后参数原样保留）
+    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid}, ${keepClass})`
     chrome.devtools.inspectedWindow.eval(expression, (result, error) => {
       if (error != null || result == null || typeof result !== 'object') {
         hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
