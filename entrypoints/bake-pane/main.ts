@@ -17,9 +17,15 @@
  * 取值瞬间全部消解，这正是「计算值即最终值」的红利。
  *
  * 已知边界（都会写进丢失说明，不静默）：
- * - 伪元素 ::before/::after 无内联挂载点——列出，不烘焙
+ * - 伪元素 ::before/::after 无内联挂载点——默认物化为真实元素（可关）
  * - CSS 变量解析为具体值（预期行为，说明而非丢失）
  * - 动画/过渡定格当前帧；媒体查询只剩当前视口的值
+ * - 尺寸只剩解析后的绝对像素：百分比 / max-width / vw 声明无法还原
+ *   （computed style 天生只有已用值）。「尺寸自适应」开关（v1.2，默认开）
+ *   用布局启发式尽力恢复语义：满宽元素（border-box 宽 ≈ 父级内容宽）
+ *   width 改写为 100%、内容驱动高度（内容高 ≈ 子元素外高之和）放开
+ *   height 定格；识别不到的（margin 折叠 / 叶子元素 / 绝对定位等）维持
+ *   像素定格并如实计数——宁可定格也不误放，放开错 = 布局塌陷。
  */
 import { defaultTo } from 'es-toolkit/compat'
 
@@ -65,7 +71,7 @@ interface BakeResult {
  * 烘焙函数本体（序列化后在被检页面执行；自包含、零外部依赖）。
  * whitelist 由调用方序列化注入（函数 toString 后参数原样保留，编译不影响）。
  */
-function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean): BakeResult {
+function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean, fluid: boolean): BakeResult {
   // $0 = DevTools 命令行 API（inspectedWindow.eval 上下文默认可用）
   const selected = (globalThis as { $0?: Element }).$0
   if (!selected || selected.nodeType !== 1) {
@@ -141,6 +147,15 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     if (commentCount > 0) losses.push(`HTML 注释：已清理 ${commentCount} 条（静态快照里无用）`)
   }
 
+  // ── 尺寸自适应计数（fluid 开启时在主循环里累计，循环后汇总入丢失说明）──
+  let fullWidthCount = 0
+  let autoHeightCount = 0
+  /** 计算值里的 "18px" / "normal" → 数字（normal 等非像素值按 0 算） */
+  const pxOf = (v: string): number => {
+    const n = parseFloat(v)
+    return Number.isNaN(n) ? 0 : n
+  }
+
   originals.forEach((orig, i) => {
     const target = clones[i]
     if (target == null) return
@@ -174,11 +189,95 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
         decls.push(`${kebab(camel)}: ${value}`)
       }
     }
+    // ── 尺寸语义恢复（fluid 开启时）──
+    // computed style 只有解析后的绝对像素，百分比 / max-width / auto 高度
+    // 在取值瞬间即消失。两条布局启发式恢复「不该定格」的尺寸：
+    //   ① 满宽（border-box 宽 ≈ 父级内容宽，常规流）→ width/inline-size
+    //      的像素值改写为 100%，贴进目标容器后随栏宽伸缩；
+    //   ② 内容驱动高度（内容高 ≈ 常规流子元素外高之和；行向 flex 取最大）
+    //      → 放开 height/block-size 定格，目标环境换行变化不被像素卡死。
+    // 识别不到的（margin 折叠、叶子元素、绝对定位填充等）维持像素定格：
+    // 宁可定格也不误放——放开错 = 布局塌陷，定格错 = 只是僵硬。
+    if (fluid) {
+      const pos = cs.getPropertyValue('position')
+      const rect = orig.getBoundingClientRect()
+      // ① 满宽判定：rect 是 border-box 宽，父级内容宽 = 父 rect 依次减
+      // 边框和内边距（全用 rect/计算值，避开 clientWidth 的整数取整误差）
+      if (rect.width >= 2 && (pos === 'static' || pos === 'relative')) {
+        const parent = orig.parentElement
+        if (parent != null) {
+          const parentRect = parent.getBoundingClientRect()
+          const pcs2 = getComputedStyle(parent)
+          // 表格行内单元格的「满宽」来自表格轨道分配，转 100% 反而扭曲列宽
+          if (parentRect.width >= 2 && pcs2.display !== 'table-row' && pcs2.display !== 'table-row-group') {
+            const parentContentW = parentRect.width
+              - pxOf(pcs2.borderLeftWidth) - pxOf(pcs2.borderRightWidth)
+              - pxOf(pcs2.paddingLeft) - pxOf(pcs2.paddingRight)
+            if (Math.abs(rect.width - parentContentW) < 1) {
+              for (let d = 0; d < decls.length; d++) {
+                const m = /^(width|inline-size): [\d.]+px$/.exec(decls[d] ?? '')
+                if (m != null) {
+                  // 注意：本函数序列化后在被检页面执行，禁用模块作用域的
+                  // defaultTo 等（裸空值判断，序列化安全）
+                  decls[d] = `${m[1] != null ? m[1] : 'width'}: 100%`
+                  fullWidthCount += 1
+                }
+              }
+            }
+          }
+        }
+      }
+      // ② 内容驱动高度：只看有元素子节点的容器——叶子元素的精确高度常见
+      // 于图标/头像盒（width=height 的方块），误放会塌陷，维持定格
+      const disp = cs.getPropertyValue('display')
+      if (orig.children.length > 0 && disp !== 'none') {
+        let sum = 0
+        let maxH = 0
+        let counted = 0
+        for (const child of orig.children) {
+          const ccs = getComputedStyle(child)
+          if (ccs.display === 'none' || ccs.position === 'absolute' || ccs.position === 'fixed') continue
+          const outer = child.getBoundingClientRect().height + pxOf(ccs.marginTop) + pxOf(ccs.marginBottom)
+          sum += outer
+          if (outer > maxH) maxH = outer
+          counted += 1
+        }
+        if (counted > 0) {
+          const colFlow = disp === 'grid' || (disp === 'flex' && cs.getPropertyValue('flex-direction').startsWith('column'))
+          const rowFlow = disp === 'flex' && !colFlow
+          // 行向 flex 容器内容高 = 最高子元素外高（flex 内 margin 不折叠）；
+          // 列向 flex / grid 还要计入行间距
+          let aggregate = rowFlow ? maxH : sum
+          if (colFlow) aggregate += pxOf(cs.getPropertyValue('row-gap')) * (counted - 1)
+          const contentH = rect.height
+            - pxOf(cs.borderTopWidth) - pxOf(cs.borderBottomWidth)
+            - pxOf(cs.paddingTop) - pxOf(cs.paddingBottom)
+          if (Math.abs(contentH - aggregate) < 1) {
+            for (let d = decls.length - 1; d >= 0; d--) {
+              if (/^(height|block-size): /.test(decls[d] ?? '')) {
+                decls.splice(d, 1)
+                autoHeightCount += 1
+              }
+            }
+          }
+        }
+      }
+    }
     // href 剥离已在循环开头处理；这里只写样式
     if (target != null && decls.length > 0) {
       target.setAttribute('style', decls.join('; '))
     }
   })
+
+  // ── 尺寸自适应汇总（计数在主循环里累计）──
+  if (fluid) {
+    if (fullWidthCount > 0) {
+      losses.push(`尺寸自适应：${fullWidthCount} 处满宽元素的 width 已由像素定格改写为 100%（贴进目标容器随栏宽伸缩）`)
+    }
+    if (autoHeightCount > 0) {
+      losses.push(`尺寸自适应：${autoHeightCount} 处内容驱动的容器已放开 height 定格（目标环境换行变化不被像素卡死；margin 折叠等识别不到的维持定格）`)
+    }
+  }
 
   // ── 伪元素物化（materialize 开启时）──
   // 区分依据 = computed content 值（浏览器自己的判定标准）：
@@ -297,6 +396,7 @@ function render() {
       <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
       <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
       <label><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
+      <label><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
       <button id="bake" style="padding:3px 10px;">烘焙</button>
       <button id="copy" style="padding:3px 10px;" disabled>复制 Markdown</button>
       <button id="copy-dom" style="padding:3px 10px;" disabled>复制 DOM</button>
@@ -313,9 +413,11 @@ function render() {
     const modeInput = document.querySelector('input[name=mode]:checked') as HTMLInputElement | null
     const mode = (modeInput?.value === 'whitelist' ? 'whitelist' : 'diff') as 'diff' | 'whitelist'
     const materialize = (document.getElementById('materialize') as HTMLInputElement).checked
+    const fluid = (document.getElementById('fluid') as HTMLInputElement).checked
     hint.textContent = '烘焙中…'
-    // 烘焙函数 toString 序列化 + 模式/白名单/物化开关作参数注入（编译后参数原样保留）
-    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize})`
+    // 烘焙函数 toString 序列化 + 模式/白名单/物化/尺寸自适应开关作参数注入
+    // （编译后参数原样保留）
+    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid})`
     chrome.devtools.inspectedWindow.eval(expression, (result, error) => {
       if (error != null || result == null || typeof result !== 'object') {
         hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
@@ -343,7 +445,10 @@ function render() {
         '',
         lossSection,
         '- CSS 变量已解析为具体值（var() 不再存在，预期行为）',
-        '- 动画/过渡定格为当前帧；媒体查询只剩当前视口的值',
+        '- 动画/过渡定格当前帧；媒体查询只剩当前视口的值',
+        ...(fluid
+          ? ['- 尺寸：百分比 / max-width / vw 无法从计算样式还原——满宽已尽力转 100%，其余维持像素定格']
+          : []),
       ].join('\n')
       lastBakedHtml = defaultTo(data.html, '')
       copyBtn.disabled = false
