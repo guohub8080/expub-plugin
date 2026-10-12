@@ -20,8 +20,9 @@
  *     级按钮「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、
  *     hover 泛红）+ 右下角「一键导入」（宽度与 1:1 小封面同总宽）〕
  *   → 小工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
- *     手动导入粘贴区（**常驻**——tab 切换即显隐，无展开/收起；与暂存通道
- *     互补：暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
+ *     手动导入折叠区（学 ActionPanel SectionHead：整行触发、默认折叠只
+ *     留区块头；与暂存通道互补：暂存 = expubgo 发来的完整四件套，手动 =
+ *     任意来源只进正文）
  *   → 操作反馈区（两 tab 共用，setFeedback 自管：有文案 10px、清空连
  *     margin 归零——否则空反馈区留 margin 与面板 padding 叠成双倍底距）
  *
@@ -259,13 +260,26 @@ export function createSidePanel(): PanelRefs {
   toolsBtns.appendChild(btnGetSource)
   toolsBtns.appendChild(btnClear)
 
-  // 手动导入粘贴区：textarea + 提示/导入行。与暂存通道互补——粘贴只进
-  // 正文（标题/摘要/封面是微信独立字段，仍走一键导入）
+  // 手动导入折叠区（学 expubgo ActionPanel 的 SectionHead：整行即触发区、
+  // 折叠后仅留区块头、默认折叠）。与暂存通道互补——粘贴只进正文（标题/
+  // 摘要/封面是微信独立字段，仍走一键导入）
   const toolsDivider = document.createElement('div')
   toolsDivider.style.cssText = `height:1px;background:#e7e7eb;margin:12px 0;`
-  const manualLabel = document.createElement('div')
-  manualLabel.style.cssText = `font-size:12px;font-weight:600;color:#333;margin-bottom:8px;`
-  manualLabel.textContent = '手动导入'
+  const manualHead = document.createElement('button')
+  manualHead.type = 'button'
+  manualHead.style.cssText = `
+    display:flex;align-items:center;justify-content:space-between;
+    width:100%;border:none;background:none;padding:2px;
+    cursor:pointer;font-family:inherit;
+  `
+  const manualHeadTitle = document.createElement('span')
+  manualHeadTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
+  manualHeadTitle.textContent = '手动导入'
+  const manualChevron = document.createElement('span')
+  manualChevron.textContent = '▸'
+  manualChevron.style.cssText = `font-size:11px;color:#999;transition:transform .2s;`
+  manualHead.appendChild(manualHeadTitle)
+  manualHead.appendChild(manualChevron)
   const manualInput = document.createElement('textarea')
   manualInput.style.cssText = `
     width:100%;box-sizing:border-box;height:120px;resize:vertical;
@@ -296,11 +310,20 @@ export function createSidePanel(): PanelRefs {
   btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
   manualRow.appendChild(manualHint)
   manualRow.appendChild(btnManualGo)
+  // 区块体：textarea + 提示/导入行，默认折叠
+  const manualBody = document.createElement('div')
+  manualBody.style.cssText = `display:none;flex-direction:column;`
+  manualBody.appendChild(manualInput)
+  manualBody.appendChild(manualRow)
+  manualHead.onclick = () => {
+    const open = manualBody.style.display !== 'none'
+    manualBody.style.display = open ? 'none' : 'flex'
+    manualChevron.textContent = open ? '▸' : '▾'
+  }
   toolsView.appendChild(toolsBtns)
   toolsView.appendChild(toolsDivider)
-  toolsView.appendChild(manualLabel)
-  toolsView.appendChild(manualInput)
-  toolsView.appendChild(manualRow)
+  toolsView.appendChild(manualHead)
+  toolsView.appendChild(manualBody)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
   const setTab = (tab: 'stash' | 'tools') => {
