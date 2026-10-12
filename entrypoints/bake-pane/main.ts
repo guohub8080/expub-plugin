@@ -26,9 +26,11 @@
  * - 尺寸只剩解析后的绝对像素：百分比 / max-width / vw 声明无法还原
  *   （computed style 天生只有已用值）。「尺寸自适应」开关（v1.2，默认开）
  *   用布局启发式尽力恢复语义：满宽元素（border-box 宽 ≈ 父级内容宽）
- *   width 改写为 100%、内容驱动高度（内容高 ≈ 子元素外高之和）放开
- *   height 定格；识别不到的（margin 折叠 / 叶子元素 / 绝对定位等）维持
- *   像素定格并如实计数——宁可定格也不误放，放开错 = 布局塌陷。
+ *   width 改写为 100% 且以原宽降级为 max-width 保底（窄容器收缩、宽容器
+ *   封顶——原宽多来自祖先约束，元素自身计算样式里无 max-width 可烤）、
+ *   内容驱动高度（内容高 ≈ 子元素外高之和）放开 height 定格；识别不到的
+ *   （margin 折叠 / 叶子元素 / 绝对定位等）维持像素定格并如实计数——
+ *   宁可定格也不误放，放开错 = 布局塌陷。
  */
 import { defaultTo } from 'es-toolkit/compat'
 
@@ -259,13 +261,24 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
               - pxOf(pcs2.borderLeftWidth) - pxOf(pcs2.borderRightWidth)
               - pxOf(pcs2.paddingLeft) - pxOf(pcs2.paddingRight)
             if (Math.abs(rect.width - parentContentW) < 1) {
+              // 已有 max-width 声明（源元素自带）则尊重，不重复不覆盖
+              const hasMaxWidth = decls.some((d) => /^max-width: /.test(d ?? ''))
               for (let d = 0; d < decls.length; d++) {
-                const m = /^(width|inline-size): [\d.]+px$/.exec(decls[d] ?? '')
+                const m = /^(width|inline-size): ([\d.]+)px$/.exec(decls[d] ?? '')
                 if (m != null) {
                   // 注意：本函数序列化后在被检页面执行，禁用模块作用域的
                   // defaultTo 等（裸空值判断，序列化安全）
                   decls[d] = `${m[1] != null ? m[1] : 'width'}: 100%`
                   fullWidthCount += 1
+                  // 满宽的已用值多半来自祖先的 max-width/定宽（本元素计算
+                  // 样式里 max-width 是 none，无声明可烤）——改成 100% 后
+                  // 这个体量数字的唯一载体就没了，宽容器里会无限铺开。
+                  // 降级为 max-width 保底：窄容器 100% 收缩（自适应），
+                  // 宽容器封顶在原宽（保体量）。竖排/rtl 的 inline-size
+                  // 改写不配 max-width（逻辑轴与物理宽不对应）
+                  if (m[1] === 'width' && !hasMaxWidth && m[2] != null) {
+                    decls.push(`max-width: ${m[2]}px`)
+                  }
                 }
               }
             }
@@ -317,7 +330,7 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
   // ── 尺寸自适应汇总（计数在主循环里累计）──
   if (fluid) {
     if (fullWidthCount > 0) {
-      losses.push(`尺寸自适应：${fullWidthCount} 处满宽元素的 width 已由像素定格改写为 100%（贴进目标容器随栏宽伸缩）`)
+      losses.push(`尺寸自适应：${fullWidthCount} 处满宽元素 width 已改写为 100%，并以原宽为 max-width 保底（窄容器随栏宽收缩、宽容器不超原体量——原宽多来自祖先的 max-width/定宽，不在元素自身计算样式里）`)
     }
     if (autoHeightCount > 0) {
       losses.push(`尺寸自适应：${autoHeightCount} 处内容驱动的容器已放开 height 定格（目标环境换行变化不被像素卡死；margin 折叠等识别不到的维持定格）`)
@@ -502,7 +515,7 @@ function render() {
           ? ['- diff 基准为真浏览器默认（隔离 iframe 测量）——源页面的 reset/全局样式/继承不再吃掉零值与继承值，显式 0 值可压制目标环境的默认样式']
           : []),
         ...(fluid
-          ? ['- 尺寸：百分比 / max-width / vw 无法从计算样式还原——满宽已尽力转 100%，其余维持像素定格']
+          ? ['- 尺寸：百分比 / max-width / vw 无法从计算样式还原——满宽已尽力转 100% 并以原宽为 max-width 保底，其余维持像素定格']
           : []),
       ].join('\n')
       lastBakedHtml = defaultTo(data.html, '')
