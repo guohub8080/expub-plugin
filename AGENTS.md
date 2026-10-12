@@ -1,4 +1,4 @@
-# AGENTS.md — ExPubGo微信助手（Chrome 扩展）
+# AGENTS.md — ExPubGo助手（Chrome 扩展）
 
 ## 项目定位
 

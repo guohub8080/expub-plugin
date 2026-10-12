@@ -1,10 +1,10 @@
 {
   "extensionName": {
-    "message": "ExPubGo WeChat Helper",
-    "description": "Extension name shown in store listings and the browser's extension page"
+    "message": "ExPubGo Assistant",
+    "description": "Extension name shown in store listings and the browser's extension page. No \"WeChat\" — the extension is a general companion for ExPubGo; the WeChat editor is one capability among others (decided 2026-10-12)"
   },
   "extensionDescription": {
-    "message": "A WeChat helper for ExPubGo: send articles straight into the WeChat Official Account editor.",
-    "description": "Short description (manifest description field; Short description on the Edge store)"
+    "message": "Companion extension for ExPubGo: inject articles into the WeChat editor, fix mmbiz image hotlinking, and bake CSS in DevTools.",
+    "description": "Short description (manifest description field; Short description on the Edge store, 132-char limit)"
   }
 }

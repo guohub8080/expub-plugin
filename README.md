@@ -1,4 +1,4 @@
-# ExPubGo 微信助手
+# ExPubGo 助手
 
 Chrome / Edge 浏览器扩展（Manifest V3）：把 [ExPubGo](https://guohub8080.github.io/expubgo/) 写好的文章**一键送进微信公众号编辑器**——自动填写标题、摘要、正文，并让微信图床图片在编辑器内正常预览。
 
@@ -13,7 +13,7 @@ Chrome / Edge 浏览器扩展（Manifest V3）：把 [ExPubGo](https://guohub808
 
 ### 方式一：商店安装（推荐）
 
-Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajmdegjaemdef>（或搜索「ExPubGo微信助手」）
+Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajmdegjaemdef>（或搜索「ExPubGo助手」）
 
 ### 方式二：开发者模式加载
 
@@ -25,7 +25,7 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 ## 使用
 
 1. 在 ExPubGo 打开文章，右侧操作面板点击「发送至插件」（按钮会自动检测扩展是否已安装）
-2. 打开公众号图文编辑器，页面右侧出现「ExPubGo 微信助手」面板
+2. 打开公众号图文编辑器，页面右侧出现「微信草稿箱」面板
 3. 点击「一键导入」完成填写
 
 支持从这些页面发送：`localhost` / `127.0.0.1`（http+https）、`*.github.io` / `*.pages.dev` / `*.vercel.app` / `*.netlify.app`（托管平台的任意部署）、本地导出的单页 HTML（`file://`，需在扩展详情中开启「允许访问文件网址」）。
@@ -72,11 +72,11 @@ pnpm compile               # 仅类型检查（tsc --noEmit）
 
 **简体中文（zh-CN）**
 
-> ExPubGo微信助手是一款为内容创作者打造的浏览器扩展，连接 ExPubGo 本地发布工具与微信公众号编辑器。在 ExPubGo 中一键即可将文章的标题、摘要与富文本正文送入公众号编辑器侧栏面板，点击「一键导入」自动填充，免去手动复制粘贴与格式错乱的烦恼。扩展同时解决微信公众号图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）的防盗链问题，让文章配图在编辑器预览中正常显示；正文写入优先调用微信编辑器内部接口，兼容性与保存正确性更有保障。支持本地 localhost、GitHub Pages 以及 Cloudflare Pages / Vercel / Netlify 托管的 ExPubGo 站点。完全本地运行，不收集任何用户数据。
+> ExPubGo 助手是一款为内容创作者打造的浏览器扩展，连接 ExPubGo 本地发布工具与微信公众号编辑器。在 ExPubGo 中一键即可将文章的标题、摘要与富文本正文送入公众号编辑器侧栏面板，点击「一键导入」自动填充，免去手动复制粘贴与格式错乱的烦恼。扩展同时解决微信公众号图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）的防盗链问题，让文章配图在编辑器预览中正常显示；正文写入优先调用微信编辑器内部接口，兼容性与保存正确性更有保障。DevTools 里的「CSS 烘焙」面板可以把任意网页元素的计算样式定格为可移植的行内 HTML / 规则 CSS，与微信无关的通用能力。支持本地 localhost、GitHub Pages 以及 Cloudflare Pages / Vercel / Netlify 托管的 ExPubGo 站点。完全本地运行，不收集任何用户数据。
 
 **English（en）**
 
-> ExPubGo WeChat Helper bridges your ExPubGo publishing tool and the WeChat Official Account editor. With one click on the ExPubGo side, the article title, digest and rich-text body are sent straight to a sidebar panel inside the mp.weixin.qq.com editor, where one-click import fills everything in — no more manual copy-paste or broken formatting. The extension also restores preview images served by WeChat's hotlink-protected CDN (mmbiz.qpic.cn / mmbiz.qlogo.cn), so embedded pictures show up correctly while editing. Body writing prefers the editor's internal JSAPI for maximum fidelity, with a battle-tested DOM fallback. Works with ExPubGo deployed on localhost, GitHub Pages, Cloudflare Pages, Vercel and Netlify. Runs entirely locally and collects no user data.
+> ExPubGo Assistant bridges your ExPubGo publishing tool and the WeChat Official Account editor. With one click on the ExPubGo side, the article title, digest and rich-text body are sent straight to a sidebar panel inside the mp.weixin.qq.com editor, where one-click import fills everything in — no more manual copy-paste or broken formatting. The extension also restores preview images served by WeChat's hotlink-protected CDN (mmbiz.qpic.cn / mmbiz.qlogo.cn), so embedded pictures show up correctly while editing. Body writing prefers the editor's internal JSAPI for maximum fidelity, with a battle-tested DOM fallback. A DevTools "CSS Bake" panel freezes any element's computed styles into portable inline HTML or rule CSS — a general-purpose capability beyond WeChat. Works with ExPubGo deployed on localhost, GitHub Pages, Cloudflare Pages, Vercel and Netlify. Runs entirely locally and collects no user data.
 
 ## 免责声明
 
