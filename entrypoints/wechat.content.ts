@@ -7,8 +7,8 @@
  * - lib/wechat/cover.ts —— 封面数学（裁剪几何 / 组合图智能默认）+ 方图预览卡
  * - lib/wechat/panel.ts —— 侧栏面板「微信草稿箱」UI（创建 / 反馈 / 快照刷新）
  *
- * 本文件保留：动作编排（导入 / 清空 / 取消暂存 / 获取源码 / 尽力清封面）、
- * 面板挂载与接线、storage 实时联动、启动 observer。
+ * 本文件保留：动作编排（导入 / 手动粘贴导入 / 清空 / 取消暂存 / 获取源码 /
+ * 尽力清封面）、面板挂载与接线、storage 实时联动、启动 observer。
  *
  * 面板快照与编辑器方图预览的语义区分：快照 = pendingInject 在 expubgo 发送
  * 那一刻定格（storage 驱动）；方图预览卡 = 编辑器实时状态的只读镜像。
@@ -291,6 +291,51 @@ export default defineContentScript({
       }
     }
 
+    /** 从粘贴文本提取正文 HTML：整份 HTML 文档（另存文件 / 编辑器导出 /
+        合并单文件）时取 <body> 内部；片段与纯文本 DOMParser 会原样落进
+        body，取出来等价于原文——单条通路覆盖全部输入形态 */
+    function extractBodyHtml(raw: string): string {
+      const text = raw.trim()
+      if (text === '') return ''
+      const doc = new DOMParser().parseFromString(text, 'text/html')
+      const bodyHtml = defaultTo(doc.body?.innerHTML, '').trim()
+      // 空 body（理论上只有畸形输入）回退原文，不让用户白贴
+      return bodyHtml !== '' ? bodyHtml : text
+    }
+
+    /** 手动导入（粘贴版）：粘贴框里的 HTML 直接写入正文——不经暂存，与
+        一键导入共用同一写入引擎（JSAPI set_content 优先 / DOM+代码锁回
+        退）。只填正文：标题/摘要/封面是微信独立字段，仍走一键导入 */
+    async function doManualImport(goBtn: HTMLButtonElement, input: HTMLTextAreaElement, status: HTMLDivElement) {
+      const original = goBtn.textContent
+      const html = extractBodyHtml(input.value)
+      if (html === '') {
+        setFeedback(status, '粘贴内容为空：先在文本框贴入正文 HTML', '#C62828')
+        input.focus()
+        return
+      }
+      try {
+        goBtn.textContent = '导入中…'
+        goBtn.disabled = true
+        // 分片初始化未稳时动手会被还在灌入的分片淹没（与一键导入同坑）
+        if (!(await waitForStableDoc())) {
+          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
+          return
+        }
+        await writeBody(html)
+        // 粘贴内容刻意保留（可反复导入，与暂存同哲学）；要清空自己删
+        setFeedback(status, '✓ 已从粘贴导入正文（标题 / 摘要 / 封面不受影响）', '#2E7D32')
+        console.info('[expubgo-manual] 手动导入正文完成', `${html.length} 字符`)
+        setTimeout(() => { setFeedback(status, '') }, 3000)
+      } catch (err) {
+        console.error('[expubgo-manual]', err)
+        setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')
+      } finally {
+        goBtn.textContent = original
+        goBtn.disabled = false
+      }
+    }
+
     /** 复制文本到剪贴板：优先 navigator.clipboard（面板按钮点击自带用户激活），
      *  回退 execCommand + 离屏 textarea（旧环境/权限受限场景） */
     async function copyToClipboard(text: string): Promise<boolean> {
@@ -396,6 +441,13 @@ export default defineContentScript({
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.status)
       // 头部右上角「清空」= 清空暂存区（只抹 pendingInject，编辑器内容不动）
       refs.btnClearPending.onclick = () => void doCancelPending(refs.status, refs.btn)
+      // 「手动导入」= 开关折叠粘贴框（再点收起）；展开即聚焦，粘贴即用
+      refs.btnManual.onclick = () => {
+        const open = refs.manualBox.style.display !== 'none'
+        refs.manualBox.style.display = open ? 'none' : 'flex'
+        if (!open) refs.manualInput.focus()
+      }
+      refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.status)
       setPanelRefs(refs)
       void refreshStatus(refs.btn)
     }

@@ -12,7 +12,10 @@
  *   → 封面行（pendingInject 在 expubgo 发送那一刻定格：大图 2.35:1 flex:1 +
  *   小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保证；无封面=居中灰字）
  *   → 标题/副标题（两行省略，标题→副标题收紧 5px 成组）
- *   → 按钮行（左簇 = 获取源码 + 清空编辑器自然宽成组；一键导入 auto 靠右）
+ *   → 按钮行（左簇 = 获取源码 + 清空编辑器 + 手动导入 自然宽成组，行可
+ *     wrap 防窄卡挤爆；一键导入 margin-left:auto 靠右）
+ *   → 手动粘贴区（「手动导入」展开的折叠框：textarea + 导入按钮；与暂存
+ *     通道互补——暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
  *   → 操作反馈区（setFeedback 自管：有文案 10px、清空连 margin 归零——
  *   否则空反馈区留 margin 与面板 padding 叠成双倍底距）
  *
@@ -45,6 +48,12 @@ export interface PanelRefs {
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
   btnClearPending: HTMLButtonElement
+  /** 「手动导入」= 展开粘贴框的开关（动作在入口：toggle manualBox） */
+  btnManual: HTMLButtonElement
+  /** 折叠粘贴框本体（display:none 默认，按钮切换） */
+  manualBox: HTMLDivElement
+  manualInput: HTMLTextAreaElement
+  btnManualGo: HTMLButtonElement
   bigShot: HTMLDivElement
   smallShot: HTMLDivElement
   bigEmpty: HTMLSpanElement
@@ -159,10 +168,14 @@ export function createSidePanel(): PanelRefs {
     return b
   }
   const btnClear = mkSecondaryBtn('清空编辑器')
-  // 获取源码 = 反向通道（定位见 AGENTS.md：验证微信保存后是否改写 DOM 的
+  // 获取源码 = 反向通道（定位见 AGENTS.md：验证微信保存后会不会改写 DOM 的
   // 检验器）：刻意无视暂存与导入历史，只读编辑器现态
   const btnGetSource = mkSecondaryBtn('获取源码')
   btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
+  // 手动导入 = 粘贴通道：不经暂存，任意来源（另存文件 / CSS 烘焙产物 / 手写）
+  // 的 HTML 直接写正文——展开下方 manualBox，动作在入口
+  const btnManual = mkSecondaryBtn('手动导入')
+  btnManual.title = '展开粘贴框：手动粘贴 HTML 写入正文（不经草稿箱暂存）'
 
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -179,7 +192,44 @@ export function createSidePanel(): PanelRefs {
   btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
   btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
 
-  // 正文装配：封面行 → 标题/副标题 → 按钮行 → 操作反馈
+  // 手动粘贴区（默认折叠）：textarea + 提示/导入行。与暂存通道互补——
+  // 粘贴只进正文（标题/摘要/封面是微信独立字段，仍走一键导入）
+  const manualBox = document.createElement('div')
+  manualBox.style.cssText = `display:none;margin-top:10px;flex-direction:column;gap:8px;`
+  const manualInput = document.createElement('textarea')
+  manualInput.style.cssText = `
+    width:100%;box-sizing:border-box;height:120px;resize:vertical;
+    border:1px solid #dcdcdc;border-radius:4px;padding:8px;
+    font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;
+    font-size:11px;line-height:1.5;color:#333;outline:none;
+    transition:border-color .2s;background:#fff;
+  `
+  manualInput.placeholder = '粘贴正文 HTML（整份 HTML 文件也可以，自动取 <body>）'
+  manualInput.onfocus = () => { manualInput.style.borderColor = '#07c160' }
+  manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
+  const manualRow = document.createElement('div')
+  manualRow.style.cssText = `display:flex;align-items:center;gap:8px;`
+  const manualHint = document.createElement('span')
+  manualHint.style.cssText = `flex:1;font-size:11px;color:#999;line-height:1.4;`
+  manualHint.textContent = '只填正文；标题 / 摘要 / 封面走「一键导入」'
+  const btnManualGo = document.createElement('button')
+  btnManualGo.type = 'button'
+  btnManualGo.textContent = '导入'
+  btnManualGo.style.cssText = `
+    flex-shrink:0;height:28px;padding:0 14px;
+    border:none;border-radius:4px;
+    background:#07c160;color:#fff;font-size:12px;font-weight:500;
+    cursor:pointer;font-family:inherit;line-height:1;
+    transition:background .2s;
+  `
+  btnManualGo.onmouseenter = () => { btnManualGo.style.background = '#06ad56' }
+  btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
+  manualRow.appendChild(manualHint)
+  manualRow.appendChild(btnManualGo)
+  manualBox.appendChild(manualInput)
+  manualBox.appendChild(manualRow)
+
+  // 正文装配：封面行 → 标题/副标题 → 按钮行 → 手动粘贴区 → 操作反馈
   const coverRow = document.createElement('div')
   coverRow.style.cssText = `display:flex;gap:10px;align-items:stretch;margin-bottom:10px;`
   coverRow.appendChild(bigShot)
@@ -189,19 +239,22 @@ export function createSidePanel(): PanelRefs {
   snapshotText.appendChild(subtitleText)
 
   const buttonRow = document.createElement('div')
-  // 左簇 = 获取源码 + 清空编辑器（自然宽、gap 成组），一键导入 margin-left:auto 靠右
-  buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;`
+  // 左簇 = 获取源码 + 清空编辑器 + 手动导入（自然宽、gap 成组），一键导入
+  // margin-left:auto 靠右。wrap：侧栏卡窄时第四个按钮换行，不挤爆
+  buttonRow.style.cssText = `display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;`
   btn.style.marginLeft = 'auto'
   buttonRow.appendChild(btnGetSource)
   buttonRow.appendChild(btnClear)
+  buttonRow.appendChild(btnManual)
   buttonRow.appendChild(btn)
 
   panel.appendChild(header)
   panel.appendChild(coverRow)
   panel.appendChild(snapshotText)
   panel.appendChild(buttonRow)
+  panel.appendChild(manualBox)
   panel.appendChild(status)
-  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearPending, btnManual, manualBox, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与按钮行拉开 10px；清空 = 连 margin 一起
