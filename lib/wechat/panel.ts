@@ -10,7 +10,7 @@
  * head-as-tab 做法——2026-10-12 第四版定稿，演化史：平铺四钮窄卡 wrap 成
  * 一坨 → 「更多」下拉浮层被微信侧栏 DOM 挡住 → 内联抽屉点击逻辑绕 →
  * head 即 tab 一锤定音）：
- *   头部 tab 栏（紧凑；logo + 「微信草稿箱」/「小工具」两个 tab；激活 tab =
+ *   头部 tab 栏（紧凑；logo + 「ExPubGo草稿箱」/「小工具」两个 tab；激活 tab =
  *   blue800（Material #1565C0）胶囊 + 加粗白字，未激活 = 灰字裸文本
  *   （绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
  *   定则）；head 无分隔线——胶囊自成分区）
@@ -124,7 +124,7 @@ export function createSidePanel(): PanelRefs {
     `
     return b
   }
-  const tabStash = mkTabBtn('微信草稿箱')
+  const tabStash = mkTabBtn('ExPubGo草稿箱')
   const tabTools = mkTabBtn('小工具')
   // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
   // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿

@@ -26,7 +26,7 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 ## 使用
 
 1. 在 ExPubGo 打开文章，右侧操作面板点击「发送至插件」（按钮会自动检测扩展是否已安装）
-2. 打开公众号图文编辑器，页面右侧出现「微信草稿箱」面板
+2. 打开公众号图文编辑器，页面右侧出现「ExPubGo草稿箱」面板
 3. 点击「一键导入」完成填写
 
 支持从这些页面发送：`localhost` / `127.0.0.1`（http+https）、`*.github.io` / `*.pages.dev` / `*.vercel.app` / `*.netlify.app`（托管平台的任意部署）、本地导出的单页 HTML（`file://`，需在扩展详情中开启「允许访问文件网址」）。

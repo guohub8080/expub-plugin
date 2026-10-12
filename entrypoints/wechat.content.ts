@@ -5,7 +5,7 @@
  * - lib/wechat/editor.ts —— 编辑器交互（DOM 锚点 / JSAPI 客户端 / 代码锁 /
  *   正文读写），含全部「改 wechat.content.ts 前必读」的攻防背景注释
  * - lib/wechat/cover.ts —— 封面数学（裁剪几何 / 组合图智能默认）+ 方图预览卡
- * - lib/wechat/panel.ts —— 侧栏面板「微信草稿箱」UI（创建 / 反馈 / 快照刷新）
+ * - lib/wechat/panel.ts —— 侧栏面板「ExPubGo草稿箱」UI（创建 / 反馈 / 快照刷新）
  *
  * 本文件保留：动作编排（导入 / 手动粘贴导入 / 清空 / 取消暂存 / 获取源码 /
  * 尽力清封面）、面板挂载与接线、storage 实时联动、启动 observer。
