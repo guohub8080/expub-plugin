@@ -1,0 +1,221 @@
+/**
+ * entrypoints/bake-pane.ts —— Elements 面板「CSS 烘焙」侧栏页（无列名页，
+ * 由 devtools.ts 经 setPage 挂载；构建到产物根 /bake-pane.html）。
+ *
+ * 功能（v1）：选中节点 → 烘焙子树全部计算样式为行内 style（零变量、零嵌套、
+ * 零外部规则，纯 <div style="..."> 形态），输出 Markdown：
+ *   # 烘焙结果 —— 内联后的完整 HTML（代码块）
+ *   # 丢失说明 —— 伪元素等不可内联项逐条列出（直接说清，不静默丢）
+ *
+ * 两种烘焙模式：
+ *   - diff（默认）：与同标签裸元素的默认计算值求差，只烘焙不同项——产物最小
+ *   - whitelist：只烘焙常用视觉属性白名单——语义明确、可预期
+ *
+ * 实现：核心烘焙函数序列化后经 chrome.devtools.inspectedWindow.eval 在被检
+ * 页面里执行（$0 = Elements 当前选中节点，命令行 API 默认可用），返回纯 JSON
+ * 数据；Markdown 拼装在本页做。烘焙用 getComputedStyle——变量/继承/层叠在
+ * 取值瞬间全部消解，这正是「计算值即最终值」的红利。
+ *
+ * 已知边界（都会写进丢失说明，不静默）：
+ * - 伪元素 ::before/::after 无内联挂载点——列出，不烘焙
+ * - CSS 变量解析为具体值（预期行为，说明而非丢失）
+ * - 动画/过渡定格当前帧；媒体查询只剩当前视口的值
+ */
+import { defaultTo } from 'es-toolkit/compat'
+
+// ── chrome.devtools 最小环境类型（本页跑在 DevTools 上下文）──
+interface InspectedWindowNamespace {
+  eval(expression: string, callback: (result: unknown, error?: { value?: string }) => void): void
+}
+declare const chrome: { devtools: { inspectedWindow: InspectedWindowNamespace } }
+
+/** 常用视觉属性白名单（kebab-case；whitelist 模式只烘焙这些） */
+const WHITELIST_PROPS: string[] = [
+  'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'float', 'clear',
+  'box-sizing', 'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'overflow', 'overflow-x', 'overflow-y',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+  'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+  'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+  'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row',
+  'column-gap', 'row-gap', 'gap',
+  'justify-content', 'align-items', 'align-self', 'align-content', 'justify-items', 'justify-self',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
+  'text-align', 'text-decoration-line', 'text-decoration-color', 'text-decoration-style',
+  'text-transform', 'white-space', 'word-break', 'word-spacing', 'text-indent', 'direction',
+  'color', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat',
+  'box-shadow', 'opacity', 'visibility', 'cursor', 'vertical-align', 'object-fit',
+  'transform', 'transform-origin', 'filter', 'clip-path',
+  'list-style-type', 'list-style-position', 'content',
+]
+
+/** 烘焙产物（从被检页面 eval 回传的纯 JSON） */
+interface BakeResult {
+  error?: string
+  html?: string
+  losses?: string[]
+  elements?: number
+}
+
+/**
+ * 烘焙函数本体（序列化后在被检页面执行；自包含、零外部依赖）。
+ * whitelist 由调用方序列化注入（函数 toString 后参数原样保留，编译不影响）。
+ */
+function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult {
+  // $0 = DevTools 命令行 API（inspectedWindow.eval 上下文默认可用）
+  const selected = (globalThis as { $0?: Element }).$0
+  if (!selected || selected.nodeType !== 1) {
+    return { error: '请先在 Elements 面板选中一个元素' }
+  }
+
+  /** camelCase → kebab-case（diff 模式枚举出的索引名是 camel） */
+  const kebab = (name: string): string => name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
+
+  /** 同标签裸元素的默认计算值缓存（diff 模式求差基准） */
+  const defaultsCache = new Map<string, Map<string, string>>()
+  const defaultsFor = (tag: string): Map<string, string> => {
+    const cached = defaultsCache.get(tag)
+    if (cached) return cached
+    const bare = document.createElement(tag)
+    document.body.appendChild(bare)
+    const cs = getComputedStyle(bare)
+    const map = new Map<string, string>()
+    for (let i = 0; i < cs.length; i++) {
+      const name = cs[i]
+      if (name == null || name.startsWith('--')) continue
+      map.set(name, cs.getPropertyValue(name))
+    }
+    bare.remove()
+    defaultsCache.set(tag, map)
+    return map
+  }
+
+  /** 元素的人类可读描述（标签 + id/class/序号，丢失说明里指认用） */
+  const describe = (el: Element, index: number): string => {
+    const id = el.id ? `#${el.id}` : ''
+    const cls = el.classList.length > 0 ? `.${[...el.classList].slice(0, 2).join('.')}` : ''
+    return `<${el.tagName.toLowerCase()}${id}${cls}>（第 ${index} 个）`
+  }
+
+  const clone = selected.cloneNode(true) as Element
+  const originals = [selected, ...selected.querySelectorAll('*')]
+  const clones = [clone, ...clone.querySelectorAll('*')]
+  const losses: string[] = []
+
+  originals.forEach((orig, i) => {
+    const cs = getComputedStyle(orig)
+    const decls: string[] = []
+    if (mode === 'whitelist') {
+      for (const prop of whitelist) {
+        const value = cs.getPropertyValue(prop)
+        if (value !== '') decls.push(`${prop}: ${value}`)
+      }
+    } else {
+      const defaults = defaultsFor(orig.tagName)
+      for (let j = 0; j < cs.length; j++) {
+        const camel = cs[j]
+        if (camel == null || camel.startsWith('--')) continue // 变量走解析，不按变量形态内联
+        const value = cs.getPropertyValue(camel)
+        if (value === '' || value === defaults.get(camel)) continue
+        decls.push(`${kebab(camel)}: ${value}`)
+      }
+    }
+    const target = clones[i]
+    if (target != null && decls.length > 0) {
+      target.setAttribute('style', decls.join('; '))
+    }
+    // 伪元素丢失记录：content 非 none 即有实际内容/装饰
+    for (const pseudo of ['::before', '::after']) {
+      const pcs = getComputedStyle(orig, pseudo)
+      const c = pcs.getPropertyValue('content')
+      if (c !== 'none' && c !== '""' && c !== '' && c !== 'normal') {
+        losses.push(`${describe(orig, i)} 的 ${pseudo}（content: ${c.slice(0, 40)}）——伪元素无内联挂载点，未烘焙`)
+      }
+    }
+  })
+
+  return { html: clone.outerHTML, losses, elements: originals.length }
+}
+
+/** 页面上下文 UI：模式选择 + 烘焙按钮 + Markdown 输出 + 复制 */
+function render() {
+  document.documentElement.style.cssText = 'font-size:12px;'
+  document.body.style.cssText = `
+    margin:0; padding:8px; font-family:system-ui,sans-serif; font-size:12px;
+    color:#333; background:#fff;
+  `
+  document.body.innerHTML = `
+    <div style="margin-bottom:8px;">
+      <b>CSS 烘焙</b>
+      <span style="color:#888;">（Elements 选中节点 → 烘焙子树全部计算样式）</span>
+    </div>
+    <div style="margin-bottom:8px; display:flex; gap:10px; align-items:center;">
+      <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
+      <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
+      <button id="bake" style="padding:3px 12px;">烘焙</button>
+      <button id="copy" style="padding:3px 12px;" disabled>复制 Markdown</button>
+    </div>
+    <textarea id="out" readonly style="width:100%; height:70%; box-sizing:border-box; resize:vertical; font-family:ui-monospace,monospace; font-size:11px; border:1px solid #ccc; padding:6px;" placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
+    <div id="hint" style="color:#888; margin-top:4px;"></div>
+  `
+  const out = document.getElementById('out') as HTMLTextAreaElement
+  const hint = document.getElementById('hint') as HTMLDivElement
+  const copyBtn = document.getElementById('copy') as HTMLButtonElement
+
+  document.getElementById('bake')!.onclick = () => {
+    const modeInput = document.querySelector('input[name=mode]:checked') as HTMLInputElement | null
+    const mode = (modeInput?.value === 'whitelist' ? 'whitelist' : 'diff') as 'diff' | 'whitelist'
+    hint.textContent = '烘焙中…'
+    // 烘焙函数 toString 序列化 + 模式/白名单作参数注入（编译后参数原样保留）
+    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)})`
+    chrome.devtools.inspectedWindow.eval(expression, (result, error) => {
+      if (error != null || result == null || typeof result !== 'object') {
+        hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
+        return
+      }
+      const data = result as BakeResult
+      if (data.error != null) {
+        hint.textContent = data.error
+        return
+      }
+      const losses = defaultTo(data.losses, [])
+      const lossSection = losses.length > 0
+        ? losses.map((l) => `- ${l}`).join('\n')
+        : '- 无伪元素样式丢失'
+      out.value = [
+        '# 烘焙结果',
+        '',
+        `（${data.elements} 个元素 · ${mode === 'diff' ? '最小差异' : '白名单精简'}模式）`,
+        '',
+        '```html',
+        defaultTo(data.html, ''),
+        '```',
+        '',
+        '# 丢失说明',
+        '',
+        lossSection,
+        '- CSS 变量已解析为具体值（var() 不再存在，预期行为）',
+        '- 动画/过渡定格为当前帧；媒体查询只剩当前视口的值',
+      ].join('\n')
+      copyBtn.disabled = false
+      hint.textContent = `完成：${data.elements} 个元素已内联`
+    })
+  }
+
+  copyBtn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(out.value)
+      hint.textContent = '已复制 Markdown 到剪贴板'
+    } catch {
+      out.select()
+      document.execCommand('copy')
+      hint.textContent = '已复制（execCommand 回退）'
+    }
+  }
+}
+
+render()
