@@ -65,7 +65,7 @@ interface BakeResult {
  * 烘焙函数本体（序列化后在被检页面执行；自包含、零外部依赖）。
  * whitelist 由调用方序列化注入（函数 toString 后参数原样保留，编译不影响）。
  */
-function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult {
+function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean): BakeResult {
   // $0 = DevTools 命令行 API（inspectedWindow.eval 上下文默认可用）
   const selected = (globalThis as { $0?: Element }).$0
   if (!selected || selected.nodeType !== 1) {
@@ -164,15 +164,93 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult
     if (target != null && decls.length > 0) {
       target.setAttribute('style', decls.join('; '))
     }
-    // 伪元素丢失记录：content 非 none 即有实际内容/装饰
-    for (const pseudo of ['::before', '::after']) {
-      const pcs = getComputedStyle(orig, pseudo)
-      const c = pcs.getPropertyValue('content')
-      if (c !== 'none' && c !== '""' && c !== '' && c !== 'normal') {
-        losses.push(`${describe(orig, i)} 的 ${pseudo}（content: ${c.slice(0, 40)}）——伪元素无内联挂载点，未烘焙`)
-      }
-    }
   })
+
+  // ── 伪元素物化（materialize 开启时）──
+  // 区分依据 = computed content 值（浏览器自己的判定标准）：
+  //   - none / normal → 伪元素没生成盒子，跳过
+  //   - ""（空字符串）→ 功能型：盒子在干活但没插内容（clearfix / 装饰盒 /
+  //     形状）→ 物化为空元素，样式照烘焙（含 clear——`<div style="clear:both">`
+  //     布局照样成立）
+  //   - "文本" → 内容型（插入可见文字）→ 物化为带文本的真实元素
+  //   - url(...) → 内容型（插入图片）→ 物化为 <img>
+  //   - 其余（counter()/attr() 引用）→ 无法物化，如实记入丢失说明
+  // 标签选择：computed display 块级 → <div>；行内 → <span>（<img> 除外）
+  // 插入位置：::before → 首个子节点前；::after → 末尾
+  if (materialize) {
+    const BLOCK_DISPLAYS = new Set(['block', 'flex', 'grid', 'table', 'list-item', 'flow-root', 'table-row', 'table-cell', 'table-caption'])
+    let contentCount = 0
+    let utilityCount = 0
+    const unsupported: string[] = []
+    originals.forEach((orig, i) => {
+      const target = clones[i]
+      if (target == null) return
+      for (const pseudo of ['::before', '::after']) {
+        const pcs = getComputedStyle(orig, pseudo)
+        const c = pcs.getPropertyValue('content')
+        if (c === '' || c === 'none' || c === 'normal') continue // 伪元素不存在
+        if (pcs.getPropertyValue('display') === 'none') continue
+        // 收集该伪元素的全部计算样式（与主循环同模式；content 本身不进
+        // 内联——真实元素没有 content 属性，内容已物化为文本/图片）
+        const pseudoDecls: string[] = []
+        if (mode === 'whitelist') {
+          for (const prop of whitelist) {
+            if (prop === 'content') continue
+            const v = pcs.getPropertyValue(prop)
+            if (v !== '') pseudoDecls.push(`${prop}: ${v}`)
+          }
+        } else {
+          const defaults = defaultsFor('span')
+          for (let j = 0; j < pcs.length; j++) {
+            const camel = pcs[j]
+            if (camel == null || camel.startsWith('--') || camel === 'content') continue
+            const v = pcs.getPropertyValue(camel)
+            if (v === '' || v === defaults.get(camel)) continue
+            pseudoDecls.push(`${kebab(camel)}: ${v}`)
+          }
+        }
+        const display = pcs.getPropertyValue('display')
+        let mat: Element
+        if (c.startsWith('url(')) {
+          // 内容型·图片：url(...) → <img>（最接近替换元素的原始行为）
+          const um = /url\((['"]?)(.*?)\1\)/.exec(c)
+          mat = document.createElement('img')
+          if (um != null && um[2] != null) (mat as HTMLImageElement).src = um[2]
+          contentCount += 1
+        } else if (c.startsWith('"') || c.startsWith("'")) {
+          // 内容型·文本：物化为带文本的真实元素（去掉 content 的引号）
+          mat = document.createElement(BLOCK_DISPLAYS.has(display) ? 'div' : 'span')
+          mat.textContent = c.slice(1, -1)
+          contentCount += 1
+        } else if (c === '""' || c === "''") {
+          // 功能型：空盒子（clearfix / 装饰 / 形状）——样式含 clear 即保布局
+          mat = document.createElement(BLOCK_DISPLAYS.has(display) ? 'div' : 'span')
+          utilityCount += 1
+        } else {
+          unsupported.push(`${describe(orig, i)} 的 ${pseudo}（content: ${c.slice(0, 30)}）——counter()/attr() 引用无法物化`)
+          continue
+        }
+        if (pseudoDecls.length > 0) mat.setAttribute('style', pseudoDecls.join('; '))
+        if (pseudo === '::before') target.insertBefore(mat, target.firstChild)
+        else target.appendChild(mat)
+      }
+    })
+    if (contentCount > 0 || utilityCount > 0) {
+      losses.push(`伪元素物化：内容型 ${contentCount} 个（文本/图片已转真实元素）、功能型 ${utilityCount} 个（clearfix/装饰盒已转带样式空元素）`)
+    }
+    losses.push(...unsupported)
+  } else {
+    // 未开启物化：退回 v1 行为——逐条列出伪元素丢失（直接说，不静默）
+    originals.forEach((orig, i) => {
+      for (const pseudo of ['::before', '::after']) {
+        const pcs = getComputedStyle(orig, pseudo)
+        const c = pcs.getPropertyValue('content')
+        if (c !== 'none' && c !== '""' && c !== '' && c !== 'normal') {
+          losses.push(`${describe(orig, i)} 的 ${pseudo}（content: ${c.slice(0, 40)}）——伪元素无内联挂载点，未烘焙（可勾选「物化伪元素」）`)
+        }
+      }
+    })
+  }
 
   return { html: clone.outerHTML, losses, elements: originals.length }
 }
@@ -195,6 +273,7 @@ function render() {
     <div style="margin-bottom:8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
       <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
       <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
+      <label><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
       <button id="bake" style="padding:3px 10px;">烘焙</button>
       <button id="copy" style="padding:3px 10px;" disabled>复制 Markdown</button>
       <button id="copy-dom" style="padding:3px 10px;" disabled>复制 DOM</button>
@@ -210,9 +289,10 @@ function render() {
   document.getElementById('bake')!.onclick = () => {
     const modeInput = document.querySelector('input[name=mode]:checked') as HTMLInputElement | null
     const mode = (modeInput?.value === 'whitelist' ? 'whitelist' : 'diff') as 'diff' | 'whitelist'
+    const materialize = (document.getElementById('materialize') as HTMLInputElement).checked
     hint.textContent = '烘焙中…'
-    // 烘焙函数 toString 序列化 + 模式/白名单作参数注入（编译后参数原样保留）
-    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)})`
+    // 烘焙函数 toString 序列化 + 模式/白名单/物化开关作参数注入（编译后参数原样保留）
+    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize})`
     chrome.devtools.inspectedWindow.eval(expression, (result, error) => {
       if (error != null || result == null || typeof result !== 'object') {
         hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
