@@ -1,0 +1,351 @@
+/**
+ * lib/wechat/editor.ts —— 微信编辑器交互原语（DOM 锚点 / JSAPI 客户端 /
+ * 代码锁引擎 / 正文读写），由 entrypoints/wechat.content.ts 消费。
+ *
+ * 从 wechat.content.ts 按功能拆出（2026-10-12）：本模块只管「怎么和编辑器
+ * 打交道」，不涉及面板 UI（panel.ts）与封面逻辑（cover.ts）。
+ *
+ * 三层能力（由浅入深）：
+ * 1. DOM 锚点与填充原语——标题/正文/摘要的查找（新版 ProseMirror + 旧版
+ *    UEditor 双兜底）、受控字段赋值、源级替换；
+ * 2. 编辑器 JSAPI 客户端——经 page-bridge.content.ts（主世界）中转
+ *    window.__MP_Editor_JSAPI__.invoke（CustomEvent 往返，detail 为 JSON）；
+ * 3. 正文写入双路线——JSAPI set_content 优先（走编辑器自身 PM 管线，无攻防），
+ *    DOM 直写 + 代码锁回退（攻防架构，经 CDP 实测定型）。
+ *
+ * 关键实测结论（完整背景见原 wechat.content.ts 文件头与 AGENTS.md）：
+ * - 世界隔离铁律：隔离世界看不见 __MP_Editor_JSAPI__，必经桥接层
+ * - PM 视图同步会回滚外部 DOM 改动 → 回退路线需要代码锁三件套
+ * - 换正文前必须先 disarmStrictLock，否则旧 canonical 会回滚新内容
+ * - 编辑器分片异步初始化 → 操作前 waitForStableDoc
+ */
+import { delay } from 'es-toolkit'
+import { defaultTo } from 'es-toolkit/compat'
+import {
+  MP_INVOKE_EVENT,
+  MP_RESULT_EVENT,
+  type MpApiName,
+  type MpResult,
+} from '@lib/messages'
+
+export interface MpInvokeOutcome {
+  ok: boolean
+  value?: unknown
+  error?: string
+}
+
+// ── DOM 锚点与填充原语 ──
+
+/** 给 textarea 赋值并触发框架事件（Vue/React 受控字段需要原生 setter） */
+export function setNativeValue(el: HTMLTextAreaElement | HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+    'value',
+  )?.set
+  setter?.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+/** 标题编辑器：新版 = 标题 ProseMirror；旧版 = #title textarea */
+export function findTitleEditor(): HTMLElement | null {
+  const pm = [...document.querySelectorAll<HTMLElement>('.ProseMirror[contenteditable="true"]')]
+    .find(el => (el.dataset.placeholder ?? '').includes('标题'))
+  return pm ?? document.querySelector<HTMLElement>('#title')
+}
+
+/** 正文编辑器：CDP 验证过的锚点 = 正文 ProseMirror（无 data-placeholder，
+    class ProseMirror-hideselection）；兜底 = 可见的 contenteditable 中内容
+    最多的那个（排除标题——正文永远文本最多） */
+export function findBodyEditor(): HTMLElement | null {
+  const title = findTitleEditor()
+  const exact = document.querySelector<HTMLElement>('.ProseMirror:not([data-placeholder])')
+  if (exact && exact !== title) return exact
+  const candidates = [...document.querySelectorAll<HTMLElement>('[contenteditable="true"]')]
+    .filter(el => el !== title && el.offsetParent !== null)
+  if (candidates.length === 0) return null
+  return candidates.sort((a, b) => (b.textContent ?? '').length - (a.textContent ?? '').length)[0] ?? null
+}
+
+/** 摘要输入框：新版 = #js_description；旧版 = #digest */
+export function findDigestEditor(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('#js_description') ?? document.querySelector<HTMLElement>('#digest')
+}
+
+/** 摘要可能藏在折叠区里：找不到输入框时点一下「摘要」标签展开 */
+export async function tryExpandDigest() {
+  if (findDigestEditor()) return
+  const labels = [...document.querySelectorAll<HTMLElement>('label,span,div')]
+  const digestLabel = labels.find(el => el.textContent?.trim() === '摘要')
+  if (digestLabel) digestLabel.click()
+  await delay(300)
+}
+
+/**
+ * 源级替换：直接改 DOM（el.innerHTML = html），绕过编辑器的富文本消毒
+ * 管线——与「复制 HTML 源码 → 第三方工具导入」同构；交互式 SVG 之类的
+ * 原生标签原样落地。ProseMirror 有视图同步机制，可能回滚外部 DOM 改动：
+ * 赋值后若内容被回滚（innerHTML 未变），自动改走粘贴路线。
+ */
+export function replaceSource(el: HTMLElement, html: string, { asText = false } = {}) {
+  el.focus()
+  if (asText) el.textContent = html
+  else el.innerHTML = html
+  // 普通 Event('input') PM 不认（视图同步会回滚）——必须是
+  // InputEvent + inputType + change，与正文导入使用同一套写入原则
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertHTML', data: null }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+  return true
+}
+
+// ── 编辑器 JSAPI 客户端（正文写入首选路线） ──
+// 编辑器页面自带一个内部桥接对象：
+//   window.__MP_Editor_JSAPI__.invoke({ apiName, apiParam, sucCb, errCb })
+// 调用走编辑器自身的 ProseMirror 管线，文档状态一致——无视图同步攻防、
+// 无需锁、保存读到的就是正确内容。该 API 内部且未文档化，微信改版可能
+// 变——因此保留下面的 DOM + 代码锁回退。对象活在页面主世界，本隔离世界
+// 脚本看不见，调用经 page-bridge.content.ts（另一条 world:"MAIN" 的
+// content_scripts 条目）以 CustomEvent 中转，detail 为 JSON 字符串
+// （跨世界安全的载荷形态）。
+
+let mpRequestId = 0
+
+export function invokeMpEditorApi(apiName: MpApiName, apiParam: Record<string, unknown> = {}, timeoutMs = 8000): Promise<MpInvokeOutcome> {
+  return new Promise((resolve) => {
+    const requestId = `expubgo-req-${Date.now()}-${++mpRequestId}`
+    let settled = false
+    const finish = (result: MpInvokeOutcome) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      document.removeEventListener(MP_RESULT_EVENT, onResult)
+      resolve(result)
+    }
+    const onResult = (event: Event) => {
+      let data: MpResult | undefined
+      try { data = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+      if (!data || data.requestId !== requestId) return
+      finish(data.ok ? { ok: true, value: data.value } : { ok: false, error: data.error })
+    }
+    const timer = setTimeout(() => finish({ ok: false, error: `jsapi timeout: ${apiName}` }), timeoutMs)
+    document.addEventListener(MP_RESULT_EVENT, onResult)
+    try {
+      document.dispatchEvent(new CustomEvent(MP_INVOKE_EVENT, {
+        detail: JSON.stringify({ requestId, apiName, apiParam }),
+      }))
+    } catch (err) {
+      finish({ ok: false, error: String((err as Error)?.message || err) })
+    }
+  })
+}
+
+/** 探测编辑器官方 API：仅当桥接层 + JSAPI 都活着、且新版编辑器报告就绪
+    （{isReady, isNew}）时返回 true。超时刻意很短——探不到（桥接层缺失、
+    旧编辑器、页面忙）只意味着「走回退路线」，不该卡住点击。 */
+export async function editorJsapiReady(): Promise<boolean> {
+  const probe = await invokeMpEditorApi('mp_editor_get_isready', {}, 3000)
+  if (!probe.ok) return false
+  const value = (probe.value || {}) as { isReady?: boolean; isNew?: boolean }
+  return value.isReady !== false && value.isNew !== false
+}
+
+// ── 源替换引擎 —— 回退路线（攻防架构，经 CDP 实测定型） ──
+// 仅当上面的编辑器 JSAPI 不可用时接管（旧编辑器、桥接层缺失、扩展重载后
+// 页面未刷新）。单次直写必然被 ProseMirror 的视图同步回滚（InputEvent 也
+// 无济于事）；保存管线读取的是 PM 文档。
+// 可行做法 = 三件套组合：
+//   1) 写入：innerHTML 直写 + InputEvent('input',{inputType:'insertHTML'}) + change
+//   2) 代码锁 observer：盯 root 的父级（root 本体会被 PM 整个换掉），
+//      平台刷新后重写目标源（0–3000ms 多级补写级联——PM 重绘是异步分批到的）
+//   3) 保存钩子：capture 阶段拦截「保存/发表/预览」点击与 Cmd/Ctrl+S，
+//      放行前抢先重写一次，让保存请求读到的正是我们的源（决定性一步）
+
+interface StrictLockState {
+  enabled: boolean        // 是否已武装（从导入/清空起保持到保存）
+  canonicalHtml: string | null // 目标源（清空 = 空壳 section）
+  applying: boolean       // 自写进行中；observer 忽略
+  lastApplyAt: number     // 最近写入时刻——定义写后观察静默窗（applying 在 observer 异步回调触发前就已复位，时间窗是兜底）
+  writeCount: number      // 重写计数——防死循环熔断（PM 每轮规范化 DOM 字符串，严格比较会让攻防无限循环）
+  observer: MutationObserver | null
+  observedParent: Element | null
+  saveHooked: boolean
+  timers: ReturnType<typeof setTimeout>[]
+  debounceTimer: ReturnType<typeof setTimeout> | 0
+}
+
+const strictLock: StrictLockState = {
+  enabled: false,
+  canonicalHtml: null,
+  applying: false,
+  lastApplyAt: 0,
+  writeCount: 0,
+  observer: null,
+  observedParent: null,
+  saveHooked: false,
+  timers: [],
+  debounceTimer: 0,
+}
+
+const LOCK_SILENCE_MS = 800   // 写后静默窗：窗口内的 observer 命中直接忽略
+const LOCK_MAX_WRITES = 20    // 熔断：武装期间累计重写超限即停锁并告警
+
+/**
+ * 语义满足判断：PM 每轮规范化 DOM（属性/空白/自闭合标签），字符串严格
+ * 相等永远不成立——严格比较会让攻防无限循环（用户要点很多次的根因）。
+ * 改判「目标状态是否实质性达成」：
+ * - 空壳目标（清空）：可见文本足够短即满足
+ * - 内容目标（导入）：当前 HTML 包含 canonical 的签名切片、或长度接近即满足
+ */
+function lockSatisfied(currentHtml: string): boolean {
+  const c = strictLock.canonicalHtml ?? ''
+  if (currentHtml === c) return true
+  const textLen = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s|\u00a0|<br\/?>/gi, '').length
+  if (textLen(c) === 0) {
+    // 空壳目标：足够空即可（PM 规范化可能产出 <p><br></p> 之类的等价形态）
+    return textLen(currentHtml) < 20
+  }
+  // 内容目标：包含签名切片（取 canonical 中段，避开最易被改写的头部）
+  const probe = c.length > 200 ? c.slice(80, 160) : c.slice(0, Math.min(60, c.length))
+  if (probe && currentHtml.includes(probe)) return true
+  return Math.abs(currentHtml.length - c.length) < Math.max(300, c.length * 0.05)
+}
+
+function applyHtmlToRoot(html: string): boolean {
+  const root = findBodyEditor()
+  if (!root) return false
+  strictLock.applying = true
+  strictLock.lastApplyAt = Date.now()
+  strictLock.writeCount += 1
+  try {
+    // 不要 focus：聚焦触发 PM 的选区/焦点同步 → 立即重绘回滚刚写的内容
+    //（「点一次不行、点两次行」的根因——第二次点击落在 PM 重绘后的安静期）
+    root.innerHTML = html
+    root.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertHTML', data: null }))
+    root.dispatchEvent(new Event('change', { bubbles: true }))
+  } finally {
+    strictLock.applying = false
+  }
+  if (strictLock.writeCount > LOCK_MAX_WRITES) {
+    console.warn('[expubgo] 代码锁熔断（回写超限，可能存在规范化抖动）——已停锁，保存前将不再自动重写')
+    disarmStrictLock()
+  }
+  return true
+}
+
+/** 武装代码锁：写入目标源，并开始盯平台刷新 */
+function armStrictLock(html: string) {
+  disarmStrictLock()
+  strictLock.enabled = true
+  strictLock.canonicalHtml = html
+  strictLock.writeCount = 0
+  // 立即 + 密集补写：PM 重绘分多波（focus / transaction / idle 各来一波），
+  // 每波过后各补一次
+  for (const ms of [0, 200, 500, 1000, 1800, 3000]) {
+    strictLock.timers.push(setTimeout(() => {
+      if (!strictLock.enabled) return
+      applyHtmlToRoot(strictLock.canonicalHtml!)
+    }, ms))
+  }
+  ensureLockObserver()
+  ensureSaveHook()
+}
+
+function ensureLockObserver() {
+  const root = findBodyEditor()
+  const parent = root?.parentElement
+  if (!root || !parent) return
+  if (strictLock.observer && strictLock.observedParent === parent) return
+  strictLock.observer?.disconnect()
+  strictLock.observedParent = parent
+  strictLock.observer = new MutationObserver(() => {
+    if (!strictLock.enabled || strictLock.applying) return
+    // 静默窗：忽略自家刚完成的写入的观察回声
+    if (Date.now() - strictLock.lastApplyAt < LOCK_SILENCE_MS) return
+    const current = findBodyEditor()
+    if (!current) return
+    // 语义满足：目标状态已实质性达成（PM 规范化形态也算）——不重写
+    if (lockSatisfied(current.innerHTML)) return
+    // 去抖重写（600ms）：密集触发只调度一次
+    clearTimeout(strictLock.debounceTimer)
+    strictLock.debounceTimer = setTimeout(() => {
+      if (!strictLock.enabled) return
+      applyHtmlToRoot(strictLock.canonicalHtml!)
+    }, 600)
+  })
+  // 只盯父级（subtree 仍覆盖 root 内部；root 本体会被 PM 整个换掉，
+  // 只有父级看得见那件事）
+  strictLock.observer.observe(parent, { childList: true, subtree: true })
+}
+
+function ensureSaveHook() {
+  if (strictLock.saveHooked) return
+  strictLock.saveHooked = true
+  const onSaveIntent = (event: MouseEvent) => {
+    if (!strictLock.enabled) return
+    const control = (event.target as HTMLElement | null)?.closest?.("button, a, [role='button']")
+    if (!control) return
+    const label = String(control.textContent || '').replace(/\s+/g, '')
+    if (!/^(保存|保存为草稿|保存草稿|发布|发表)$/.test(label)) return
+    // 放行前先重写一次，让保存请求读到目标源
+    strictLock.writeCount = 0 // 保存前重置熔断计数
+    applyHtmlToRoot(strictLock.canonicalHtml!)
+  }
+  const onSaveShortcut = (event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && strictLock.enabled) {
+      strictLock.writeCount = 0
+      applyHtmlToRoot(strictLock.canonicalHtml!)
+    }
+  }
+  document.addEventListener('click', onSaveIntent, true)
+  document.addEventListener('keydown', onSaveShortcut, true)
+}
+
+/** 解锁：保存成功 / 用户显式干预后释放；且每次新写正文前必须先解——
+    否则上一次导入的旧 canonical 会经 observer 把新内容回滚回去。 */
+function disarmStrictLock() {
+  strictLock.enabled = false
+  strictLock.canonicalHtml = null
+  for (const t of strictLock.timers) clearTimeout(t)
+  strictLock.timers = []
+  clearTimeout(strictLock.debounceTimer)
+}
+
+// ── 正文操作：JSAPI 优先，DOM + 锁回退 ──
+
+/** 等编辑器完成分片异步初始化再动手（初始化中途写入会被后续灌入的分片
+    淹没——已验证的坑）。信号：正文元素可见文本长度连续两次读数一致；
+    约 3s 后放弃。 */
+export async function waitForStableDoc(): Promise<boolean> {
+  let prev = defaultTo(findBodyEditor()?.textContent?.length, -1)
+  for (let i = 0; i < 10; i++) {
+    await delay(300)
+    const cur = defaultTo(findBodyEditor()?.textContent?.length, -1)
+    if (cur === prev) return true
+    prev = cur
+  }
+  return false
+}
+
+/** 清空正文：首选 = 编辑器 JSAPI set_content 写入最小空段落（走编辑器
+    自身管线，文档即刻一致）；回退 = DOM 路线武装锁 + 空壳 section。 */
+export async function clearBody(): Promise<'jsapi' | 'lock'> {
+  disarmStrictLock()
+  if (await editorJsapiReady()) {
+    const result = await invokeMpEditorApi('mp_editor_set_content', { content: '<p><br/></p>' }, 8000)
+    if (result.ok) return 'jsapi'
+  }
+  armStrictLock('<section><br/></section>')
+  return 'lock'
+}
+
+/** 写入正文：首选 = 编辑器 JSAPI set_content（走编辑器自身管线的整体替换
+    ——完全无攻防）；回退 = DOM 路线武装代码锁（直写 + 补写 + 保存钩子）。 */
+export async function writeBody(html: string): Promise<'jsapi' | 'lock'> {
+  disarmStrictLock()
+  if (await editorJsapiReady()) {
+    const result = await invokeMpEditorApi('mp_editor_set_content', { content: html }, 8000)
+    if (result.ok) return 'jsapi'
+  }
+  armStrictLock(html)
+  return 'lock'
+}
