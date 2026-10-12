@@ -327,6 +327,41 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
         }
       }
     }
+    // ── 根节点定位残影中和（仅 i === 0）──
+    // 选中虚拟滚动容器/吸顶壳时，根节点带着源页面的滚动机械：微博时间线
+    // 实测 position:absolute + bottom:22766px + transform:matrix(1,0,0,1,
+    // 0,17800)——原样烘焙 = 产物整体被平移 17800px 出视口，预览全空白。
+    // 中和规则：absolute/fixed → relative（保住子树里 absolute 元素的定位
+    // 上下文）；top/right/bottom/left 偏移剥除（relative 下 bottom 会反向
+    // 推，同样是灾难）；纯平移 transform（无旋转缩放的 matrix/translate）
+    // 与 will-change 剥除；设计性 transform（rotate/scale/matrix3d）保留
+    if (i === 0) {
+      let neutralized = 0
+      for (let d = decls.length - 1; d >= 0; d--) {
+        const decl = decls[d] ?? ''
+        if (/^position: (absolute|fixed)$/.test(decl)) {
+          decls[d] = 'position: relative'
+          neutralized += 1
+          continue
+        }
+        if (/^(top|right|bottom|left): /.test(decl)) {
+          decls.splice(d, 1)
+          neutralized += 1
+          continue
+        }
+        if (/^will-change: /.test(decl)) {
+          decls.splice(d, 1)
+          continue
+        }
+        if (/^transform: (matrix\(1, 0, 0, 1, [^,]+, [^()]+\)|translate\([^()]+\))$/.test(decl)) {
+          decls.splice(d, 1)
+          neutralized += 1
+        }
+      }
+      if (neutralized > 0) {
+        losses.push(`根节点定位残影：已中和 ${neutralized} 处——源页面的滚动机械（虚拟列表 position:absolute + top/bottom 偏移 + 整体平移 transform），原样烘焙会把内容平移出视口导致预览空白；position 改 relative 保住子元素定位上下文，纯平移 transform 剥除，设计性 rotate/scale 保留`)
+      }
+    }
     // ── 尺寸语义恢复（fluid 开启时）──
     // computed style 只有解析后的绝对像素，百分比 / max-width / auto 高度
     // 在取值瞬间即消失。两条布局启发式恢复「不该定格」的尺寸：
