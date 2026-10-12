@@ -204,10 +204,11 @@ export function createSidePanel(): PanelRefs {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = '一键导入'
-  // 自然宽、缩在右下角（全宽版被否——2026-10-12 用户定则）
+  // 宽度与 1:1 小封面同总宽（calc((100%-10px)/3.35) + 2px 边框），右对齐
+  // 正下方（自然宽版被否——2026-10-12 用户定则）
   btn.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
-    height:34px;padding:0 18px;
+    box-sizing:border-box;width:calc((100% - 10px) / 3.35 + 2px);height:34px;padding:0 4px;
     border:none;border-radius:4px;
     background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
     cursor:not-allowed;font-family:inherit;line-height:1;
