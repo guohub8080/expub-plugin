@@ -17,8 +17,8 @@
  *   → 草稿箱 tab：封面行（pendingInject 在 expubgo 发送那一刻定格：大图
  *     2.35:1 flex:1 + 小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保
  *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 按钮行〔左下角暗色
- *     「清除暂存」（只抹 pendingInject ≠「清空编辑器」，仅有暂存时显示，
- *     hover 泛红）+ 右下角自然宽「一键导入」〕
+ *     「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、hover
+ *     泛红）+ 右下角自然宽「一键导入」〕
  *   → 小工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
  *     手动导入粘贴区（**常驻**——tab 切换即显隐，无展开/收起；与暂存通道
  *     互补：暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
@@ -53,7 +53,8 @@ export interface PanelRefs {
   btn: HTMLButtonElement
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
-  /** 草稿箱 tab 左下角的暗色「清除暂存」（原头部右上「清空」，2026-10-12 迁位） */
+  /** 草稿箱 tab 左下角的暗色「扔掉草稿」（常驻显示——曾按暂存有无联动
+   *  显隐，用户无暂存时看不到灰字以为没做，2026-10-12 定则：常驻） */
   btnClearStash: HTMLButtonElement
   /** 工具 tab 的手动导入粘贴框（textarea + 导入按钮，常驻于工具 tab） */
   manualInput: HTMLTextAreaElement
@@ -215,14 +216,14 @@ export function createSidePanel(): PanelRefs {
   btn.disabled = true
   btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
   btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
-  // 按钮行：左下角暗色「清除暂存」（≠ 小工具 tab 的「清空编辑器」——只抹
+  // 按钮行：左下角暗色「扔掉草稿」（≠ 小工具 tab 的「清空编辑器」——只抹
   // pendingInject，编辑器内容不动；暗文本刻意不起眼，hover 才泛红提示破
-  // 坏性，仅有暂存时显示），右下角「一键导入」——margin-right:auto 分居，
-  // 左钮隐藏时右侧仍靠右
+  // 坏性；**常驻显示**——曾按暂存有无联动显隐，无暂存时用户看不到灰字，
+  // 2026-10-12 定则），右下角「一键导入」——margin-right:auto 分居
   const btnClearStash = document.createElement('button')
   btnClearStash.type = 'button'
-  btnClearStash.textContent = '清除暂存'
-  btnClearStash.title = '清空暂存区（编辑器内容不动）'
+  btnClearStash.textContent = '扔掉草稿'
+  btnClearStash.title = '扔掉暂存的草稿（编辑器内容不动）'
   btnClearStash.style.cssText = `
     margin-right:auto;border:none;background:none;padding:3px 4px;
     font-size:11px;color:#bbb;font-weight:400;font-family:inherit;
@@ -345,8 +346,6 @@ export function setBtnEnabled(btn: HTMLButtonElement, enabled: boolean) {
 export async function refreshStatus(btn: HTMLButtonElement | null) {
   const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
   if (pendingInject) {
-    // 头部「清空」= 清空暂存区，只在有暂存时有意义
-    if (panelRefs) panelRefs.btnClearStash.style.display = ''
     // 快照文字：标题（两行省略）+ 副标题（两行省略）——textContent 赋值天然防注入
     if (panelRefs) {
       panelRefs.titleText.textContent = defaultToStr(pendingInject.title)
@@ -391,7 +390,6 @@ export async function refreshStatus(btn: HTMLButtonElement | null) {
     if (btn) setBtnEnabled(btn, true)
   } else {
     if (panelRefs) {
-      panelRefs.btnClearStash.style.display = 'none'
       panelRefs.snapshotText.style.display = 'none'
       panelRefs.bigShot.style.backgroundImage = 'none'
       panelRefs.smallShot.style.backgroundImage = 'none'

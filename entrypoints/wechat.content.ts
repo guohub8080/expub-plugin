@@ -154,10 +154,16 @@ export default defineContentScript({
       }
     }
 
-    /** 取消暂存（头部「清空」按钮）：只清除插件内部的 pendingInject；
-        编辑器当前内容不动 */
+    /** 扔掉草稿（草稿箱 tab 左下角暗色按钮）：只清除插件内部的
+        pendingInject；编辑器当前内容不动。按钮常驻，无暂存时点它给轻提示 */
     async function doCancelPending(status: HTMLDivElement, btn: HTMLButtonElement) {
       try {
+        const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
+        if (!pendingInject) {
+          setFeedback(status, '当前没有暂存的草稿', '#999')
+          setTimeout(() => { setFeedback(status, '') }, 3000)
+          return
+        }
         await browser.storage.local.remove(STORAGE_KEY_PENDING)
         // 先让胶囊/快照/按钮落定（storage 事件也会触发一次刷新），再写反馈
         await refreshStatus(btn)
@@ -439,7 +445,7 @@ export default defineContentScript({
       refs.btn.onclick = () => void doImport(refs.btn, refs.status)
       refs.btnClear.onclick = () => void doClearEditor(refs.status)
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.status)
-      // 草稿箱 tab 左下角暗色「清除暂存」（只抹 pendingInject，编辑器内容不动）
+      // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
       // 工具 tab 的手动导入：tab 切换即显隐（无展开/收起），粘贴即用
       refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.status)
