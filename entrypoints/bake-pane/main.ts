@@ -381,8 +381,19 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
         if (parent != null) {
           const parentRect = parent.getBoundingClientRect()
           const pcs2 = getComputedStyle(parent)
-          // 表格行内单元格的「满宽」来自表格轨道分配，转 100% 反而扭曲列宽
-          if (parentRect.width >= 2 && pcs2.display !== 'table-row' && pcs2.display !== 'table-row-group') {
+          const pDisp = pcs2.display
+          // 表格行内单元格的「满宽」来自表格轨道分配，转 100% 反而扭曲列宽；
+          // 收缩到内容的父级（inline-block/float/fit-content/绝对定位——
+          // 绝对定位默认也是 shrink-wrap）里「子宽 == 父宽」是收缩结果而非
+          // 「子级填满」，改写 100% 是误判（E2E 实测：字体缺失图标宽 0 时
+          // 数字 span 恰好撑满收缩后的父级，被误改成 100%+max-width）
+          const parentShrinkWrap =
+            /inline-(block|flex|grid)/.test(pDisp) ||
+            pcs2.getPropertyValue('float') !== 'none' ||
+            /content\)$/.test(pcs2.getPropertyValue('width')) ||
+            pcs2.getPropertyValue('position') === 'absolute' ||
+            pcs2.getPropertyValue('position') === 'fixed'
+          if (parentRect.width >= 2 && pcs2.display !== 'table-row' && pcs2.display !== 'table-row-group' && !parentShrinkWrap) {
             const parentContentW = parentRect.width
               - pxOf(pcs2.borderLeftWidth) - pxOf(pcs2.borderRightWidth)
               - pxOf(pcs2.paddingLeft) - pxOf(pcs2.paddingRight)
