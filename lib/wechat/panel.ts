@@ -16,9 +16,9 @@
  *   定则）；head 无分隔线——胶囊自成分区）
  *   → 草稿箱 tab：封面行（pendingInject 在 expubgo 发送那一刻定格：大图
  *     2.35:1 flex:1 + 小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保
- *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 按钮行〔左下角暗色
- *     「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、hover
- *     泛红）+ 右下角自然宽「一键导入」〕
+ *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 按钮行〔左下角次
+ *     级按钮「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、
+ *     hover 泛红）+ 右下角「一键导入」（宽度与 1:1 小封面同总宽）〕
  *   → 小工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
  *     手动导入粘贴区（**常驻**——tab 切换即显隐，无展开/收起；与暂存通道
  *     互补：暂存 = expubgo 发来的完整四件套，手动 = 任意来源只进正文）
@@ -217,21 +217,25 @@ export function createSidePanel(): PanelRefs {
   btn.disabled = true
   btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
   btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
-  // 按钮行：左下角暗色「扔掉草稿」（≠ 小工具 tab 的「清空编辑器」——只抹
-  // pendingInject，编辑器内容不动；暗文本刻意不起眼，hover 才泛红提示破
-  // 坏性；**常驻显示**——曾按暂存有无联动显隐，无暂存时用户看不到灰字，
-  // 2026-10-12 定则），右下角「一键导入」——margin-right:auto 分居
+  // 按钮行：左下角次级按钮「扔掉草稿」（≠ 小工具 tab 的「清空编辑器」
+  // ——只抹 pendingInject，编辑器内容不动；与「一键导入」同高 34px，白底
+  // 灰边次级样式，hover 泛红提示破坏性；**常驻显示**——曾按暂存有无联动
+  // 显隐 + 暗文本裸样式，先后被用户否掉，2026-10-12 定则），右下角
+  // 「一键导入」——margin-right:auto 分居
   const btnClearStash = document.createElement('button')
   btnClearStash.type = 'button'
   btnClearStash.textContent = '扔掉草稿'
   btnClearStash.title = '扔掉暂存的草稿（编辑器内容不动）'
   btnClearStash.style.cssText = `
-    margin-right:auto;border:none;background:none;padding:3px 4px;
-    font-size:11px;color:#bbb;font-weight:400;font-family:inherit;
-    line-height:1;cursor:pointer;border-radius:4px;transition:color .2s;
+    margin-right:auto;display:inline-flex;align-items:center;justify-content:center;
+    height:34px;padding:0 14px;
+    border:1px solid #dcdcdc;border-radius:4px;
+    background:#fff;color:#666;font-size:13px;font-weight:500;
+    cursor:pointer;font-family:inherit;line-height:1;
+    transition:border-color .2s,color .2s;
   `
-  btnClearStash.onmouseenter = () => { btnClearStash.style.color = '#fa5151' }
-  btnClearStash.onmouseleave = () => { btnClearStash.style.color = '#bbb' }
+  btnClearStash.onmouseenter = () => { btnClearStash.style.borderColor = '#fa5151'; btnClearStash.style.color = '#fa5151' }
+  btnClearStash.onmouseleave = () => { btnClearStash.style.borderColor = '#dcdcdc'; btnClearStash.style.color = '#666' }
   const importRow = document.createElement('div')
   importRow.style.cssText = `display:flex;justify-content:flex-end;align-items:center;`
   importRow.appendChild(btnClearStash)
