@@ -953,7 +953,6 @@ function render() {
     .bar label { display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none; color:#3b424d; }
     .bar input { margin:0; }
     .sep { flex:1; }
-    .legend { color:#6e7781; font-size:11px; margin:-3px 1px 8px; }
     button { padding:4px 12px; border-radius:4px; border:1px solid #d0d7de; background:#fff;
              color:#24292f; font-size:12px; cursor:pointer;
              transition:background .15s, border-color .15s, opacity .15s; }
@@ -984,7 +983,6 @@ function render() {
       <button id="copy-rule-css" disabled title="纯 CSS 文本（无 HTML）：命中选择器的原始规则，含伪元素规则、@media 包装、用到的 @keyframes/@font-face 与出处注释——贴进能放 <style> 的环境，须与「复制带类名HTML」配对">复制CSS规则</button>
       <button id="copy-html-classes" disabled title="HTML：保留 class（CSS 规则的选择器挂载点）+ 全部内联样式兜底、不含物化伪元素——与「复制CSS规则」配对使用">复制带类名HTML</button>
     </div>
-    <div class="legend">贴微信 → 复制行内HTML ｜ 本地复刻 → CSS规则 + 带类名HTML 成对 ｜ 看丢了什么 → Markdown</div>
     <textarea id="out" readonly placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
     <div id="hint"></div>
   `
