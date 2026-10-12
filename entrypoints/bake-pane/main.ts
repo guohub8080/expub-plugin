@@ -501,29 +501,54 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
 /** 最近一次烘焙的纯 HTML（「复制 DOM」按钮用；与 Markdown 输出分离） */
 let lastBakedHtml = ''
 
-/** 页面上下文 UI：模式选择 + 烘焙按钮 + 双复制（Markdown / 纯 DOM） */
+/** 页面上下文 UI：模式选择 + 烘焙按钮 + 双复制（Markdown / 纯 DOM）。
+ *  本页是扩展自己的独立文档（非注入宿主页），样式集中 <style> 类名——
+ *  微信侧栏那条「全内联」规矩是为切断宿主样式渗入，这里不存在该问题 */
 function render() {
   document.documentElement.style.cssText = 'font-size:12px;'
   document.body.style.cssText = `
-    margin:0; padding:8px; font-family:system-ui,sans-serif; font-size:12px;
-    color:#333; background:#fff;
+    margin:0; padding:10px 12px 8px; font-family:system-ui,-apple-system,sans-serif; font-size:12px;
+    color:#1f2328; background:#fff; display:flex; flex-direction:column; height:100vh; box-sizing:border-box;
   `
+  const style = document.createElement('style')
+  style.textContent = `
+    .hd { display:flex; align-items:center; gap:7px; margin-bottom:10px; font-size:13px; font-weight:600; }
+    .hd::before { content:''; width:8px; height:8px; border-radius:2px; background:#07c160; }
+    .bar { display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; margin-bottom:10px;
+           padding:8px 10px; background:#f6f8fa; border:1px solid #eaeef2; border-radius:6px; }
+    .bar label { display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none; color:#3b424d; }
+    .bar input { accent-color:#07c160; margin:0; }
+    .sep { flex:1; }
+    button { padding:4px 12px; border-radius:4px; border:1px solid #d0d7de; background:#fff;
+             color:#24292f; font-size:12px; cursor:pointer;
+             transition:background .15s, border-color .15s, opacity .15s; }
+    button:hover:not(:disabled) { background:#f0f2f4; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    #bake { background:#07c160; border-color:#07c160; color:#fff; font-weight:600; }
+    #bake:hover:not(:disabled) { background:#06ad56; }
+    #out { width:100%; flex:1; min-height:120px; resize:vertical; box-sizing:border-box;
+           font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; line-height:1.6;
+           border:1px solid #d0d7de; border-radius:6px; padding:8px; color:#24292f;
+           background:#fff; outline:none; }
+    #out:focus { border-color:#07c160; }
+    #out::placeholder { color:#9aa3ad; }
+    #hint { color:#6e7781; font-size:11px; margin-top:6px; min-height:14px; }
+  `
+  document.head.appendChild(style)
   document.body.innerHTML = `
-    <div style="margin-bottom:8px;">
-      <b>CSS 烘焙</b>
-      <span style="color:#888;">（Elements 选中节点 → 烘焙子树全部计算样式）</span>
-    </div>
-    <div style="margin-bottom:8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+    <div class="hd">CSS 烘焙</div>
+    <div class="bar">
       <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
       <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
       <label><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
       <label><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
-      <button id="bake" style="padding:3px 10px;">烘焙</button>
-      <button id="copy" style="padding:3px 10px;" disabled>复制 Markdown</button>
-      <button id="copy-dom" style="padding:3px 10px;" disabled>复制 DOM</button>
+      <span class="sep"></span>
+      <button id="bake">烘焙</button>
+      <button id="copy" disabled>复制 Markdown</button>
+      <button id="copy-dom" disabled>复制 DOM</button>
     </div>
-    <textarea id="out" readonly style="width:100%; height:70%; box-sizing:border-box; resize:vertical; font-family:ui-monospace,monospace; font-size:11px; border:1px solid #ccc; padding:6px;" placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
-    <div id="hint" style="color:#888; margin-top:4px;"></div>
+    <textarea id="out" readonly placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
+    <div id="hint"></div>
   `
   const out = document.getElementById('out') as HTMLTextAreaElement
   const hint = document.getElementById('hint') as HTMLDivElement
