@@ -156,7 +156,10 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult
   return { html: clone.outerHTML, losses, elements: originals.length }
 }
 
-/** 页面上下文 UI：模式选择 + 烘焙按钮 + Markdown 输出 + 复制 */
+/** 最近一次烘焙的纯 HTML（「复制 DOM」按钮用；与 Markdown 输出分离） */
+let lastBakedHtml = ''
+
+/** 页面上下文 UI：模式选择 + 烘焙按钮 + 双复制（Markdown / 纯 DOM） */
 function render() {
   document.documentElement.style.cssText = 'font-size:12px;'
   document.body.style.cssText = `
@@ -168,11 +171,12 @@ function render() {
       <b>CSS 烘焙</b>
       <span style="color:#888;">（Elements 选中节点 → 烘焙子树全部计算样式）</span>
     </div>
-    <div style="margin-bottom:8px; display:flex; gap:10px; align-items:center;">
+    <div style="margin-bottom:8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
       <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
       <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
-      <button id="bake" style="padding:3px 12px;">烘焙</button>
-      <button id="copy" style="padding:3px 12px;" disabled>复制 Markdown</button>
+      <button id="bake" style="padding:3px 10px;">烘焙</button>
+      <button id="copy" style="padding:3px 10px;" disabled>复制 Markdown</button>
+      <button id="copy-dom" style="padding:3px 10px;" disabled>复制 DOM</button>
     </div>
     <textarea id="out" readonly style="width:100%; height:70%; box-sizing:border-box; resize:vertical; font-family:ui-monospace,monospace; font-size:11px; border:1px solid #ccc; padding:6px;" placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
     <div id="hint" style="color:#888; margin-top:4px;"></div>
@@ -180,6 +184,7 @@ function render() {
   const out = document.getElementById('out') as HTMLTextAreaElement
   const hint = document.getElementById('hint') as HTMLDivElement
   const copyBtn = document.getElementById('copy') as HTMLButtonElement
+  const copyDomBtn = document.getElementById('copy-dom') as HTMLButtonElement
 
   document.getElementById('bake')!.onclick = () => {
     const modeInput = document.querySelector('input[name=mode]:checked') as HTMLInputElement | null
@@ -216,20 +221,42 @@ function render() {
         '- CSS 变量已解析为具体值（var() 不再存在，预期行为）',
         '- 动画/过渡定格为当前帧；媒体查询只剩当前视口的值',
       ].join('\n')
+      lastBakedHtml = defaultTo(data.html, '')
       copyBtn.disabled = false
+      copyDomBtn.disabled = false
       hint.textContent = `完成：${data.elements} 个元素已内联`
     })
   }
 
-  copyBtn.onclick = async () => {
+  /** 剪贴板双路复制（navigator.clipboard 优先，execCommand 回退） */
+  async function writeClipboard(text: string): Promise<boolean> {
     try {
-      await navigator.clipboard.writeText(out.value)
-      hint.textContent = '已复制 Markdown 到剪贴板'
+      await navigator.clipboard.writeText(text)
+      return true
     } catch {
-      out.select()
-      document.execCommand('copy')
-      hint.textContent = '已复制（execCommand 回退）'
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
+        return true
+      } catch {
+        return false
+      }
     }
+  }
+
+  copyBtn.onclick = async () => {
+    hint.textContent = (await writeClipboard(out.value)) ? '已复制 Markdown 到剪贴板' : '复制失败（页面失去焦点？）'
+  }
+
+  copyDomBtn.onclick = async () => {
+    // 纯 DOM = 只有烘焙后的 HTML 本体，无 Markdown 包装、无丢失说明——
+    // 直接粘贴进微信编辑器 / expubgo 的即用形态
+    hint.textContent = (await writeClipboard(lastBakedHtml)) ? '已复制纯 DOM 到剪贴板' : '复制失败（页面失去焦点？）'
   }
 }
 
