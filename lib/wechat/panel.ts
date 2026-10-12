@@ -215,9 +215,10 @@ export function createSidePanel(): PanelRefs {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = '一键导入'
+  // 自然宽、缩在右下角（全宽版被否——2026-10-12 用户定则）
   btn.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
-    width:100%;height:34px;padding:0 18px;
+    height:34px;padding:0 18px;
     border:none;border-radius:4px;
     background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
     cursor:not-allowed;font-family:inherit;line-height:1;
@@ -226,9 +227,13 @@ export function createSidePanel(): PanelRefs {
   btn.disabled = true
   btn.onmouseenter = () => { if (!btn.disabled) btn.style.background = '#06ad56' }
   btn.onmouseleave = () => { if (!btn.disabled) btn.style.background = '#07c160' }
+  // 按钮行：右对齐（一键导入缩右下角）
+  const importRow = document.createElement('div')
+  importRow.style.cssText = `display:flex;justify-content:flex-end;`
+  importRow.appendChild(btn)
   stashView.appendChild(coverRow)
   stashView.appendChild(snapshotText)
-  stashView.appendChild(btn)
+  stashView.appendChild(importRow)
 
   // ── 工具 tab 内容：全宽两个动作按钮 + 手动导入粘贴区（常驻）──
   const toolsView = document.createElement('div')
