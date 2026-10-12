@@ -47,6 +47,15 @@
  *   只有 tabs 权限读不全，此处反超）+ 字体文件转 base64 → <style> 注入
  *   产物根节点。字体图标从「如实标注会空白」变为「真的渲染」；微信导入
  *   仍会剥 <style>（编辑器内依旧空白，丢失说明如实写明）。
+ * - 规则级输出（v1.6，「复制规则 CSS」+「复制 HTML(类名)」，完全覆盖
+ *   CSS Used 的核心能力）：伪类剥离匹配（:hover 等动态伪类当前必为
+ *   false，剥离后 matches/querySelector 测命中、保留选择器原文含伪元素
+ *   形态）+ @media/@supports 包装保留（响应式不丢）+ @import 递归 +
+ *   按使用回捞 @keyframes/@font-face（原始 src 地址）+ 出处注释。两处
+ *   反超原版：跨域表由扩展代理抓取后喂进 about:blank 沙箱 iframe 用真
+ *   实 CSSOM/选择器引擎匹配（原版只有 tabs 权限读不全）；与计算值烘焙
+ *   同屏双轨——规则级管「还原度」（本地/合并单文件），计算值管「可移植」
+ *   （微信编辑器剥 <style>/class，只有行内样式能活）。
  */
 import { defaultTo } from 'es-toolkit/compat'
 
@@ -92,6 +101,11 @@ interface BakeResult {
   usedFonts?: string[]
   /** 产物元素用到的动画名（面板侧按名回捞 @keyframes） */
   usedAnimations?: string[]
+  /** 规则级输出：保留类名的完整 HTML（「复制 HTML(类名)」配对用） */
+  htmlWithClasses?: string
+  /** 规则级输出：同源可读样式表中命中选择器的规则文本（覆盖 CSS Used 核心；
+    *  跨域表由面板沙箱 iframe 代理补全） */
+  ruleCss?: string[]
   /** 页面同源可读的全部 @font-face（src 已解析为绝对地址） */
   fontFaces?: FontFaceInfo[]
   /** 页面同源可读的全部 @keyframes 原文 */
@@ -104,7 +118,7 @@ interface BakeResult {
  * 烘焙函数本体（序列化后在被检页面执行；自包含、零外部依赖）。
  * whitelist 由调用方序列化注入（函数 toString 后参数原样保留，编译不影响）。
  */
-function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean, fluid: boolean, keepClass: boolean): BakeResult {
+function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize: boolean, fluid: boolean, keepClass: boolean, matcher: (root: Element, rule: CSSStyleRule) => string[], collectCss: (doc: Document, root: Element, matcher: (root: Element, rule: CSSStyleRule) => string[]) => string[]): BakeResult {
   // $0 = DevTools 命令行 API（inspectedWindow.eval 上下文默认可用）
   const selected = (globalThis as { $0?: Element }).$0
   if (!selected || selected.nodeType !== 1) {
@@ -214,24 +228,6 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
     walk(clone)
     if (commentCount > 0) losses.push(`HTML 注释：已清理 ${commentCount} 条（静态快照里无用）`)
-  }
-
-  // ── CSS 类名剥离（keepClass 关闭时）──
-  // 产物是纯行内样式的自包含快照，类名不承载任何样式——留着只增加体积，
-  // 且可能撞上目标环境自己的同名类（微信/expubgo 的 CSS 意外命中）。
-  // 勾选「保留类名」则原样保留（溯源/调试用）。丢失说明里的元素指认
-  // （describe）读的是原树，不受剥离影响
-  if (!keepClass) {
-    let classCount = 0
-    for (const el of clones) {
-      if (el.hasAttribute('class')) {
-        el.removeAttribute('class')
-        classCount += 1
-      }
-    }
-    if (classCount > 0) {
-      losses.push(`CSS 类名：已剥离 ${classCount} 处（样式已全部内联，类名不承载样式；勾选「保留类名」可保留作溯源）`)
-    }
   }
 
   // ── 尺寸自适应计数（fluid 开启时在主循环里累计，循环后汇总入丢失说明）──
@@ -482,6 +478,29 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     losses.push('检测到文本节点含换行/连续空格：white-space: preserve 系已如实烘焙（承载真实内容）——但注意产物对 HTML 格式化敏感，编辑器格式化/微信重排插入的换行会改变排版，建议保持单行')
   }
 
+  // ── 规则级输出配对 HTML：类名剥离前定格 ──
+  // 含全部内联样式、保留类名、不含物化伪元素（规则 CSS 只认识原始结构）。
+  // 「复制 HTML(类名)」与「复制规则 CSS」成对使用
+  const htmlWithClasses = clone.outerHTML
+
+  // ── CSS 类名剥离（keepClass 关闭时）──
+  // 产物是纯行内样式的自包含快照，类名不承载任何样式——留着只增加体积，
+  // 且可能撞上目标环境自己的同名类（微信/expubgo 的 CSS 意外命中）。
+  // 勾选「保留类名」则原样保留（溯源/调试用）。丢失说明里的元素指认
+  // （describe）读的是原树，不受剥离影响
+  if (!keepClass) {
+    let classCount = 0
+    for (const el of clones) {
+      if (el.hasAttribute('class')) {
+        el.removeAttribute('class')
+        classCount += 1
+      }
+    }
+    if (classCount > 0) {
+      losses.push(`CSS 类名：已剥离 ${classCount} 处（样式已全部内联，类名不承载样式；勾选「保留类名」可保留作溯源）`)
+    }
+  }
+
   // ── 伪元素物化（materialize 开启时）──
   // 区分依据 = computed content 值（浏览器自己的判定标准）：
   //   - none / normal → 伪元素没生成盒子，跳过
@@ -634,6 +653,9 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
   }
 
+  // ── 规则级收集（同源可读表；跨域表 href 已上报，面板沙箱补全）──
+  const ruleCss = collectCss(document, selected, matcher)
+
   return {
     html: clone.outerHTML,
     losses,
@@ -643,11 +665,17 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     fontFaces,
     keyframes: keyframesFound,
     blockedSheets,
+    htmlWithClasses,
+    ruleCss,
   }
 }
 
 /** 最近一次烘焙的纯 HTML（「复制 DOM」按钮用；与 Markdown 输出分离） */
 let lastBakedHtml = ''
+
+/** 最近一次烘焙的完整结果（「复制规则 CSS」/「复制 HTML(类名)」用——
+ *  规则级输出要点按需补全跨域表，需要 blockedSheets/fontFaces 等全量数据） */
+let lastRuleData: BakeResult | null = null
 
 // ── 资产内联辅助（本节跑在扩展页上下文，host_permissions 全量、无 CORS 阻碍）──
 
@@ -770,6 +798,145 @@ function injectStyleBlock(html: string, css: string): string {
   }
 }
 
+// ── 规则级输出（v1.6，覆盖 CSS Used 的核心能力）──
+// 这两个函数经 toString 序列化注入被检页面 eval，同时在面板沙箱 iframe 里
+// 直接调用——单源双用。体内禁用模块作用域依赖（裸空值判断，序列化安全）。
+
+/** 构建规则匹配器（对齐 CSS Used 的伪类剥离匹配）：伪元素剥后测宿主元素，
+ *  动态伪类（:hover 等）当前必为 false——剥离后再 matches/querySelector，
+ *  命中的选择器原文保留（含 ::before 等伪元素形态） */
+const buildRuleMatcher = (doc: Document): ((root: Element, rule: CSSStyleRule) => string[]) => {
+  const DYNAMIC_PSEUDO_RE =
+    /::?(?:hover|active|focus|focus-within|focus-visible|visited|link|target|checked|disabled|enabled|placeholder-shown|required|optional|read-only|read-write|valid|invalid|in-range|out-of-range|default|indeterminate|fullscreen|playing|paused|loading|autofill|defined)\b/g
+  return (root: Element, rule: CSSStyleRule): string[] => {
+    const matched: string[] = []
+    for (const raw of rule.selectorText.split(',')) {
+      const sel = raw.trim()
+      if (sel === '') continue
+      let probe = sel.replace(/::[a-z-]+(\([^()]*\))?/g, '') // 伪元素：测宿主
+      probe = probe.replace(/\(\s*:[a-z-]+(?:\([^()]*\))?\s*\)/g, '(*)') // :not(:hover) → :not(*)（对齐 CSS Used）
+      probe = probe.replace(DYNAMIC_PSEUDO_RE, '') // 裸动态伪类直接剥
+      if (probe.trim() === '') continue
+      try {
+        if (doc.body == null) break
+        if (root.matches(probe) || root.querySelector(probe) != null) matched.push(sel)
+      } catch {
+        // 剥离后仍非法的选择器（容错写法）放弃
+      }
+    }
+    return matched
+  }
+}
+
+/** 规则级 CSS 收集器：命中选择器的规则 + @media/@supports 包装保留（响应式
+ *  行为不丢）+ @import 递归 + 出处注释。跨域表抛 SecurityError 跳过——由
+ *  面板沙箱 iframe 代理补全（扩展 host_permissions，此处反超 CSS Used） */
+const collectRuleCss = (
+  doc: Document,
+  root: Element,
+  matcher: (root: Element, rule: CSSStyleRule) => string[]
+): string[] => {
+  const walk = (rules: CSSRuleList): string[] => {
+    const parts: string[] = []
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule) {
+        const sels = matcher(root, rule)
+        if (sels.length > 0) parts.push(`${sels.join(', ')}{${rule.style.cssText}}`)
+      } else if (rule instanceof CSSMediaRule) {
+        const inner = walk(rule.cssRules)
+        if (inner.length > 0) parts.push(`@media ${rule.conditionText}{${inner.join('')}}`)
+      } else if (rule instanceof CSSSupportsRule) {
+        const inner = walk(rule.cssRules)
+        if (inner.length > 0) parts.push(`@supports ${rule.conditionText}{${inner.join('')}}`)
+      } else if (rule instanceof CSSImportRule) {
+        if (rule.styleSheet != null) parts.push(...walk(rule.styleSheet.cssRules))
+      } else {
+        const nested = (rule as { cssRules?: CSSRuleList | null }).cssRules
+        if (nested != null) parts.push(...walk(nested)) // @layer 等容器剥壳展平
+      }
+    }
+    return parts
+  }
+  const parts: string[] = []
+  for (const sheet of Array.from(doc.styleSheets)) {
+    let rules: CSSRuleList
+    try {
+      rules = sheet.cssRules
+    } catch {
+      continue // 跨域表：面板侧另行处理
+    }
+    const inner = walk(rules)
+    if (inner.length > 0) {
+      parts.push(`/*! from: ${sheet.href != null ? sheet.href : 'inline <style>'} */`)
+      parts.push(...inner)
+    }
+  }
+  return parts
+}
+
+/** 规则级输出的 @font-face 段：只带用到的字体、保留原始 src 地址（区别于
+ *  资产内联模式的 base64——规则模式对齐 CSS Used 的产物形态） */
+function buildFontFaceUrlsCss(data: BakeResult): string {
+  const needed = new Set(defaultTo(data.usedFonts, []).map(normalizeFamily))
+  const parts: string[] = []
+  const done = new Set<string>()
+  for (const face of defaultTo(data.fontFaces, [])) {
+    const key = normalizeFamily(face.family)
+    if (!needed.has(key) || done.has(key)) continue
+    done.add(key)
+    parts.push(`@font-face{font-family:'${face.family.replace(/['\\]/g, '')}';src:${face.src}}`)
+  }
+  return parts.join('\n')
+}
+
+/** 跨域样式表补全：扩展代理抓原文（含一层 @import 跟进）→ 喂进 about:blank
+ *  沙箱 iframe（同源可读、真实 CSSOM/选择器引擎，不做正则解析）→ 同一
+ *  收集器跑匹配。CSS Used 原版只有 tabs 权限做不到这一步 */
+async function completeBlockedRuleCss(data: BakeResult, htmlWithClasses: string): Promise<{ css: string; sheets: number; failed: number }> {
+  const hrefs = defaultTo(data.blockedSheets, [])
+  if (hrefs.length === 0 || htmlWithClasses === '') return { css: '', sheets: 0, failed: 0 }
+  const fetched: string[] = []
+  let failed = 0
+  for (const href of hrefs) {
+    try {
+      let text = await (await fetch(href)).text()
+      const imports = [...text.matchAll(/@import\s+(?:url\(\s*)?['"]?([^'")\s]+)/g)]
+      for (const impMatch of imports.slice(0, 8)) {
+        const imp = impMatch[1]
+        if (imp == null) continue
+        try {
+          text += '\n' + await (await fetch(new URL(imp, href).href)).text()
+        } catch {
+          // 单个 @import 失败不影响整表
+        }
+      }
+      fetched.push(text)
+    } catch {
+      failed += 1
+    }
+  }
+  if (fetched.length === 0) return { css: '', sheets: 0, failed }
+  const iframe = document.createElement('iframe')
+  iframe.setAttribute('data-expubgo', 'rule-css-sandbox')
+  iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:0;height:0;border:0;visibility:hidden;'
+  document.body.appendChild(iframe)
+  try {
+    const idoc = iframe.contentDocument
+    if (idoc == null || idoc.body == null) return { css: '', sheets: 0, failed }
+    idoc.body.innerHTML = htmlWithClasses
+    const style = idoc.createElement('style')
+    style.textContent = fetched.join('\n')
+    idoc.head.appendChild(style)
+    const rootEl = idoc.body.firstElementChild
+    if (rootEl == null) return { css: '', sheets: 0, failed }
+    const parts = collectRuleCss(idoc, rootEl, buildRuleMatcher(idoc))
+    if (parts.length === 0) return { css: '', sheets: fetched.length, failed }
+    return { css: parts.join('\n'), sheets: fetched.length, failed }
+  } finally {
+    iframe.remove()
+  }
+}
+
 /** 页面上下文 UI：模式选择 + 烘焙按钮 + 双复制（Markdown / 纯 DOM）。
  *  本页是扩展自己的独立文档（非注入宿主页），样式集中 <style> 类名——
  *  微信侧栏那条「全内联」规矩是为切断宿主样式渗入，这里不存在该问题 */
@@ -813,6 +980,8 @@ function render() {
       <button id="bake">烘焙</button>
       <button id="copy" disabled>复制 Markdown</button>
       <button id="copy-dom" disabled>复制 DOM</button>
+      <button id="copy-rule-css" disabled>复制规则 CSS</button>
+      <button id="copy-html-classes" disabled>复制 HTML(类名)</button>
     </div>
     <textarea id="out" readonly placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
     <div id="hint"></div>
@@ -821,6 +990,8 @@ function render() {
   const hint = document.getElementById('hint') as HTMLDivElement
   const copyBtn = document.getElementById('copy') as HTMLButtonElement
   const copyDomBtn = document.getElementById('copy-dom') as HTMLButtonElement
+  const ruleCssBtn = document.getElementById('copy-rule-css') as HTMLButtonElement
+  const copyHtmlBtn = document.getElementById('copy-html-classes') as HTMLButtonElement
 
   document.getElementById('bake')!.onclick = () => {
     const modeInput = document.querySelector('input[name=mode]:checked') as HTMLInputElement | null
@@ -832,7 +1003,7 @@ function render() {
     hint.textContent = '烘焙中…'
     // 烘焙函数 toString 序列化 + 模式/白名单/物化/尺寸自适应/保留类名开关
     // 作参数注入（编译后参数原样保留）
-    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid}, ${keepClass})`
+    const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid}, ${keepClass}, (${buildRuleMatcher.toString()})(document), ${collectRuleCss.toString()})`
     chrome.devtools.inspectedWindow.eval(expression, async (result, error) => {
       if (error != null || result == null || typeof result !== 'object') {
         hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
@@ -901,8 +1072,11 @@ function render() {
           : []),
       ].join('\n')
       lastBakedHtml = html
+      lastRuleData = data
       copyBtn.disabled = false
       copyDomBtn.disabled = false
+      ruleCssBtn.disabled = false
+      copyHtmlBtn.disabled = false
       hint.textContent = `完成：${data.elements} 个元素已内联`
     })
   }
@@ -936,6 +1110,39 @@ function render() {
     // 纯 DOM = 只有烘焙后的 HTML 本体，无 Markdown 包装、无丢失说明——
     // 直接粘贴进微信编辑器 / expubgo 的即用形态
     hint.textContent = (await writeClipboard(lastBakedHtml)) ? '已复制纯 DOM 到剪贴板' : '复制失败（页面失去焦点？）'
+  }
+
+  /** 「复制规则 CSS」：CSS Used 等价物 + 两处反超——跨域表扩展代理补全、
+   *  伪类剥离匹配对齐。产物 = 命中规则（含 @media/@supports 包装、出处
+   *  注释）+ 用到的 @keyframes + 用到的 @font-face（原始 src 地址） */
+  ruleCssBtn.onclick = async () => {
+    if (lastRuleData == null) return
+    hint.textContent = '正在收集规则级 CSS…'
+    const data = lastRuleData
+    const sections: string[] = []
+    const readable = defaultTo(data.ruleCss, []).join('\n')
+    if (readable !== '') sections.push(readable)
+    const blocked = await completeBlockedRuleCss(data, defaultTo(data.htmlWithClasses, ''))
+    if (blocked.css !== '') {
+      sections.push(`/*! via 扩展代理抓取的跨域样式表（页面同源策略读不到的部分）：${blocked.sheets} 张 */\n${blocked.css}`)
+    }
+    const anim = buildKeyframesCss(data)
+    if (anim.css !== '') sections.push(`/*! 用到的 @keyframes */\n${anim.css}`)
+    const ff = buildFontFaceUrlsCss(data)
+    if (ff !== '') sections.push(`/*! 用到的 @font-face */\n${ff}`)
+    const css = sections.join('\n')
+    const failNote = blocked.failed > 0 ? `（${blocked.failed} 张跨域表抓取失败）` : ''
+    const ok = await writeClipboard(css)
+    hint.textContent = ok
+      ? `已复制规则级 CSS：${css !== '' ? css.split('{').length - 1 : 0} 条规则${failNote}`
+      : '复制失败（页面失去焦点？）'
+  }
+
+  copyHtmlBtn.onclick = async () => {
+    // 与规则 CSS 配对的 HTML：保留类名（选择器挂载点）、含全部内联样式
+    // （规则没覆盖到的元素仍有兜底）、不含物化伪元素（原始结构）
+    const htmlWithClasses = lastRuleData != null ? defaultTo(lastRuleData.htmlWithClasses, '') : ''
+    hint.textContent = (await writeClipboard(htmlWithClasses)) ? '已复制带类名 HTML（规则 CSS 配对用）' : '复制失败（页面失去焦点？）'
   }
 }
 
