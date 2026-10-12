@@ -10,12 +10,11 @@
  * head-as-tab 做法——2026-10-12 第四版定稿，演化史：平铺四钮窄卡 wrap 成
  * 一坨 → 「更多」下拉浮层被微信侧栏 DOM 挡住 → 内联抽屉点击逻辑绕 →
  * head 即 tab 一锤定音）：
- *   头部 tab 栏（紧凑 ~28px；logo + 「微信草稿箱」/「工具」两个 tab，右端
+ *   头部 tab 栏（紧凑；logo + 「微信草稿箱」/「工具」两个 tab，右端
  *   「清空」= 清空暂存区 ≠「清空编辑器」，仅有暂存时显示；激活 tab =
- *   深字 #333 + 深色 2px 下划线 margin-bottom:-1px 压住头部 1px 分隔线
- *   连体——极简下划线形态，零底色零圆角、head 不用绿色（绿底/绿字像
- *   按钮，2026-10-12 用户定则）；分界线不贯穿整卡，随面板 padding 左右
- *   各留 10px）
+ *   blue800（Material #1565C0）胶囊 + 加粗白字，未激活 = 灰字裸文本
+ *   （绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
+ *   定则）；分界线不贯穿整卡，随面板 padding 左右各留 10px）
  *   → 草稿箱 tab：封面行（pendingInject 在 expubgo 发送那一刻定格：大图
  *     2.35:1 flex:1 + 小图 1:1 等高并排——calc((100%-10px)/3.35) 算术保
  *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 全宽「一键导入」
@@ -91,15 +90,14 @@ export function createSidePanel(): PanelRefs {
   panel.style.fontSize = '12px'
   panel.style.color = '#333'
 
-  // ── 头部 = tab 栏（极简下划线形态）──
-  // logo + 两个 tab + 右端「清空」。紧凑高度：tab 上下 padding 共 12px
-  //（初版 8+10 撑到 34px+，被嫌高）；激活 tab = 深字 + 深下划线、零底色
-  // 零圆角（浅绿底/绿字被嫌像按钮——head 不用绿色，2026-10-12 用户定则）；
-  // 分界线不贯穿整卡——随面板 padding 左右各留 10px
+  // ── 头部 = tab 栏（胶囊形态）──
+  // logo + 两个 tab + 右端「清空」。激活 tab = blue800 胶囊 + 加粗白字
+  //（绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
+  // 定则）；分界线不贯穿整卡——随面板 padding 左右各留 10px
   const header = document.createElement('div')
-  header.style.cssText = `display:flex;align-items:flex-end;gap:8px;font-size:13px;color:#333;margin:0 0 10px;border-bottom:1px solid #e7e7eb;`
+  header.style.cssText = `display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin:0 0 10px;border-bottom:1px solid #e7e7eb;`
   const logo = document.createElement('span')
-  logo.style.cssText = `flex-shrink:0;line-height:0;padding-bottom:6px;`
+  logo.style.cssText = `flex-shrink:0;line-height:0;`
   logo.innerHTML = `
     <svg width="16" height="16" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
       <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
@@ -113,23 +111,25 @@ export function createSidePanel(): PanelRefs {
     const b = document.createElement('button')
     b.type = 'button'
     b.textContent = text
+    // 横向 padding 两态一致——切换时宽度不跳
     b.style.cssText = `
-      border:none;background:none;padding:4px 10px 8px;
+      border:none;background:none;padding:5px 12px;
       font-size:13px;font-weight:500;color:#999;font-family:inherit;
       cursor:pointer;line-height:1.2;
-      border-bottom:2px solid transparent;margin-bottom:-1px;
-      transition:color .2s,border-color .2s;
+      border-radius:999px;
+      transition:color .2s,background .2s;
     `
     return b
   }
   const tabStash = mkTabBtn('微信草稿箱')
   const tabTools = mkTabBtn('工具')
-  // 激活态 = 深字 + 深下划线，零底色零圆角——head 不用绿色（绿底/绿字
-  // 实测像按钮，2026-10-12 用户定则）
+  // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
+  // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿
+  //（2026-10-12 用户定则）
   const setTabActive = (tab: HTMLButtonElement, active: boolean) => {
-    tab.style.color = active ? '#333' : '#999'
+    tab.style.background = active ? '#1565C0' : 'transparent'
+    tab.style.color = active ? '#fff' : '#999'
     tab.style.fontWeight = active ? '600' : '500'
-    tab.style.borderBottomColor = active ? '#333' : 'transparent'
   }
   header.appendChild(tabStash)
   header.appendChild(tabTools)
@@ -141,7 +141,7 @@ export function createSidePanel(): PanelRefs {
   btnClearPending.textContent = '清空'
   btnClearPending.title = '清空暂存区（编辑器内容不动）'
   btnClearPending.style.cssText = `
-    margin-left:auto;margin-bottom:6px;border:none;background:none;padding:3px 8px;
+    margin-left:auto;border:none;background:none;padding:3px 8px;
     font-size:11px;color:#999;font-weight:400;font-family:inherit;
     line-height:1;cursor:pointer;border-radius:4px;transition:color .2s;
   `
