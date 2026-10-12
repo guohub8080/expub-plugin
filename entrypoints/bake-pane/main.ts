@@ -40,6 +40,13 @@
  *   重排插入的换行会让行内元素（表情 img 等）集体掉行（v1.4 实测复现）。
  *   预检文本节点：无换行/连续空格 → 剔除该类样式（渲染零差异、免疫格
  *   式化）；有 → 如实烘焙并提示产物怕格式化。
+ * - 资产内联（v1.5，「内联字体/动画」开关，借鉴 CSS Used 的「按使用回
+ *   捞」思路、以 CSSOM 零解析实现）：产物用到的自定义字体名/动画名 →
+ *   页面侧 CSSOM 枚举 @font-face/@keyframes（跨域表读不了、href 上报）→
+ *   面板侧扩展代理抓跨域表补全（host_permissions 全量，CSS Used 原版
+ *   只有 tabs 权限读不全，此处反超）+ 字体文件转 base64 → <style> 注入
+ *   产物根节点。字体图标从「如实标注会空白」变为「真的渲染」；微信导入
+ *   仍会剥 <style>（编辑器内依旧空白，丢失说明如实写明）。
  */
 import { defaultTo } from 'es-toolkit/compat'
 
@@ -74,11 +81,23 @@ const WHITELIST_PROPS: string[] = [
 ]
 
 /** 烘焙产物（从被检页面 eval 回传的纯 JSON） */
+interface FontFaceInfo { family: string; src: string }
+interface KeyframesInfo { name: string; cssText: string }
 interface BakeResult {
   error?: string
   html?: string
   losses?: string[]
   elements?: number
+  /** 产物元素用到的自定义字体名（面板侧按名回捞 @font-face） */
+  usedFonts?: string[]
+  /** 产物元素用到的动画名（面板侧按名回捞 @keyframes） */
+  usedAnimations?: string[]
+  /** 页面同源可读的全部 @font-face（src 已解析为绝对地址） */
+  fontFaces?: FontFaceInfo[]
+  /** 页面同源可读的全部 @keyframes 原文 */
+  keyframes?: KeyframesInfo[]
+  /** 同源策略读不了的跨域样式表 href（面板侧扩展代理抓取补全） */
+  blockedSheets?: string[]
 }
 
 /**
@@ -249,6 +268,10 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
   const NEWLINE_SENSITIVE_RE = /^white-space(?:-collapse)?: (?:preserve|preserve-breaks|pre|pre-wrap|pre-line|break-spaces)$/
   let droppedWhitespaceCount = 0
 
+  /** 自定义字体/动画使用清单（主循环收集，回传面板按名回捞） */
+  const usedFontsSet = new Set<string>()
+  const usedAnimationsSet = new Set<string>()
+
   originals.forEach((orig, i) => {
     const target = clones[i]
     if (target == null) return
@@ -266,6 +289,13 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     }
     // 图片来源保留：src / srcset / alt 是内容本身，绝不动（用户明确要求）
     const cs = getComputedStyle(orig)
+    // 字体/动画使用清单：供面板侧按名回捞 @font-face / @keyframes
+    const usedFont = customFontOf(cs)
+    if (usedFont != null) usedFontsSet.add(usedFont)
+    for (const animName of cs.getPropertyValue('animation-name').split(',')) {
+      const n = animName.trim()
+      if (n !== '' && n !== 'none') usedAnimationsSet.add(n)
+    }
     const decls: string[] = []
     if (mode === 'whitelist') {
       for (const prop of whitelist) {
@@ -517,11 +547,182 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
 
   // 基准探测 iframe 用完即删（不动被检页面的 DOM）
   if (defaultsProbe.frame != null) defaultsProbe.frame.remove()
-  return { html: clone.outerHTML, losses, elements: originals.length }
+
+  // ── 资源清单收集（借鉴 CSS Used「按使用回捞」思路；CSSOM 零解析依赖）──
+  // 枚举页面全部 @font-face / @keyframes，src 相对地址按所在样式表解析成
+  // 绝对地址回传。跨域样式表同源策略读不了（cssRules 抛 SecurityError），
+  // href 上报给面板由扩展代理抓取补全——host_permissions 全量，覆盖面反超
+  // 只有 tabs 权限的 CSS Used 原版
+  const fontFaces: FontFaceInfo[] = []
+  const keyframesFound: KeyframesInfo[] = []
+  const blockedSheets: string[] = []
+  const walkRules = (rules: CSSRuleList): void => {
+    for (const rule of rules) {
+      if (rule instanceof CSSFontFaceRule) {
+        const family = rule.style.getPropertyValue('font-family').replace(/^['"]|['"]$/g, '').trim()
+        const sheetHref = rule.parentStyleSheet != null ? rule.parentStyleSheet.href : null
+        const base = sheetHref != null ? sheetHref : document.baseURI
+        const urls: string[] = []
+        for (const um of rule.style.getPropertyValue('src').matchAll(/url\((['"]?)([^'")]+)\1\)/g)) {
+          const raw = um[2]
+          if (raw == null) continue
+          try { urls.push(new URL(raw, base).href) } catch { urls.push(raw) }
+        }
+        if (family !== '' && urls.length > 0) fontFaces.push({ family, src: urls.join(', ') })
+      } else if (rule instanceof CSSKeyframesRule) {
+        keyframesFound.push({ name: rule.name, cssText: rule.cssText })
+      } else if (rule instanceof CSSImportRule) {
+        if (rule.styleSheet != null) walkRules(rule.styleSheet.cssRules)
+      } else {
+        // @media / @supports / @layer 等容器规则递归下钻
+        const nested = (rule as { cssRules?: CSSRuleList | null }).cssRules
+        if (nested != null) walkRules(nested)
+      }
+    }
+  }
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      walkRules(sheet.cssRules)
+    } catch {
+      if (sheet.href != null && !blockedSheets.includes(sheet.href)) blockedSheets.push(sheet.href)
+    }
+  }
+
+  return {
+    html: clone.outerHTML,
+    losses,
+    elements: originals.length,
+    usedFonts: [...usedFontsSet],
+    usedAnimations: [...usedAnimationsSet],
+    fontFaces,
+    keyframes: keyframesFound,
+    blockedSheets,
+  }
 }
 
 /** 最近一次烘焙的纯 HTML（「复制 DOM」按钮用；与 Markdown 输出分离） */
 let lastBakedHtml = ''
+
+// ── 资产内联辅助（本节跑在扩展页上下文，host_permissions 全量、无 CORS 阻碍）──
+
+/** 字体文件扩展名 → data URI MIME */
+const FONT_MIME: Record<string, string> = {
+  woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  eot: 'application/vnd.ms-fontobject',
+  svg: 'image/svg+xml',
+}
+
+/** 单字体文件内联体积上限——中文字库动辄十几 MB，防产物爆炸 */
+const FONT_MAX_BYTES = 4 * 1024 * 1024
+
+/** 抓取字体文件转 base64（0x8000 一段拼接，躲开参数个数上限） */
+async function fetchFontAsBase64(url: string): Promise<{ b64: string; bytes: number } | null> {
+  try {
+    const resp = await fetch(url)
+    if (!resp.ok) return null
+    const bytes = new Uint8Array(await resp.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    }
+    return { b64: btoa(bin), bytes: bytes.length }
+  } catch {
+    return null
+  }
+}
+
+/** 字体名归一化（去引号 + 小写） */
+const normalizeFamily = (name: string): string => name.replace(/^['"]|['"]$/g, '').trim().toLowerCase()
+
+/** 按使用回捞 @font-face 并把字体文件转 base64（借鉴 CSS Used 思路；加强
+ *  点：跨域样式表由扩展代理抓取补全 + base64 内联成真自包含） */
+async function buildFontFaceCss(data: BakeResult): Promise<{ css: string; count: number; kb: number; skipped: string[] }> {
+  const faces = [...defaultTo(data.fontFaces, [])]
+  // 跨域样式表：页面读不了的部分由扩展代理抓原文，正则补抽 @font-face
+  // （@font-face 块内无嵌套花括号，正则安全；@keyframes 有嵌套，不做正则抽取）
+  for (const href of defaultTo(data.blockedSheets, [])) {
+    try {
+      const sheetText = await (await fetch(href)).text()
+      for (const blockMatch of sheetText.matchAll(/@font-face\s*\{[^}]*\}/g)) {
+        const block = blockMatch[0]
+        const family = /font-family\s*:\s*(['"]?)([^;'"}]+)\1/.exec(block)?.[2]
+        const urls: string[] = []
+        for (const um of block.matchAll(/url\((['"]?)([^'")]+)\1\)/g)) {
+          const raw = um[2]
+          if (raw == null) continue
+          try { urls.push(new URL(raw, href).href) } catch { urls.push(raw) }
+        }
+        if (family != null && family.trim() !== '' && urls.length > 0) {
+          faces.push({ family: family.trim(), src: urls.join(', ') })
+        }
+      }
+    } catch {
+      // 抓不到的表靠丢失说明兜底
+    }
+  }
+  const needed = new Set(defaultTo(data.usedFonts, []).map(normalizeFamily))
+  const cssParts: string[] = []
+  const skipped: string[] = []
+  const done = new Set<string>()
+  let totalBytes = 0
+  for (const face of faces) {
+    const key = normalizeFamily(face.family)
+    if (!needed.has(key) || done.has(key)) continue
+    done.add(key)
+    const urls = face.src.split(',').map((s) => s.trim()).filter((s) => s !== '')
+    // 优先 woff2（体积最小、Chrome 全支持）
+    const pick = defaultTo(urls.find((u) => /\.woff2(\?|$)/i.test(u)), urls[0])
+    if (pick == null || pick === '') continue
+    const fetched = await fetchFontAsBase64(pick)
+    if (fetched == null) {
+      skipped.push(`${face.family}（抓取失败）`)
+      continue
+    }
+    if (fetched.bytes > FONT_MAX_BYTES) {
+      skipped.push(`${face.family}（${Math.round(fetched.bytes / 1024)} KB 超 4MB 上限）`)
+      continue
+    }
+    totalBytes += fetched.bytes
+    const ext = defaultTo(/\.([a-z0-9]+)(?:\?|$)/i.exec(pick)?.[1]?.toLowerCase(), 'woff2')
+    cssParts.push(
+      `@font-face{font-family:'${face.family.replace(/['\\]/g, '')}';src:url(data:${defaultTo(FONT_MIME[ext], 'font/woff2')};base64,${fetched.b64}) format('${ext}')}`
+    )
+  }
+  return { css: cssParts.join('\n'), count: cssParts.length, kb: Math.round(totalBytes / 1024), skipped }
+}
+
+/** 按使用回捞 @keyframes（computed animation-name 精确匹配，大小写不敏感兜底） */
+function buildKeyframesCss(data: BakeResult): { css: string; count: number; missing: string[] } {
+  const byName = new Map(defaultTo(data.keyframes, []).map((k) => [k.name, k]))
+  const parts: string[] = []
+  const missing: string[] = []
+  for (const name of defaultTo(data.usedAnimations, [])) {
+    const k = defaultTo(byName.get(name), [...byName.values()].find((x) => x.name.toLowerCase() === name.toLowerCase()))
+    if (k != null) parts.push(k.cssText)
+    else missing.push(name)
+  }
+  return { css: parts.join('\n'), count: parts.length, missing }
+}
+
+/** 把资产 <style> 注入产物根节点首位（DOMParser 操作——style 属性值里可含
+ *  「>」，字符串手术不安全） */
+function injectStyleBlock(html: string, css: string): string {
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const root = doc.body.firstElementChild
+    if (root == null) return html
+    const style = doc.createElement('style')
+    style.setAttribute('data-expubgo', 'baked-assets')
+    style.textContent = css
+    root.insertBefore(style, root.firstChild)
+    return root.outerHTML
+  } catch {
+    return html
+  }
+}
 
 /** 页面上下文 UI：模式选择 + 烘焙按钮 + 双复制（Markdown / 纯 DOM）。
  *  本页是扩展自己的独立文档（非注入宿主页），样式集中 <style> 类名——
@@ -561,6 +762,7 @@ function render() {
       <label><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
       <label><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
       <label><input type="checkbox" id="keep-class" /> 保留类名</label>
+      <label><input type="checkbox" id="inline-assets" checked /> 内联字体/动画</label>
       <span class="sep"></span>
       <button id="bake">烘焙</button>
       <button id="copy" disabled>复制 Markdown</button>
@@ -580,11 +782,12 @@ function render() {
     const materialize = (document.getElementById('materialize') as HTMLInputElement).checked
     const fluid = (document.getElementById('fluid') as HTMLInputElement).checked
     const keepClass = (document.getElementById('keep-class') as HTMLInputElement).checked
+    const inlineAssets = (document.getElementById('inline-assets') as HTMLInputElement).checked
     hint.textContent = '烘焙中…'
     // 烘焙函数 toString 序列化 + 模式/白名单/物化/尺寸自适应/保留类名开关
     // 作参数注入（编译后参数原样保留）
     const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid}, ${keepClass})`
-    chrome.devtools.inspectedWindow.eval(expression, (result, error) => {
+    chrome.devtools.inspectedWindow.eval(expression, async (result, error) => {
       if (error != null || result == null || typeof result !== 'object') {
         hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
         return
@@ -594,7 +797,39 @@ function render() {
         hint.textContent = data.error
         return
       }
-      const losses = defaultTo(data.losses, [])
+      let html = defaultTo(data.html, '')
+      let losses = [...defaultTo(data.losses, [])]
+      // ── 资产内联：字体转 base64 + @keyframes 回捞，<style> 注入产物根 ──
+      const usedFontCount = defaultTo(data.usedFonts, []).length
+      const usedAnimCount = defaultTo(data.usedAnimations, []).length
+      let animInlined = false
+      if (inlineAssets && (usedFontCount > 0 || usedAnimCount > 0)) {
+        hint.textContent = '正在内联字体/动画资源…'
+        const fontRes = usedFontCount > 0
+          ? await buildFontFaceCss(data)
+          : { css: '', count: 0, kb: 0, skipped: [] as string[] }
+        const animRes = usedAnimCount > 0
+          ? buildKeyframesCss(data)
+          : { css: '', count: 0, missing: [] as string[] }
+        const assetCss = [fontRes.css, animRes.css].filter((s) => s !== '').join('\n')
+        if (assetCss !== '') {
+          html = injectStyleBlock(html, assetCss)
+          if (fontRes.count > 0) {
+            // 页面侧「会空白」的标注升级为「已内联」
+            losses = losses.filter((l) => !l.startsWith('字体图标：'))
+            losses.push(`字体图标：${fontRes.count} 个自定义字体已 base64 内联（共 ${fontRes.kb} KB）——本地预览/单文件图标完整渲染；微信导入会剥 <style>，编辑器内仍为空白`)
+          }
+          if (animRes.count > 0) {
+            animInlined = true
+            losses.push(`动画：${animRes.count} 条 @keyframes 已内联——本地预览继续播放（微信导入会剥 <style>，定格）`)
+          }
+          if (defaultTo(data.blockedSheets, []).length > 0) {
+            losses.push(`跨域样式表：${defaultTo(data.blockedSheets, []).length} 张已由扩展代理抓取补全（页面同源策略读不到的部分）`)
+          }
+        }
+        if (fontRes.skipped.length > 0) losses.push(`字体内联失败/超限：${fontRes.skipped.join('、')}`)
+        if (animRes.missing.length > 0) losses.push(`动画 @keyframes 未找到：${animRes.missing.join('、')}——维持定格`)
+      }
       const lossSection = losses.length > 0
         ? losses.map((l) => `- ${l}`).join('\n')
         : '- 无伪元素样式丢失'
@@ -604,14 +839,14 @@ function render() {
         `（${data.elements} 个元素 · ${mode === 'diff' ? '最小差异' : '白名单精简'}模式）`,
         '',
         '```html',
-        defaultTo(data.html, ''),
+        html,
         '```',
         '',
         '# 丢失说明',
         '',
         lossSection,
         '- CSS 变量已解析为具体值（var() 不再存在，预期行为）',
-        '- 动画/过渡定格当前帧；媒体查询只剩当前视口的值',
+        ...(animInlined ? [] : ['- 动画/过渡定格当前帧；媒体查询只剩当前视口的值']),
         ...(mode === 'diff'
           ? ['- diff 基准为真浏览器默认（隔离 iframe 测量）——源页面的 reset/全局样式/继承不再吃掉零值与继承值，显式 0 值可压制目标环境的默认样式']
           : []),
@@ -619,7 +854,7 @@ function render() {
           ? ['- 尺寸：百分比 / max-width / vw 无法从计算样式还原——满宽已尽力转 100% 并以原宽为 max-width 保底，其余维持像素定格']
           : []),
       ].join('\n')
-      lastBakedHtml = defaultTo(data.html, '')
+      lastBakedHtml = html
       copyBtn.disabled = false
       copyDomBtn.disabled = false
       hint.textContent = `完成：${data.elements} 个元素已内联`
