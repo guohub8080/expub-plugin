@@ -953,6 +953,7 @@ function render() {
     .bar label { display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none; color:#3b424d; }
     .bar input { margin:0; }
     .sep { flex:1; }
+    .legend { color:#6e7781; font-size:11px; margin:-3px 1px 8px; }
     button { padding:4px 12px; border-radius:4px; border:1px solid #d0d7de; background:#fff;
              color:#24292f; font-size:12px; cursor:pointer;
              transition:background .15s, border-color .15s, opacity .15s; }
@@ -970,19 +971,20 @@ function render() {
   document.head.appendChild(style)
   document.body.innerHTML = `
     <div class="bar">
-      <label><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
-      <label><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
-      <label><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
-      <label><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
-      <label><input type="checkbox" id="keep-class" /> 保留类名</label>
-      <label><input type="checkbox" id="inline-assets" checked /> 内联字体/动画</label>
+      <label title="只烘焙与浏览器默认不同的属性——产物最小（推荐）"><input type="radio" name="mode" value="diff" checked /> 最小差异</label>
+      <label title="只烘焙常用视觉属性白名单——语义明确、条目可预期"><input type="radio" name="mode" value="whitelist" /> 白名单精简</label>
+      <label title="::before/::after 物化成真实元素（文本/图片/装饰盒）；关闭则只在丢失说明里列出"><input type="checkbox" id="materialize" checked /> 物化伪元素</label>
+      <label title="满宽容器改写为 width:100% + 原宽 max-width 保底、内容驱动高度放开像素定格——窄容器收缩、宽容器不越界"><input type="checkbox" id="fluid" checked /> 尺寸自适应</label>
+      <label title="默认剥离类名（产物自包含、防目标环境同名类误命中）；勾选保留作溯源"><input type="checkbox" id="keep-class" /> 保留类名</label>
+      <label title="用到的自定义字体抓取转 base64、@keyframes 按名回捞，注入产物内 <style>——本地预览图标/动画真渲染；微信导入会剥 <style>，编辑器内仍空白"><input type="checkbox" id="inline-assets" checked /> 内联字体/动画</label>
       <span class="sep"></span>
-      <button id="bake">烘焙</button>
-      <button id="copy" disabled>复制 Markdown</button>
-      <button id="copy-dom" disabled>复制 DOM</button>
-      <button id="copy-rule-css" disabled>复制规则 CSS</button>
-      <button id="copy-html-classes" disabled>复制 HTML(类名)</button>
+      <button id="bake" title="对 Elements 选中节点烘焙：子树全部计算样式内联成行内 style（自包含快照）">烘焙</button>
+      <button id="copy" disabled title="完整报告 = HTML + 丢失说明（带不走的东西与自动处理清单）——存档 / 审阅 / 排查用">复制 Markdown</button>
+      <button id="copy-dom" disabled title="纯 HTML 本体（行内样式、类名已剥）——微信编辑器只认这个形态，即贴即用">复制 DOM</button>
+      <button id="copy-rule-css" disabled title="命中选择器的原始 CSS 规则（含伪元素、@media、用到的动画/字体）——本地 HTML / expubgo CSS 栏用，须与「复制 HTML(类名)」配对">复制规则 CSS</button>
+      <button id="copy-html-classes" disabled title="规则 CSS 的配对 HTML：保留 class（选择器挂载点）+ 内联样式兜底，不含物化伪元素">复制 HTML(类名)</button>
     </div>
+    <div class="legend">贴微信 → 复制 DOM ｜ 本地复刻 → 规则 CSS + HTML(类名) 成对 ｜ 看丢了什么 → Markdown</div>
     <textarea id="out" readonly placeholder="烘焙结果（Markdown）将出现在这里……"></textarea>
     <div id="hint"></div>
   `
