@@ -8,7 +8,10 @@
  *   # 丢失说明 —— 伪元素等不可内联项逐条列出（直接说清，不静默丢）
  *
  * 两种烘焙模式：
- *   - diff（默认）：与同标签裸元素的默认计算值求差，只烘焙不同项——产物最小
+ *   - diff（默认）：与「隔离 iframe 里同标签裸元素」的浏览器默认求差，只
+ *     烘焙不同项（v1.3——旧版基准挂被检页面 body 下，页面 reset / 全局
+ *     规则 / body 继承渗进基准，吃掉该烘焙的零值和继承值；横排 ltr 的
+ *     逻辑属性长腿与物理属性等价，剔除防同值双写）
  *   - whitelist：只烘焙常用视觉属性白名单——语义明确、可预期
  *
  * 实现：核心烘焙函数序列化后经 chrome.devtools.inspectedWindow.eval 在被检
@@ -81,6 +84,14 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
   /** camelCase → kebab-case（diff 模式枚举出的索引名是 camel） */
   const kebab = (name: string): string => name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
 
+  /** 逻辑属性长腿名（*-inline-start / block-size / border-inline-* 等）：
+      horizontal-tb + ltr 下与物理属性完全等价（inline-start=left、
+      block-start=top），而计算样式会把两套全部枚举 → 同一值重复内联两份
+      （padding-left 与 padding-inline-start 并存），纯噪音。物理属性通用
+      性更好，横排 ltr 元素的逻辑长腿一律剔除；竖排/rtl 保留双写（物理值
+      随书写方向变化，不能互替） */
+  const LOGICAL_PROP_RE = /^(?:min-|max-)?(?:inline|block)-size$|^(?:inset|margin|padding|scroll-margin|scroll-padding)-(?:inline|block)-(?:start|end)$|^border-(?:inline|block)(?:-(?:start|end))?-(?:width|style|color)$|^border-(?:start|end)-(?:start|end)-radius$/
+
   /** 同标签裸元素的默认计算值缓存（diff 模式求差基准） */
   const defaultsCache = new Map<string, Map<string, string>>()
 
@@ -97,19 +108,47 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     if (first == null || first === '' || SYSTEM_FONT_RE.test(first)) return null
     return first
   }
+  /** 隔离基准 iframe（懒创建，烘焙结束移除）：about:blank 空文档没有页面
+      CSS、没有页面继承链，裸元素在里面测出来的才是「真浏览器默认」。旧版
+      直接挂在被检页面 document.body 下测基准，页面全局样式全渗进去：
+      · reset 类规则（* { margin:0 }）把 p 的 1em、ul 的 40px 默认在基准
+        里归零 → 源元素同为 0 被判「相等」跳过 → 贴进微信后 UA 默认还魂，
+        冒出不该有的 margin/padding；
+      · body 继承（font/color/line-height）同理吃掉该烘焙的继承值；
+      · * { box-sizing:border-box } 这类全局规则让 border-box 在基准里
+        「等于默认」被跳过，产物按 content-box 布局直接变形。
+      隔离后这些值统统与真默认不同 → 正确入列（包括显式的 0 值——行内
+      0 值压得过任何目标环境的全局样式）。visibility:hidden + 0 尺寸而不
+      是 display:none：保住真实文档的样式计算路径。
+      对象包装而非裸 let：赋值发生在下方闭包里，裸 let 会被 TS 控制流
+      收窄成 never（闭包内赋值对函数体末尾的收窄不可见） */
+  const defaultsProbe: { frame: HTMLIFrameElement | null } = { frame: null }
+
   const defaultsFor = (tag: string): Map<string, string> => {
     const cached = defaultsCache.get(tag)
     if (cached) return cached
-    const bare = document.createElement(tag)
-    document.body.appendChild(bare)
-    const cs = getComputedStyle(bare)
-    const map = new Map<string, string>()
-    for (let i = 0; i < cs.length; i++) {
-      const name = cs[i]
-      if (name == null || name.startsWith('--')) continue
-      map.set(name, cs.getPropertyValue(name))
+    if (defaultsProbe.frame == null) {
+      const frame = document.createElement('iframe')
+      frame.setAttribute('data-expubgo', 'bake-defaults-probe')
+      frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:0;height:0;border:0;visibility:hidden;'
+      document.documentElement.appendChild(frame)
+      defaultsProbe.frame = frame
     }
-    bare.remove()
+    const doc = defaultsProbe.frame.contentDocument
+    const map = new Map<string, string>()
+    // iframe 文档拿不到（极端环境）→ 空表：diff 退化为全量烘焙，
+    // 宁可冗余也不漏——漏 = 贴进目标环境缺样式
+    if (doc != null && doc.body != null) {
+      const bare = doc.createElement(tag)
+      doc.body.appendChild(bare)
+      const cs = getComputedStyle(bare)
+      for (let i = 0; i < cs.length; i++) {
+        const name = cs[i]
+        if (name == null || name.startsWith('--')) continue
+        map.set(name, cs.getPropertyValue(name))
+      }
+      bare.remove()
+    }
     defaultsCache.set(tag, map)
     return map
   }
@@ -181,12 +220,18 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
       }
     } else {
       const defaults = defaultsFor(orig.tagName)
+      // 横排 ltr：逻辑属性长腿与物理属性等价，剔除防同值双写
+      const ltrHorizontal =
+        cs.getPropertyValue('writing-mode') === 'horizontal-tb' &&
+        cs.getPropertyValue('direction') === 'ltr'
       for (let j = 0; j < cs.length; j++) {
         const camel = cs[j]
         if (camel == null || camel.startsWith('--')) continue // 变量走解析，不按变量形态内联
+        const kebabName = kebab(camel)
+        if (ltrHorizontal && LOGICAL_PROP_RE.test(kebabName)) continue
         const value = cs.getPropertyValue(camel)
         if (value === '' || value === defaults.get(camel)) continue
-        decls.push(`${kebab(camel)}: ${value}`)
+        decls.push(`${kebabName}: ${value}`)
       }
     }
     // ── 尺寸语义恢复（fluid 开启时）──
@@ -323,9 +368,14 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
           }
         } else {
           const defaults = defaultsFor('span')
+          // 与主循环同规则：横排 ltr 剔除逻辑长腿
+          const ltrHorizontal =
+            pcs.getPropertyValue('writing-mode') === 'horizontal-tb' &&
+            pcs.getPropertyValue('direction') === 'ltr'
           for (let j = 0; j < pcs.length; j++) {
             const camel = pcs[j]
             if (camel == null || camel.startsWith('--') || camel === 'content') continue
+            if (ltrHorizontal && LOGICAL_PROP_RE.test(kebab(camel))) continue
             const v = pcs.getPropertyValue(camel)
             if (v === '' || v === defaults.get(camel)) continue
             pseudoDecls.push(`${kebab(camel)}: ${v}`)
@@ -374,6 +424,8 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[], materialize
     })
   }
 
+  // 基准探测 iframe 用完即删（不动被检页面的 DOM）
+  if (defaultsProbe.frame != null) defaultsProbe.frame.remove()
   return { html: clone.outerHTML, losses, elements: originals.length }
 }
 
@@ -446,6 +498,9 @@ function render() {
         lossSection,
         '- CSS 变量已解析为具体值（var() 不再存在，预期行为）',
         '- 动画/过渡定格当前帧；媒体查询只剩当前视口的值',
+        ...(mode === 'diff'
+          ? ['- diff 基准为真浏览器默认（隔离 iframe 测量）——源页面的 reset/全局样式/继承不再吃掉零值与继承值，显式 0 值可压制目标环境的默认样式']
+          : []),
         ...(fluid
           ? ['- 尺寸：百分比 / max-width / vw 无法从计算样式还原——满宽已尽力转 100%，其余维持像素定格']
           : []),
