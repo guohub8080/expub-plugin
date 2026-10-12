@@ -106,6 +106,27 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult
   const clones = [clone, ...clone.querySelectorAll('*')]
   const losses: string[] = []
 
+  // ── 注释清理 ──
+  // 烘焙产物是纯净快照：HTML 注释（构建工具的条件注释、sourceMappingURL、
+  // 开发期备注等）一律剔除——它们在静态快照里毫无作用还可能泄露内部信息。
+  // 递归遍历 clone 全部子树，nodeType 8（COMMENT_NODE）即删
+  {
+    let commentCount = 0
+    const walk = (parent: Node) => {
+      const children = [...parent.childNodes]
+      for (const child of children) {
+        if (child.nodeType === 8) {
+          parent.removeChild(child)
+          commentCount += 1
+          continue
+        }
+        if (child.nodeType === 1) walk(child)
+      }
+    }
+    walk(clone)
+    if (commentCount > 0) losses.push(`HTML 注释：已清理 ${commentCount} 条（静态快照里无用）`)
+  }
+
   originals.forEach((orig, i) => {
     const target = clones[i]
     if (target == null) return
