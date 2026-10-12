@@ -19,10 +19,11 @@
  *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 按钮行〔左下角次
  *     级按钮「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、
  *     hover 泛红）+ 右下角「一键导入」（宽度与 1:1 小封面同总宽）〕
- *   → 小工具 tab（display:none 默认）：全宽「获取源码」+「清空编辑器」+
- *     手动导入折叠区（学 ActionPanel SectionHead：整行触发、默认折叠只
- *     留区块头；与暂存通道互补：暂存 = expubgo 发来的完整四件套，手动 =
- *     任意来源只进正文）
+ *   → 小工具 tab（display:none 默认）：「获取源码」+「清空编辑器」一行
+ *     两键平分 + 贯穿整卡分隔线 + 「手动导入源码」折叠区（学 ActionPanel
+ *     SectionHead：整行触发、▸/▾ 指示、默认折叠只留区块头、体内
+ *     padding-top 10 + gap 8；与暂存通道互补：暂存 = expubgo 发来的完
+ *     整四件套，手动 = 任意来源只进正文）
  *   → 操作反馈区（两 tab 共用，setFeedback 自管：有文案 10px、清空连
  *     margin 归零——否则空反馈区留 margin 与面板 padding 叠成双倍底距）
  *
@@ -255,16 +256,21 @@ export function createSidePanel(): PanelRefs {
   btnGetSource.style.width = '100%'
   const btnClear = mkSecondaryBtn('清空编辑器')
   btnClear.style.width = '100%'
+  // 两按钮一行（各 flex:1 平分）——竖排两行被嫌占地方，2026-10-12 用户定则
   const toolsBtns = document.createElement('div')
-  toolsBtns.style.cssText = `display:flex;flex-direction:column;gap:10px;`
+  toolsBtns.style.cssText = `display:flex;gap:10px;align-items:stretch;`
+  btnGetSource.style.flex = '1'
+  btnClear.style.flex = '1'
   toolsBtns.appendChild(btnGetSource)
   toolsBtns.appendChild(btnClear)
 
   // 手动导入折叠区（学 expubgo ActionPanel 的 SectionHead：整行即触发区、
   // 折叠后仅留区块头、默认折叠）。与暂存通道互补——粘贴只进正文（标题/
   // 摘要/封面是微信独立字段，仍走一键导入）
+  // 分隔线贯穿整卡（负 margin 抵掉面板 padding，无 paddingX——2026-10-12
+  // 用户定则）
   const toolsDivider = document.createElement('div')
-  toolsDivider.style.cssText = `height:1px;background:#e7e7eb;margin:12px 0;`
+  toolsDivider.style.cssText = `height:1px;background:#e7e7eb;margin:12px -10px;`
   const manualHead = document.createElement('button')
   manualHead.type = 'button'
   manualHead.style.cssText = `
@@ -274,10 +280,11 @@ export function createSidePanel(): PanelRefs {
   `
   const manualHeadTitle = document.createElement('span')
   manualHeadTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
-  manualHeadTitle.textContent = '手动导入'
+  manualHeadTitle.textContent = '手动导入源码'
+  // 折叠指示箭头：▸ 折叠 / ▾ 展开，加大加显眼（初版 11px 被嫌看不见）
   const manualChevron = document.createElement('span')
   manualChevron.textContent = '▸'
-  manualChevron.style.cssText = `font-size:11px;color:#999;transition:transform .2s;`
+  manualChevron.style.cssText = `font-size:13px;line-height:1;color:#666;`
   manualHead.appendChild(manualHeadTitle)
   manualHead.appendChild(manualChevron)
   const manualInput = document.createElement('textarea')
@@ -292,7 +299,7 @@ export function createSidePanel(): PanelRefs {
   manualInput.onfocus = () => { manualInput.style.borderColor = '#07c160' }
   manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
   const manualRow = document.createElement('div')
-  manualRow.style.cssText = `display:flex;align-items:center;gap:8px;margin-top:8px;`
+  manualRow.style.cssText = `display:flex;align-items:center;gap:8px;`
   const manualHint = document.createElement('span')
   manualHint.style.cssText = `flex:1;font-size:11px;color:#999;line-height:1.4;`
   manualHint.textContent = '只填正文；标题 / 摘要 / 封面走「一键导入」'
@@ -312,7 +319,7 @@ export function createSidePanel(): PanelRefs {
   manualRow.appendChild(btnManualGo)
   // 区块体：textarea + 提示/导入行，默认折叠
   const manualBody = document.createElement('div')
-  manualBody.style.cssText = `display:none;flex-direction:column;`
+  manualBody.style.cssText = `display:none;flex-direction:column;gap:8px;padding-top:10px;`
   manualBody.appendChild(manualInput)
   manualBody.appendChild(manualRow)
   manualHead.onclick = () => {
