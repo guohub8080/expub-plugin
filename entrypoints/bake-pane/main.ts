@@ -107,6 +107,21 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult
   const losses: string[] = []
 
   originals.forEach((orig, i) => {
+    const target = clones[i]
+    if (target == null) return
+
+    // ── 交互属性剥离 ──
+    // 链接：烘焙产物是静态快照（微信/邮件场景链接不可点也无意义），href
+    // 一律剥掉——<a> 保留标签和样式，变成纯展示文本；点击行为记入丢失说明
+    if (target.tagName === 'A') {
+      if (target.hasAttribute('href')) {
+        target.removeAttribute('href')
+        if (!/链接（href）/.test(losses[losses.length - 1] ?? '')) {
+          losses.push(`链接（href）：已全部剥离——${describe(orig, i)} 等元素的 <a> 变为纯文本，点击行为不可用`)
+        }
+      }
+    }
+    // 图片来源保留：src / srcset / alt 是内容本身，绝不动（用户明确要求）
     const cs = getComputedStyle(orig)
     const decls: string[] = []
     if (mode === 'whitelist') {
@@ -124,7 +139,7 @@ function bakeInPage(mode: 'diff' | 'whitelist', whitelist: string[]): BakeResult
         decls.push(`${kebab(camel)}: ${value}`)
       }
     }
-    const target = clones[i]
+    // href 剥离已在循环开头处理；这里只写样式
     if (target != null && decls.length > 0) {
       target.setAttribute('style', decls.join('; '))
     }
