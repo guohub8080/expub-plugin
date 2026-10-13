@@ -380,12 +380,13 @@ export default defineContentScript({
         goBtn.textContent = '导入中…'
         goBtn.disabled = true
         if (!(await waitForStableDoc())) {
-          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
+          setFeedback(status, '编辑器尚未稳定（初始化或上一轮保存仍在收尾），等 2-3 秒再点', '#C62828')
           return
         }
         // 1. 写入正文（与「导入并保存」同一引擎；JSAPI 被拒如实展示——
         //    DOM 回退绕过导入门禁，之后的保存/diff 结果正好看门禁的下一道坎）
         const wOutcome = await writeBody(sourceHtml)
+        console.info('[expubgo-manual-diff] 1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
         if (wOutcome.jsapiError != null) {
           setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退，继续保存与对比`, '#B26A00')
         }
@@ -402,9 +403,11 @@ export default defineContentScript({
           setFeedback(status, '导入后读取正文失败——报告中止（内容已写入）', '#C62828')
           return
         }
+        console.info('[expubgo-manual-diff] 2/5 导入后稳定', `${afterImport.length} 字符`)
         // 3. 调微信保存
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
         const outcome = await triggerWechatSave()
+        console.info('[expubgo-manual-diff] 3/5 保存触发', outcome)
         if (outcome === 'no-button') {
           setFeedback(status, '没找到「保存为草稿」按钮——报告中止（内容已导入未保存）', '#C62828')
           setTimeout(() => { setFeedback(status, '') }, 4000)
@@ -423,8 +426,10 @@ export default defineContentScript({
           setFeedback(status, '保存后读取正文失败——报告中止', '#C62828')
           return
         }
+        console.info('[expubgo-manual-diff] 4/5 保存后稳定', `${afterSave.length} 字符`)
         // 5. 两阶段报告：导入期（源码→现态）+ 保存期（现态→保存后）
         const report = twoStageDiffReport(sourceHtml, afterImport, afterSave)
+        console.info('[expubgo-manual-diff] 5/5 报告生成', report.markdown.length, '字符')
         const importTotal = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
           + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
         const note = outcome === 'saved' ? '' : '；未捕获到保存成功提示，结果仅供参考'

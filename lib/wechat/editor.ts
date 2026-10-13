@@ -402,10 +402,23 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerO
       .filter((t) => t !== '' && t.length < 80)
   }
   const existed = new Set(scanToasts())
-  const btn = [...document.querySelectorAll<HTMLElement>("button, a, [role='button']")]
-    .filter((el) => isVisible(el) && /^(保存为草稿|保存草稿|保存)$/.test(labelOf(el)))[0]
-  if (btn == null) return 'no-button'
+  // 精确匹配优先；保存刚发生后微信会把按钮短暂置成其他状态/文案，精确
+  // 匹配可能落空（2026-10-13 连续「导入并 diff」实测会中止在 no-button）
+  // ——回退：以「保存」开头且短文案，排除发布类
+  const visibleButtons = [...document.querySelectorAll<HTMLElement>("button, a, [role='button']")]
+    .filter((el) => isVisible(el))
+  const btn = visibleButtons.find((el) => /^(保存为草稿|保存草稿|保存)$/.test(labelOf(el)))
+    ?? visibleButtons.find((el) => {
+      const label = labelOf(el)
+      return label.startsWith('保存') && label.length <= 6 && !/发布|发表|素材/.test(label)
+    })
+  if (btn == null) {
+    console.warn('[expubgo-save] 未找到保存按钮；当前可见按钮：', visibleButtons
+      .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
+    return 'no-button'
+  }
   btn.click()
+  console.info('[expubgo-save] 已点击保存控件：', labelOf(btn))
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     await delay(400)
