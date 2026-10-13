@@ -10,7 +10,7 @@
  * head-as-tab 做法——2026-10-12 第四版定稿，演化史：平铺四钮窄卡 wrap 成
  * 一坨 → 「更多」下拉浮层被微信侧栏 DOM 挡住 → 内联抽屉点击逻辑绕 →
  * head 即 tab 一锤定音）：
- *   头部 tab 栏（紧凑；logo + 「ExPubGo草稿箱」/「小工具」两个 tab；激活 tab =
+ *   头部 tab 栏（紧凑；logo + 「草稿箱」/「手动导入」/「工具」三胶囊；激活 tab =
  *   blue800（Material #1565C0）胶囊 + 加粗白字，未激活 = 灰字裸文本
  *   （绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
  *   定则）；head 无分隔线——胶囊自成分区）
@@ -19,7 +19,10 @@
  *     证；无封面=居中灰字）+ 标题/副标题（两行省略）+ 按钮行〔左下角次
  *     级按钮「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、
  *     hover 泛红）+ 右下角「一键导入」（宽度与 1:1 小封面同总宽）〕
- *   → 小工具 tab（display:none 默认）：「获取源码」+「清空编辑器」一行
+ *   → 手动导入 tab（display:none 默认，flex column gap 10）：粘贴 textarea
+ *     + 全宽「导入并保存」（diff 必做）+ 反馈行 + Diff 日志卡（tab 即容器，
+ *     原内层折叠头取消）
+ *   → 工具 tab（display:none 默认）：「获取源码」+「清空编辑器」一行
  *     两键平分 + 贯穿整卡分隔线 + 「手动导入源码」折叠区（学 ActionPanel
  *     SectionHead：整行触发、SVG 箭头 > / v 指示（rotate 过渡）、默认折叠只留区块头、体内
  *     padding-top 10 + gap 8；与暂存通道互补：暂存 = expubgo 发来的完
@@ -141,16 +144,19 @@ export function createSidePanel(): PanelRefs {
     b.textContent = text
     // 横向 padding 两态一致——切换时宽度不跳
     b.style.cssText = `
-      border:none;background:none;padding:5px 12px;
-      font-size:13px;font-weight:500;color:#999;font-family:inherit;
+      border:none;background:none;padding:4px 9px;
+      font-size:12px;font-weight:500;color:#999;font-family:inherit;
       cursor:pointer;line-height:1.2;
       border-radius:999px;
       transition:color .2s,background .2s;
     `
     return b
   }
-  const tabStash = mkTabBtn('ExPubGo草稿箱')
-  const tabTools = mkTabBtn('小工具')
+  // 三颗胶囊（2026-10-13 定稿：草稿箱 / 手动导入 / 工具——手动导入独立
+  // 成 tab，原内层折叠头取消；获取源码、清空编辑器留「工具」）
+  const tabStash = mkTabBtn('草稿箱')
+  const tabImport = mkTabBtn('手动导入')
+  const tabTools = mkTabBtn('工具')
   // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
   // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿
   //（2026-10-12 用户定则）
@@ -160,6 +166,7 @@ export function createSidePanel(): PanelRefs {
     tab.style.fontWeight = active ? '600' : '500'
   }
   header.appendChild(tabStash)
+  header.appendChild(tabImport)
   header.appendChild(tabTools)
 
 
@@ -271,6 +278,8 @@ export function createSidePanel(): PanelRefs {
   stashView.appendChild(status)
 
   // ── 工具 tab 内容：全宽两个动作按钮 + 手动导入粘贴区（常驻）──
+  const importView = document.createElement('div')
+  importView.style.cssText = `display:none;flex-direction:column;gap:10px;`
   const toolsView = document.createElement('div')
   toolsView.style.display = 'none'
   const btnGetSource = mkSecondaryBtn('获取源码')
@@ -293,30 +302,10 @@ export function createSidePanel(): PanelRefs {
   statusTools.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:10px;min-height:0;word-break:break-all;display:none;`
   setFeedback(statusTools, '')
 
-  // 手动导入折叠区（学 expubgo ActionPanel 的 SectionHead：整行即触发区、
-  // 折叠后仅留区块头、默认折叠）。与暂存通道互补——粘贴只进正文（标题/
-  // 摘要/封面是微信独立字段，仍走一键导入）
+  // 手动导入粘贴区（独立 tab，三胶囊改版后原内层折叠头取消）：与暂存通道
+  // 互补——粘贴只进正文（标题/摘要/封面是微信独立字段，仍走一键导入）
   // 分隔线贯穿整卡（负 margin 抵掉面板 padding，无 paddingX——2026-10-12
   // 用户定则）
-  const toolsDivider = document.createElement('div')
-  toolsDivider.style.cssText = `height:1px;background:#e7e7eb;margin:12px -10px;`
-  const manualHead = document.createElement('button')
-  manualHead.type = 'button'
-  manualHead.style.cssText = `
-    display:flex;align-items:center;justify-content:space-between;
-    width:100%;border:none;background:none;padding:2px;
-    cursor:pointer;font-family:inherit;
-  `
-  const manualHeadTitle = document.createElement('span')
-  manualHeadTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
-  manualHeadTitle.textContent = '手动导入源码'
-  // 折叠指示箭头：SVG 画 v 形折角（lucide chevron-down 路径），折叠时
-  // 右旋 90° 指 >、展开时朝下指 v，transform 过渡——字符 ▸/▾ 被嫌不明显
-  const manualChevron = document.createElement('span')
-  manualChevron.style.cssText = `display:inline-flex;line-height:0;transform:rotate(-90deg);transition:transform .2s;`
-  manualChevron.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
-  manualHead.appendChild(manualHeadTitle)
-  manualHead.appendChild(manualChevron)
   const manualInput = document.createElement('textarea')
   manualInput.style.cssText = `
     width:100%;box-sizing:border-box;height:120px;resize:vertical;
@@ -423,38 +412,34 @@ export function createSidePanel(): PanelRefs {
   diffLogCard.appendChild(diffLogHead)
   diffLogCard.appendChild(reportBox)
   // 区块体：textarea + 提示/导入行，默认折叠
-  const manualBody = document.createElement('div')
-  manualBody.style.cssText = `display:none;flex-direction:column;gap:8px;padding-top:10px;`
-  manualBody.appendChild(manualInput)
-  manualBody.appendChild(manualRow)
-  manualBody.appendChild(statusManual)
-  manualBody.appendChild(diffLogCard)
-  manualHead.onclick = () => {
-    const open = manualBody.style.display !== 'none'
-    manualBody.style.display = open ? 'none' : 'flex'
-    manualChevron.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)'
-  }
+  // 手动导入 tab：textarea → 导入并保存 → 反馈 → Diff 日志卡（tab 即容器，
+  // 原内层折叠头取消——2026-10-13 布局优化）
+  importView.appendChild(manualInput)
+  importView.appendChild(manualRow)
+  importView.appendChild(statusManual)
+  importView.appendChild(diffLogCard)
+  // 工具 tab：两动作 + 反馈
   toolsView.appendChild(toolsBtns)
   toolsView.appendChild(statusTools)
-  toolsView.appendChild(toolsDivider)
-  toolsView.appendChild(manualHead)
-  toolsView.appendChild(manualBody)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
-  const setTab = (tab: 'stash' | 'tools') => {
-    const tools = tab === 'tools'
-    setTabActive(tabStash, !tools)
-    setTabActive(tabTools, tools)
-    stashView.style.display = tools ? 'none' : 'block'
-    toolsView.style.display = tools ? 'block' : 'none'
+  const setTab = (tab: 'stash' | 'import' | 'tools') => {
+    setTabActive(tabStash, tab === 'stash')
+    setTabActive(tabImport, tab === 'import')
+    setTabActive(tabTools, tab === 'tools')
+    stashView.style.display = tab === 'stash' ? 'block' : 'none'
+    importView.style.display = tab === 'import' ? 'flex' : 'none'
+    toolsView.style.display = tab === 'tools' ? 'block' : 'none'
   }
   tabStash.onclick = () => setTab('stash')
+  tabImport.onclick = () => setTab('import')
   tabTools.onclick = () => setTab('tools')
   setTab('stash')
 
-  // 正文装配：头部 tab 栏 → 草稿箱 tab → 工具 tab → 操作反馈（共用）
+  // 正文装配：头部 tab 栏 → 草稿箱 / 手动导入 / 工具 三视图
   panel.appendChild(header)
   panel.appendChild(stashView)
+  panel.appendChild(importView)
   panel.appendChild(toolsView)
   return { panel, status, statusTools, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
 }
