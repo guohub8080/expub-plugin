@@ -47,6 +47,7 @@ import {
 } from '@lib/wechat/cover'
 import {
   EXPUB_PANEL_ID,
+  showDiffLog,
   createSidePanel,
   setPanelRefs,
   getPanelRefs,
@@ -388,12 +389,7 @@ export default defineContentScript({
         const total = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
           + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
         const panelRefsNow = getPanelRefs()
-        if (panelRefsNow != null) {
-          panelRefsNow.reportView.value = report.markdown
-          // 日志卡首次出现 + 徽标带改写数（折叠态不自动展开，点标题行查看）
-          panelRefsNow.diffLogCard.style.display = 'flex'
-          panelRefsNow.diffLogBadge.textContent = `${total} 处改写`
-        }
+        if (panelRefsNow != null) showDiffLog(panelRefsNow, report.markdown, total)
         const note = outcome === 'saved' ? '' : '（未捕获保存成功提示，仅供参考）'
         const copied = await copyToClipboard(report.markdown)
         const savePart = outcome === 'saved' ? '已保存' : '保存已触发'

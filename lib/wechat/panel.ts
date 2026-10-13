@@ -34,6 +34,7 @@
  */
 import { browser } from 'wxt/browser'
 import { isNotNil } from 'es-toolkit/predicate'
+import { defaultTo } from 'es-toolkit/compat'
 import {
   STORAGE_KEY_PENDING,
   type PendingInject,
@@ -78,10 +79,10 @@ export interface PanelRefs {
    *  这里——动作从哪发起反馈就在哪，落到上方通用反馈区会被折叠头隔断，
    *  2026-10-13 用户定则） */
   statusManual: HTMLDivElement
-  /** 改写报告阅读区（readonly textarea）：光复制到剪贴板没法直接看，
-   *  报告生成后在此可读可选中复制，2026-10-13 用户定则 */
+  /** 改写报告阅读区：Markdown 渲染容器（标题/列表/表格摘要/行内 code），
+   *  原文经「复制」进剪贴板——面板里直接读渲染后的样子，2026-10-13 */
   reportBox: HTMLDivElement
-  reportView: HTMLTextAreaElement
+  reportView: HTMLDivElement
   bigShot: HTMLDivElement
   smallShot: HTMLDivElement
   bigEmpty: HTMLSpanElement
@@ -165,7 +166,8 @@ export function createSidePanel(): PanelRefs {
   // 草稿箱 tab 的操作反馈区（放本 tab 按钮行下方；小工具 tab 另有
   // statusTools——反馈跟动作走，两 tab 各自持有）
   const status = document.createElement('div')
-  status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
+  // 静态 margin 10px（stashView 非 gap 容器）；空文案 display:none 不占位
+  status.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:10px;min-height:0;word-break:break-all;display:none;`
   setFeedback(status, '')
 
   // 快照文字区：标题 + 副标题（pendingInject 定格，与封面快照同语义；
@@ -288,7 +290,7 @@ export function createSidePanel(): PanelRefs {
   // 小工具 tab 的操作反馈：动作按钮正下方（获取源码/清空编辑器/手动导入
   // 的反馈都落这里）
   const statusTools = document.createElement('div')
-  statusTools.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
+  statusTools.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:10px;min-height:0;word-break:break-all;display:none;`
   setFeedback(statusTools, '')
 
   // 手动导入折叠区（学 expubgo ActionPanel 的 SectionHead：整行即触发区、
@@ -367,22 +369,50 @@ export function createSidePanel(): PanelRefs {
   diffLogRight.style.cssText = `display:inline-flex;align-items:center;gap:6px;`
   const diffLogBadge = document.createElement('span')
   diffLogBadge.style.cssText = `font-size:10px;color:#1565C0;line-height:1;`
+  // 复制原文（Markdown）——渲染视图看着，原文一键进剪贴板
+  const btnCopyLog = document.createElement('button')
+  btnCopyLog.type = 'button'
+  btnCopyLog.textContent = '复制'
+  btnCopyLog.title = '复制报告原文（Markdown）到剪贴板'
+  btnCopyLog.style.cssText = `border:none;background:none;padding:0;font-size:10px;color:#999;line-height:1;cursor:pointer;font-family:inherit;`
+  btnCopyLog.onmouseenter = () => { btnCopyLog.style.color = '#1565C0' }
+  btnCopyLog.onmouseleave = () => { btnCopyLog.style.color = '#999' }
+  btnCopyLog.onclick = () => {
+    void (async () => {
+      let ok = false
+      try {
+        await navigator.clipboard.writeText(lastDiffMd)
+        ok = true
+      } catch { /* 焦点/权限不满足——走回退 */ }
+      if (!ok) {
+        const ta = document.createElement('textarea')
+        ta.value = lastDiffMd
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;'
+        document.body.appendChild(ta)
+        ta.focus()
+        ta.select()
+        ok = document.execCommand('copy')
+        ta.remove()
+      }
+      btnCopyLog.textContent = ok ? '已复制' : '复制失败'
+      setTimeout(() => { btnCopyLog.textContent = '复制' }, 2000)
+    })()
+  }
   const diffLogChevron = document.createElement('span')
   diffLogChevron.style.cssText = `display:inline-flex;line-height:0;transform:rotate(-90deg);transition:transform .2s;`
   diffLogChevron.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
   diffLogRight.appendChild(diffLogBadge)
+  diffLogRight.appendChild(btnCopyLog)
   diffLogRight.appendChild(diffLogChevron)
   diffLogHead.appendChild(diffLogTitle)
   diffLogHead.appendChild(diffLogRight)
   const reportBox = document.createElement('div')
   reportBox.style.cssText = `display:none;flex-direction:column;`
-  const reportView = document.createElement('textarea')
-  reportView.readOnly = true
+  const reportView = document.createElement('div')
   reportView.style.cssText = `
-    width:100%;box-sizing:border-box;height:240px;resize:vertical;
-    border:1px solid #e3e3e3;border-radius:4px;padding:8px;background:#fafafa;
-    font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;
-    font-size:11px;line-height:1.5;color:#333;outline:none;
+    max-height:260px;overflow-y:auto;box-sizing:border-box;
+    border:1px solid #e3e3e3;border-radius:4px;padding:8px 10px;background:#fafafa;
+    font-size:11px;line-height:1.6;color:#333;
   `
   reportBox.appendChild(reportView)
   diffLogHead.onclick = () => {
@@ -429,15 +459,103 @@ export function createSidePanel(): PanelRefs {
   return { panel, status, statusTools, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
+
+/** 最近一次报告原文（Markdown）——「复制」按钮用 */
+let lastDiffMd = ''
+
+/** 行内渲染：**加粗** 与 `code` 两态（textContent 赋值天然防注入） */
+function appendInline(host: HTMLElement, text: string): void {
+  const re = /(\*\*[^*]+\*\*)|(`[^`]+`)/g
+  let last = 0
+  for (const m of text.matchAll(re)) {
+    const idx = defaultTo(m.index, -1)
+    const token = defaultTo(m[0], '')
+    if (idx < 0 || token === '') continue
+    if (idx > last) host.appendChild(document.createTextNode(text.slice(last, idx)))
+    if (token.startsWith('**')) {
+      const b = document.createElement('strong')
+      b.textContent = token.slice(2, -2)
+      host.appendChild(b)
+    } else {
+      const code = document.createElement('code')
+      code.textContent = token.slice(1, -1)
+      code.style.cssText = 'font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:10px;background:#eef3f9;color:#1565C0;border-radius:3px;padding:0 3px;'
+      host.appendChild(code)
+    }
+    last = idx + token.length
+  }
+  if (last < text.length) host.appendChild(document.createTextNode(text.slice(last)))
+}
+
+/** 渲染自家报告的 Markdown 子集（标题/列表/引用/表格→非零摘要行/行内加
+ *  粗与 code）——零依赖手写；语法子集由 save-diff.ts 的产出可控，不追求
+ *  通用 Markdown */
+function renderReportMarkdown(host: HTMLDivElement, md: string): void {
+  host.textContent = ''
+  let tableBuf: string[][] = []
+  const flushTable = (): void => {
+    if (tableBuf.length === 0) return
+    const [header, ...dataRows] = tableBuf
+    for (const cells of dataRows) {
+      const row = document.createElement('div')
+      row.style.cssText = 'margin:2px 0;'
+      const label = document.createElement('strong')
+      label.textContent = `${defaultTo(cells[0], '')}：`
+      row.appendChild(label)
+      const chips: string[] = []
+      for (let i = 1; i < cells.length; i++) {
+        const value = defaultTo(cells[i], '0')
+        if (value !== '0') chips.push(`${defaultTo(header?.[i], '')} ${value}`)
+      }
+      const text = chips.length > 0 ? chips.join(' · ') : '无改写'
+      row.appendChild(document.createTextNode(text))
+      host.appendChild(row)
+    }
+    tableBuf = []
+  }
+  for (const raw of md.split('\n')) {
+    const line = raw.trimEnd()
+    if (line.startsWith('|')) {
+      const cells = line.split('|').slice(1, -1).map((c) => c.trim())
+      if (cells.every((c) => /^-{2,}$/.test(c))) continue // 表头分隔行
+      tableBuf.push(cells)
+      continue
+    }
+    flushTable()
+    if (line === '') continue
+    const mk = (text: string, css: string): void => {
+      const el = document.createElement('div')
+      el.style.cssText = css
+      appendInline(el, text)
+      host.appendChild(el)
+    }
+    if (line.startsWith('### ')) mk(line.slice(4), 'font-size:11px;font-weight:600;margin:6px 0 2px;color:#333;')
+    else if (line.startsWith('## ')) mk(line.slice(3), 'font-size:12px;font-weight:700;margin:8px 0 3px;color:#333;')
+    else if (line.startsWith('# ')) mk(line.slice(2), 'font-size:13px;font-weight:700;margin:0 0 6px;color:#333;')
+    else if (line.startsWith('> ')) mk(line.slice(2), 'font-size:10px;color:#999;margin:2px 0;')
+    else if (line.startsWith('- ')) mk(`• ${line.slice(2)}`, 'margin:2px 0;word-break:break-all;')
+    else mk(line, 'margin:2px 0;')
+  }
+  flushTable()
+}
+
+/** 报告落卡：渲染 + 徽标 + 原文留存（「复制」用）——入口在报告生成后调用 */
+export function showDiffLog(refs: PanelRefs, markdown: string, totalChanged: number): void {
+  refs.diffLogCard.style.display = 'flex'
+  refs.diffLogBadge.textContent = `${totalChanged} 处改写`
+  lastDiffMd = markdown
+  renderReportMarkdown(refs.reportView, markdown)
+}
+
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin
  *  一起收掉——否则空的反馈区留着 margin，和面板 padding-bottom 叠成双倍底距 */
 export function setFeedback(status: HTMLDivElement, msg: string, color = '#1976D2', asHtml = false) {
   if (asHtml) status.innerHTML = msg
   else status.textContent = msg
   status.style.color = color
-  status.style.marginTop = msg ? '10px' : '0'
   // 空文案 display:none——flex gap 容器里零高子项仍占一个 gap 槽（实测
-  // 按钮距下方莫名多一截，2026-10-13）
+  // 按钮距下方莫名多一截，2026-10-13）。间距由各 status 元素的静态
+  // margin 承担（gap 容器里的 statusManual 不加 margin，用户嫌 8+10 叠加太宽）
   status.style.display = msg ? '' : 'none'
 }
 
