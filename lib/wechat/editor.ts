@@ -20,6 +20,7 @@
  * - 编辑器分片异步初始化 → 操作前 waitForStableDoc
  */
 import { delay } from 'es-toolkit'
+import { isString } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import {
   MP_INVOKE_EVENT,
@@ -348,4 +349,58 @@ export async function writeBody(html: string): Promise<'jsapi' | 'lock'> {
   }
   armStrictLock(html)
   return 'lock'
+}
+
+/** 读编辑器当前全部正文 HTML：JSAPI mp_editor_get_content 优先（与保存
+ *  所见一致；返回值兼容 string / {content} / {html} 三种形状），回退正文
+ *  根节点 innerHTML。「获取源码」与「保存并 diff」共用本原语。 */
+export async function getEditorHtml(): Promise<string> {
+  if (await editorJsapiReady()) {
+    const result = await invokeMpEditorApi('mp_editor_get_content', {}, 8000)
+    if (result.ok) {
+      const value = result.value
+      if (isString(value)) return value
+      if (value != null && typeof value === 'object') {
+        const obj = value as Record<string, unknown>
+        const candidate = defaultTo(obj.content, obj.html)
+        if (isString(candidate)) return candidate
+      }
+    }
+  }
+  return defaultTo(findBodyEditor()?.innerHTML, '')
+}
+
+export type SaveTriggerOutcome = 'saved' | 'clicked' | 'no-button'
+
+/** 触发微信自己的「保存为草稿」：查找可见的保存控件点下去（与代码锁保存
+ *  钩子同一套文案匹配；刻意排除「发布/发表」——那是另一条管线，会进发布
+ *  流程），等待完成信号 = 新弹出的轻提示文本（class 含 toast/msg 的可见
+ *  元素，与点击前已存在的提示集比对，只认新出现的）。返回：
+ *  'saved' 捕获到成功类提示 / 'clicked' 点了但未捕获提示（静默保存或
+ *  失败，调用方如实标注）/ 'no-button' 页面上没有保存控件 */
+export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerOutcome> {
+  const labelOf = (el: Element): string => String(el.textContent ?? '').replace(/\s+/g, '')
+  const isVisible = (el: Element): boolean => (el as HTMLElement).offsetParent !== null
+  const scanToasts = (): string[] => {
+    const nodes = document.querySelectorAll<HTMLElement>('[class*="toast" i], [class*="msg" i], .weui-desktop-msg')
+    return [...nodes]
+      .filter(isVisible)
+      .map((el) => (el.textContent ?? '').trim())
+      .filter((t) => t !== '' && t.length < 80)
+  }
+  const existed = new Set(scanToasts())
+  const btn = [...document.querySelectorAll<HTMLElement>("button, a, [role='button']")]
+    .filter((el) => isVisible(el) && /^(保存为草稿|保存草稿|保存)$/.test(labelOf(el)))[0]
+  if (btn == null) return 'no-button'
+  btn.click()
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    await delay(400)
+    const fresh = scanToasts().find((t) => !existed.has(t))
+    if (fresh != null) {
+      await delay(800) // 提示出现后留时间让保存管线收尾
+      return /成功|已保存/.test(fresh) ? 'saved' : 'clicked'
+    }
+  }
+  return 'clicked'
 }

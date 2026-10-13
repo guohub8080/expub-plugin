@@ -31,9 +31,12 @@ import {
   waitForStableDoc,
   invokeMpEditorApi,
   editorJsapiReady,
+  getEditorHtml,
+  triggerWechatSave,
   writeBody,
   clearBody,
 } from '@lib/wechat/editor'
+import { diffHtmlToReport } from '@lib/wechat/save-diff'
 import {
   extractBgUrl,
   probeImageAspect,
@@ -377,23 +380,8 @@ export default defineContentScript({
           setFeedback(status, '编辑器仍在初始化，稍等几秒再点', '#C62828')
           return
         }
-        let html = ''
-        if (await editorJsapiReady()) {
-          const result = await invokeMpEditorApi('mp_editor_get_content', {}, 8000)
-          if (result.ok) {
-            const value = result.value
-            if (isString(value)) html = value
-            else if (value && typeof value === 'object') {
-              const obj = value as Record<string, unknown>
-              const candidate = defaultTo(obj.content, obj.html)
-              if (isString(candidate)) html = candidate
-            }
-          }
-        }
-        if (!html) {
-          const root = findBodyEditor()
-          html = defaultTo(root?.innerHTML, '')
-        }
+        // 读取原语与「保存并 diff」共享（JSAPI 优先 / DOM 兜底，见 editor.ts）
+        const html = await getEditorHtml()
         const textLen = html.replace(/<[^>]+>/g, '').trim().length
         if (!html || (textLen === 0 && !html.includes('<img'))) {
           setFeedback(status, '编辑器当前为空，无可获取的源码', '#C62828')
@@ -415,6 +403,62 @@ export default defineContentScript({
         console.error('[expubgo-source]', err)
         setFeedback(status, `获取源码失败：${(err as Error).message}`, '#C62828')
         setTimeout(() => { setFeedback(status, '') }, 3000)
+      }
+    }
+
+    /** 保存并 diff（独立功能，与「获取源码」无关）：快照保存前正文 → 调
+     *  微信自己的「保存为草稿」→ 保存后重读 → DOM 级对比微信的改写（剥/
+     *  增/改值的属性、增删的标签、文本改动）→ Markdown 报告复制到剪贴板。
+     *  diff 逻辑在 lib/wechat/save-diff.ts（纯函数），保存触发在 editor.ts */
+    async function doSaveAndDiff(status: HTMLDivElement) {
+      try {
+        // 分片初始化未稳时动手会被还在灌入的分片淹没（与读写同理的坑）
+        if (!(await waitForStableDoc())) {
+          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
+          return
+        }
+        const baseline = await getEditorHtml()
+        const baselineTextLen = baseline.replace(/<[^>]+>/g, '').trim().length
+        if (baseline === '' || (baselineTextLen === 0 && !baseline.includes('<img'))) {
+          setFeedback(status, '编辑器当前为空：先导入内容再保存对比', '#C62828')
+          setTimeout(() => { setFeedback(status, '') }, 3000)
+          return
+        }
+        setFeedback(status, '已记住保存前内容，正在触发「保存为草稿」…', '#1976D2')
+        const outcome = await triggerWechatSave()
+        if (outcome === 'no-button') {
+          setFeedback(status, '没找到「保存为草稿」按钮——页面结构可能变了，或不在编辑页', '#C62828')
+          setTimeout(() => { setFeedback(status, '') }, 3000)
+          return
+        }
+        setFeedback(status, '保存已触发，等待保存后内容稳定…', '#1976D2')
+        let after = ''
+        for (let i = 0; i < 8; i++) {
+          await delay(600)
+          const cur = await getEditorHtml()
+          if (cur !== '' && cur === after) break
+          if (cur !== '') after = cur
+        }
+        if (after === '') {
+          setFeedback(status, '保存后读取正文失败（JSAPI 与 DOM 兜底都拿不到内容）', '#C62828')
+          setTimeout(() => { setFeedback(status, '') }, 3000)
+          return
+        }
+        const report = diffHtmlToReport(baseline, after)
+        const c = report.counts
+        const note = outcome === 'saved' ? '' : '；未捕获到保存成功提示，结果仅供参考'
+        const copied = await copyToClipboard(report.markdown)
+        if (copied) {
+          setFeedback(status, `✓ 改写报告已复制——标签 +${c.tagAdded}/−${c.tagRemoved}，属性 +${c.attrAdded}/−${c.attrRemoved}/改 ${c.attrChanged}，文本 ${c.textChanged}${note}`, '#2E7D32')
+          console.info('[expubgo-save-diff] 报告已复制', report.markdown.slice(0, 500))
+        } else {
+          setFeedback(status, '报告已生成但剪贴板写入失败（页面失去焦点？重试一次）', '#C62828')
+          console.info('[expubgo-save-diff] 完整报告', report.markdown)
+        }
+        setTimeout(() => { setFeedback(status, '') }, 6000)
+      } catch (err) {
+        console.error('[expubgo-save-diff]', err)
+        setFeedback(status, `保存对比失败：${(err as Error).message}`, '#C62828')
       }
     }
 
@@ -445,6 +489,8 @@ export default defineContentScript({
       refs.btn.onclick = () => void doImport(refs.btn, refs.status)
       refs.btnClear.onclick = () => void doClearEditor(refs.statusTools)
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusTools)
+      // 保存并 diff：快照 → 调微信保存 → 对比改写 → 报告（独立功能）
+      refs.btnSaveDiff.onclick = () => void doSaveAndDiff(refs.statusTools)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
       // 工具 tab 的手动导入：tab 切换即显隐（无展开/收起），粘贴即用
