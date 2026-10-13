@@ -236,14 +236,14 @@ export function createSidePanel(): PanelRefs {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = '一键导入'
-  // 宽度 = 1:1 小封面 + 封面间距：右缘与小封面右缘对齐、左缘贴主封面右缘
-  //（2026-10-13 用户定则，勘误：此前误做成主封面宽）；min-width 兜底最窄
-  // 卡的文字空间
+  // 宽度回到与 1:1 小封面同总宽（calc + 2px 边框对齐）——试过主封面宽、
+  // 小封面+间距等方案均被否（2026-10-13 终版：对齐 1:1）
   btn.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
     flex-shrink:0;
-    width:calc((100% - 10px) / 3.35 + 10px);min-width:80px;
-    height:34px;padding:0 10px;
+    box-sizing:border-box;
+    width:calc((100% - 10px) / 3.35 + 2px);
+    height:34px;padding:0 4px;
     border:none;border-radius:4px;
     background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
     cursor:not-allowed;font-family:inherit;line-height:1;
