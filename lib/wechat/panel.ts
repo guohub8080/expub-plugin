@@ -319,21 +319,23 @@ export function createSidePanel(): PanelRefs {
   manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
   // 按钮行：唯一动作全宽（diff 已是必做环节，不需要第二颗按钮）
   const manualRow = document.createElement('div')
-  manualRow.style.cssText = `display:flex;align-items:stretch;`
+  manualRow.style.cssText = `display:flex;justify-content:flex-end;`
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入并保存'
   btnManualGo.title = '写入正文 → 调微信「保存为草稿」→ 自动产出两级改写报告（Diff 日志卡）'
+  // 与「一键导入」同款主按钮（34px 高、13px 字、自然宽）——全宽又矮的
+  // 版本被否（2026-10-13）
   btnManualGo.style.cssText = `
-    flex-shrink:0;height:28px;padding:0 14px;
+    display:inline-flex;align-items:center;justify-content:center;
+    flex-shrink:0;height:34px;padding:0 18px;
     border:none;border-radius:4px;
-    background:#07c160;color:#fff;font-size:12px;font-weight:500;
+    background:#07c160;color:#fff;font-size:13px;font-weight:500;
     cursor:pointer;font-family:inherit;line-height:1;
     transition:background .2s;
   `
   btnManualGo.onmouseenter = () => { btnManualGo.style.background = '#06ad56' }
   btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
-  btnManualGo.style.width = '100%'
   manualRow.appendChild(btnManualGo)
   // 折叠区自己的反馈区：导入 / 导入并 diff 的多步进度文案落这里
   const statusManual = document.createElement('div')
