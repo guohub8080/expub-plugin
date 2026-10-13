@@ -128,6 +128,9 @@ function lcsPairs(base: string[], post: string[]): Array<[number, number]> {
 interface AlignCtx {
   claimedBase: Set<ChildNode>
   claimedPost: Set<ChildNode>
+  /** 两文档根（body）——跨容器移动检测的全文档兜底池 */
+  baseRoot: Element
+  postRoot: Element
 }
 
 /** 元素全部后代（元素 + 文本），移动检测的候选池 */
@@ -161,6 +164,10 @@ function findMovedMatch(node: ChildNode, candidates: ChildNode[], claimed: Set<C
     if (c.tagName !== el.tagName) continue
     if (subtreeSig(c) === nodeSig) return c
     if (nodeText !== '' && normText(c.textContent ?? '') === nodeText) return c
+    // 无文本元素（img/svg 等）退化为仅同标签：属性在移动途中被改写时签名
+    // 必失配、文本兜底又不存在（2026-10-13 实测：img 被包进 span 且加了一
+    // 串属性 → 幻影删除）
+    if (nodeText === '') return c
   }
   return null
 }
@@ -233,22 +240,27 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     ctx.claimedPost.add(postItem.node)
     walkPair(baseItem.node, postItem.node, `${path} > ${childTagOf(baseItem.node)}[${baseItem.index}]`, events, ctx)
   }
-  const finalBase = restBase.filter((_, i) => !pairedBase.has(i))
-  const finalPost = restPost.filter((_, i) => !pairedPost.has(i))
+  const finalBase = restBase.filter((e, i) => !pairedBase.has(i) && !ctx.claimedBase.has(e.node))
+  const finalPost = restPost.filter((e, i) => !pairedPost.has(i) && !ctx.claimedPost.has(e.node))
   finalBase.forEach(({ node, index }, k) => {
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
-    const partner = finalPost[k]
-    if (partner == null) {
-      // 无配对：先查「移动/被包裹」——微信爱把元素挪进 span/section（实测：
-      // a 被包进 span，直接记删除是幻影，保存期又真删一次 = 两次死亡）。
-      // 在对方子树找未认领的同签名/同文本节点，找到则配对下钻（顺带拿到
-      // 移动途中的属性改写），找不到才是真删
-      const moved = findMovedMatch(node, descendantsOf(post), ctx.claimedPost)
+    // 元素残留先做移动检测（本子树 → 全文档两级——跨容器拎挪如嵌套列表被
+    // 提出_li_；找到则配对下钻，顺带拿到移动途中的属性改写）。文本不做
+    // 移动检测：文本留在原地被包一层是微信常态，位置配对（#text → span
+    // 标签改变）才是正确语义
+    if (node.nodeType === 1) {
+      let moved = findMovedMatch(node, descendantsOf(post), ctx.claimedPost)
+      if (moved == null && post !== ctx.postRoot) {
+        moved = findMovedMatch(node, descendantsOf(ctx.postRoot), ctx.claimedPost)
+      }
       if (moved != null) {
         ctx.claimedPost.add(moved)
         walkPair(node, moved, childPath, events, ctx)
         return
       }
+    }
+    const partner = finalPost[k]
+    if (partner == null) {
       events.push({ kind: 'tagRemoved', path: childPath, tag: node.nodeType === 3 ? '#text' : describe(node as Element) })
       return
     }
@@ -256,15 +268,20 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     ctx.claimedPost.add(partner.node)
     walkPair(node, partner.node, childPath, events, ctx)
   })
-  finalPost.forEach(({ node, index }, k) => {
-    if (k < finalBase.length) return // 已与 finalBase 配对处理
+  finalPost.forEach(({ node, index }) => {
+    // 只处理未被位置配对、也未被（任何层级的）移动检测认领的节点
+    if (ctx.claimedPost.has(node)) return
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
-    // 对称的移动检测：对方子树里有同签名/同文本的未认领节点 = 挪过来的
-    const moved = findMovedMatch(node, descendantsOf(base), ctx.claimedBase)
-    if (moved != null) {
-      ctx.claimedBase.add(moved)
-      walkPair(moved, node, childPath, events, ctx)
-      return
+    if (node.nodeType === 1) {
+      let moved = findMovedMatch(node, descendantsOf(base), ctx.claimedBase)
+      if (moved == null && base !== ctx.baseRoot) {
+        moved = findMovedMatch(node, descendantsOf(ctx.baseRoot), ctx.claimedBase)
+      }
+      if (moved != null) {
+        ctx.claimedBase.add(moved)
+        walkPair(moved, node, childPath, events, ctx)
+        return
+      }
     }
     events.push({ kind: 'tagAdded', path: childPath, tag: node.nodeType === 3 ? '#text' : describe(node as Element) })
   })
@@ -280,7 +297,12 @@ function collectStage(baselineHtml: string, afterHtml: string): StageDiff {
   const baseDoc = new DOMParser().parseFromString(baselineHtml, 'text/html')
   const postDoc = new DOMParser().parseFromString(afterHtml, 'text/html')
   const events: DiffEvent[] = []
-  walkPair(baseDoc.body, postDoc.body, 'body', events, { claimedBase: new Set(), claimedPost: new Set() })
+  walkPair(baseDoc.body, postDoc.body, 'body', events, {
+    claimedBase: new Set(),
+    claimedPost: new Set(),
+    baseRoot: baseDoc.body,
+    postRoot: postDoc.body,
+  })
   const counts: SaveDiffCounts = {
     tagAdded: events.filter((e) => e.kind === 'tagAdded').length,
     tagRemoved: events.filter((e) => e.kind === 'tagRemoved').length,
@@ -307,6 +329,35 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
   textChanged: a.textChanged + b.textChanged,
 })
 
+/** style 属性的声明级差异摘要：+ 新增 / − 剥离 / prop: old → new；
+ *  声明完全一致仅序列化格式不同时标「仅格式化」——整串对比被截断后根本
+ *  看不出改了什么（2026-10-13 复杂载荷实测） */
+function styleDeltaSummary(before: string, after: string): string {
+  const parse = (v: string): Map<string, string> => {
+    const map = new Map<string, string>()
+    for (const decl of v.split(';')) {
+      const d = decl.trim()
+      const colon = d.indexOf(':')
+      if (colon <= 0) continue
+      map.set(d.slice(0, colon).trim().toLowerCase(), d.slice(colon + 1).trim())
+    }
+    return map
+  }
+  const b = parse(before)
+  const a = parse(after)
+  const parts: string[] = []
+  for (const [k, v] of b) {
+    const afterV = a.get(k)
+    if (afterV == null) parts.push(`−${k}:${v}`)
+    else if (afterV !== v) parts.push(`${k}: ${v} → ${afterV}`)
+  }
+  for (const [k, v] of a) {
+    if (!b.has(k)) parts.push(`+${k}:${v}`)
+  }
+  if (parts.length === 0) return '仅序列化格式变化'
+  return clip(parts.join('；'), 100)
+}
+
 /** 明细分节：有事件的类别才出节（标签/属性/文本，逐条带路径） */
 function pushDetails(lines: string[], stage: StageDiff): void {
   const { counts, events } = stage
@@ -328,7 +379,13 @@ function pushDetails(lines: string[], stage: StageDiff): void {
   section('属性剥离', counts.attrRemoved, () =>
     events.filter((e) => e.kind === 'attrRemoved').map(e => `\`${(e as { name: string }).name}="${clip((e as { value: string }).value)}"\` @ ${(e as { path: string }).path}`))
   section('属性改值', counts.attrChanged, () =>
-    events.filter((e) => e.kind === 'attrChanged').map(e => `\`${(e as { name: string }).name}\`：\`${clip((e as { from: string }).from)}\` → \`${clip((e as { to: string }).to)}\` @ ${(e as { path: string }).path}`))
+    events.filter((e) => e.kind === 'attrChanged').map((e) => {
+      const { name, from, to, path } = e as { name: string; from: string; to: string; path: string }
+      const detail = name === 'style'
+        ? `\`${styleDeltaSummary(from, to)}\``
+        : `\`${clip(from)}\` → \`${clip(to)}\``
+      return `\`${name}\`：${detail} @ ${path}`
+    }))
   section('文本改动', counts.textChanged, () =>
     events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip((e as { from: string }).from, 40)}\` → \`${clip((e as { to: string }).to, 40)}\` @ ${(e as { path: string }).path}`))
 }
