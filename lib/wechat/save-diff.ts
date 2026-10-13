@@ -54,6 +54,11 @@ interface DiffEvent {
   loc?: string
   /** 新增/删除的相邻兄弟：「p ↔ h2」/「开头 ↔ section」——插在哪，一目了然 */
   between?: string
+  /** 节点 HTML 片段（新增/删除给节点本体；标签改变给前后两段）——直接
+   *  看到微信把它改成了什么样（2026-10-13「更详细」需求） */
+  html?: string
+  htmlFrom?: string
+  htmlTo?: string
 }
 
 interface StageDiff {
@@ -76,7 +81,7 @@ interface AlignCtx {
 }
 
 /** 报告里的值截断（超长样式串 / 长文本只给头尾） */
-const clip = (value: string, max = 60): string =>
+const clip = (value: string, max = 120): string =>
   value.length <= max ? value : `${value.slice(0, max)}…`
 
 /** 元素的可读描述：tag + #id / .首个class，便于报告里定位 */
@@ -218,7 +223,7 @@ function styleDeltaSummary(before: string, after: string): string {
     if (!b.has(k)) parts.push(`+${k}:${v}`)
   }
   if (parts.length === 0) return '仅序列化格式变化'
-  return clip(parts.join('；'), 100)
+  return clip(parts.join('；'), 160)
 }
 
 /** 递归对比一对节点（标签相同才下钻），差异写入 events。textCtx = 上方
@@ -232,17 +237,33 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
       const to = normText((postNode as Text).data)
       if (from !== to) events.push({ kind: 'textChanged', path, from, to, loc: textCtx })
     } else {
-      // 元素 ↔ 文本互换：按「标签改变」记
+      // 元素 ↔ 文本互换：按「标签改变」记（附前后片段）
       const from = baseIsText ? '#text' : describe(baseNode as Element)
       const to = postIsText ? '#text' : describe(postNode as Element)
-      events.push({ kind: 'tagChanged', path, from, to, loc: textCtx })
+      events.push({
+        kind: 'tagChanged',
+        path,
+        from,
+        to,
+        loc: textCtx,
+        htmlFrom: baseIsText ? `#text:${clip(normText((baseNode as Text).data), 60)}` : clip((baseNode as Element).outerHTML, 120),
+        htmlTo: postIsText ? `#text:${clip(normText((postNode as Text).data), 60)}` : clip((postNode as Element).outerHTML, 120),
+      })
     }
     return
   }
   const base = baseNode as Element
   const post = postNode as Element
   if (base.tagName !== post.tagName) {
-    events.push({ kind: 'tagChanged', path, from: describe(base), to: describe(post), loc: textCtx })
+    events.push({
+      kind: 'tagChanged',
+      path,
+      from: describe(base),
+      to: describe(post),
+      loc: textCtx,
+      htmlFrom: clip(base.outerHTML, 120),
+      htmlTo: clip(post.outerHTML, 120),
+    })
     return
   }
   // 本级事件的近文：优先本元素自己的直接文字（属性改在 p 上，「第二段」
@@ -257,7 +278,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     }
     return parts.join(' ')
   }
-  const evLoc = (() => { const t = ownTextOf(base) || ownTextOf(post); return t !== '' ? clip(t, 24) : textCtx })()
+  const evLoc = (() => { const t = ownTextOf(base) || ownTextOf(post); return t !== '' ? clip(t, 40) : textCtx })()
   // 属性对比（按名）：剥离 / 改值 / 新增
   const baseAttrs = new Map<string, string>()
   for (const name of base.getAttributeNames()) baseAttrs.set(name, defaultTo(base.getAttribute(name), ''))
@@ -351,7 +372,8 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
         path: childPath,
         tag: node.nodeType === 3 ? '#text' : describe(node as Element),
         between: betweenOf(baseKids, index),
-        loc: nodeLoc !== '' ? clip(nodeLoc, 24) : childCtx,
+        loc: nodeLoc !== '' ? clip(nodeLoc, 40) : childCtx,
+        html: node.nodeType === 3 ? `#text:${clip(nodeLoc, 60)}` : clip((node as Element).outerHTML, 160),
       })
       return
     }
@@ -380,7 +402,8 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
       path: childPath,
       tag: node.nodeType === 3 ? '#text' : describe(node as Element),
       between: betweenOf(postKids, index),
-      loc: nodeLoc !== '' ? clip(nodeLoc, 24) : childCtx,
+      loc: nodeLoc !== '' ? clip(nodeLoc, 40) : childCtx,
+      html: node.nodeType === 3 ? `#text:${clip(nodeLoc, 60)}` : clip((node as Element).outerHTML, 160),
     })
   })
 }
@@ -428,7 +451,7 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
 const locSuffix = (e: DiffEvent): string => {
   const parts: string[] = []
   if (e.between != null) parts.push(e.between)
-  if (e.loc != null && e.loc !== '') parts.push(`近文「${clip(e.loc, 24)}」`)
+  if (e.loc != null && e.loc !== '') parts.push(`近文「${clip(e.loc, 40)}」`)
   return parts.length > 0 ? `（${parts.join('，')}）` : ''
 }
 
@@ -442,12 +465,13 @@ function pushDetails(lines: string[], stage: StageDiff): void {
     for (const row of rows()) lines.push(`- ${row}`)
     lines.push('')
   }
+  // 标签事件附 HTML 片段（改写前后直接可见）
   section('标签新增', counts.tagAdded, () =>
-    events.filter((e) => e.kind === 'tagAdded').map(e => `\`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locSuffix(e)}`))
+    events.filter((e) => e.kind === 'tagAdded').map(e => `\`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locSuffix(e)} · 段：\`${defaultTo(e.html, '')}\``))
   section('标签删除', counts.tagRemoved, () =>
-    events.filter((e) => e.kind === 'tagRemoved').map(e => `\`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locSuffix(e)}`))
+    events.filter((e) => e.kind === 'tagRemoved').map(e => `\`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locSuffix(e)} · 段：\`${defaultTo(e.html, '')}\``))
   section('标签改变', counts.tagChanged, () =>
-    events.filter((e) => e.kind === 'tagChanged').map(e => `\`${defaultTo(e.from, '?')}\` → \`${defaultTo(e.to, '?')}\` @ ${e.path}${locSuffix(e)}`))
+    events.filter((e) => e.kind === 'tagChanged').map(e => `\`${defaultTo(e.from, '?')}\` → \`${defaultTo(e.to, '?')}\` @ ${e.path}${locSuffix(e)} · 改前：\`${defaultTo(e.htmlFrom, '')}\` 改后：\`${defaultTo(e.htmlTo, '')}\``))
   section('属性新增', counts.attrAdded, () =>
     events.filter((e) => e.kind === 'attrAdded').map(e => `\`${defaultTo(e.name, '?')}="${clip(defaultTo(e.value, ''))}"\` @ ${e.path}${locSuffix(e)}`))
   section('属性剥离', counts.attrRemoved, () =>
@@ -463,7 +487,7 @@ function pushDetails(lines: string[], stage: StageDiff): void {
       return `\`${name}\`：${detail} @ ${e.path}${locSuffix(e)}`
     }))
   section('文本改动', counts.textChanged, () =>
-    events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip(defaultTo(e.from, ''), 40)}\` → \`${clip(defaultTo(e.to, ''), 40)}\` @ ${e.path}${locSuffix(e)}`))
+    events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip(defaultTo(e.from, ''), 80)}\` → \`${clip(defaultTo(e.to, ''), 80)}\` @ ${e.path}${locSuffix(e)}`))
 }
 
 /** 主入口（两阶段）：「导入并保存」必做产出——基线 = 粘贴的源码。导入期 =
