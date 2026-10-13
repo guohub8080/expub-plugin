@@ -70,6 +70,10 @@ export interface PanelRefs {
   /** 导入并 diff：写入 → 调微信保存 → 两阶段改写报告（基线 = 粘贴源码，
    *  导入期 + 保存期清洗一屏看清） */
   btnManualDiff: HTMLButtonElement
+  /** 手动导入折叠区内的操作反馈（导入 / 导入并 diff 的进度与结果都落
+   *  这里——动作从哪发起反馈就在哪，落到上方通用反馈区会被折叠头隔断，
+   *  2026-10-13 用户定则） */
+  statusManual: HTMLDivElement
   bigShot: HTMLDivElement
   smallShot: HTMLDivElement
   bigEmpty: HTMLSpanElement
@@ -348,11 +352,16 @@ export function createSidePanel(): PanelRefs {
   manualRow.appendChild(manualHint)
   manualRow.appendChild(btnManualDiff)
   manualRow.appendChild(btnManualGo)
+  // 折叠区自己的反馈区：导入 / 导入并 diff 的多步进度文案落这里
+  const statusManual = document.createElement('div')
+  statusManual.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
+  setFeedback(statusManual, '')
   // 区块体：textarea + 提示/导入行，默认折叠
   const manualBody = document.createElement('div')
   manualBody.style.cssText = `display:none;flex-direction:column;gap:8px;padding-top:10px;`
   manualBody.appendChild(manualInput)
   manualBody.appendChild(manualRow)
+  manualBody.appendChild(statusManual)
   manualHead.onclick = () => {
     const open = manualBody.style.display !== 'none'
     manualBody.style.display = open ? 'none' : 'flex'
@@ -380,7 +389,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
-  return { panel, status, statusTools, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusTools, statusManual, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin

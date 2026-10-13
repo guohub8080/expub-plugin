@@ -123,8 +123,50 @@ function lcsPairs(base: string[], post: string[]): Array<[number, number]> {
   return pairs
 }
 
+/** 对齐上下文：两侧已被配对消费的节点（移动检测只看未认领的候选，
+ *  防止把已对账的节点再匹配给幻影） */
+interface AlignCtx {
+  claimedBase: Set<ChildNode>
+  claimedPost: Set<ChildNode>
+}
+
+/** 元素全部后代（元素 + 文本），移动检测的候选池 */
+function descendantsOf(el: Element): ChildNode[] {
+  const out: ChildNode[] = []
+  const walk = (node: Node): void => {
+    for (const child of node.childNodes) {
+      out.push(child)
+      if (child.nodeType === 1) walk(child)
+    }
+  }
+  walk(el)
+  return out
+}
+
+/** 在候选里找「同一个节点」：签名完全一致，或同标签 + 非空全文一致
+ *  （微信移动元素常顺带改属性——签名对不上，文本兜底） */
+function findMovedMatch(node: ChildNode, candidates: ChildNode[], claimed: Set<ChildNode>): ChildNode | null {
+  const isText = node.nodeType === 3
+  const nodeSig = subtreeSig(node)
+  const nodeText = isText ? normText((node as Text).data) : normText((node as Element).textContent ?? '')
+  for (const cand of candidates) {
+    if (claimed.has(cand)) continue
+    if (cand.nodeType !== node.nodeType) continue
+    if (isText) {
+      if (nodeText !== '' && normText((cand as Text).data) === nodeText) return cand
+      continue
+    }
+    const el = node as Element
+    const c = cand as Element
+    if (c.tagName !== el.tagName) continue
+    if (subtreeSig(c) === nodeSig) return c
+    if (nodeText !== '' && normText(c.textContent ?? '') === nodeText) return c
+  }
+  return null
+}
+
 /** 递归对比一对节点（标签相同才下钻），差异写入 events */
-function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events: DiffEvent[]): void {
+function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events: DiffEvent[], ctx: AlignCtx): void {
   const baseIsText = baseNode.nodeType === 3
   const postIsText = postNode.nodeType === 3
   if (baseIsText || postIsText) {
@@ -168,6 +210,12 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   const exactPairs = lcsPairs(baseKids.map(subtreeSig), postKids.map(subtreeSig))
   const usedBase = new Set(exactPairs.map(([bi]) => bi))
   const usedPost = new Set(exactPairs.map(([, pj]) => pj))
+  for (const [bi, pj] of exactPairs) {
+    const b = baseKids[bi]
+    const q = postKids[pj]
+    if (b != null) ctx.claimedBase.add(b)
+    if (q != null) ctx.claimedPost.add(q)
+  }
   const childTagOf = (node: ChildNode): string =>
     node.nodeType === 3 ? '#text' : (node as Element).tagName.toLowerCase()
   const restBase: Array<{ index: number; node: ChildNode }> = []
@@ -181,7 +229,9 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     const baseItem = restBase[bi]
     const postItem = restPost[pj]
     if (baseItem == null || postItem == null) continue
-    walkPair(baseItem.node, postItem.node, `${path} > ${childTagOf(baseItem.node)}[${baseItem.index}]`, events)
+    ctx.claimedBase.add(baseItem.node)
+    ctx.claimedPost.add(postItem.node)
+    walkPair(baseItem.node, postItem.node, `${path} > ${childTagOf(baseItem.node)}[${baseItem.index}]`, events, ctx)
   }
   const finalBase = restBase.filter((_, i) => !pairedBase.has(i))
   const finalPost = restPost.filter((_, i) => !pairedPost.has(i))
@@ -189,14 +239,33 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
     const partner = finalPost[k]
     if (partner == null) {
+      // 无配对：先查「移动/被包裹」——微信爱把元素挪进 span/section（实测：
+      // a 被包进 span，直接记删除是幻影，保存期又真删一次 = 两次死亡）。
+      // 在对方子树找未认领的同签名/同文本节点，找到则配对下钻（顺带拿到
+      // 移动途中的属性改写），找不到才是真删
+      const moved = findMovedMatch(node, descendantsOf(post), ctx.claimedPost)
+      if (moved != null) {
+        ctx.claimedPost.add(moved)
+        walkPair(node, moved, childPath, events, ctx)
+        return
+      }
       events.push({ kind: 'tagRemoved', path: childPath, tag: node.nodeType === 3 ? '#text' : describe(node as Element) })
       return
     }
-    walkPair(node, partner.node, childPath, events)
+    ctx.claimedBase.add(node)
+    ctx.claimedPost.add(partner.node)
+    walkPair(node, partner.node, childPath, events, ctx)
   })
   finalPost.forEach(({ node, index }, k) => {
     if (k < finalBase.length) return // 已与 finalBase 配对处理
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
+    // 对称的移动检测：对方子树里有同签名/同文本的未认领节点 = 挪过来的
+    const moved = findMovedMatch(node, descendantsOf(base), ctx.claimedBase)
+    if (moved != null) {
+      ctx.claimedBase.add(moved)
+      walkPair(moved, node, childPath, events, ctx)
+      return
+    }
     events.push({ kind: 'tagAdded', path: childPath, tag: node.nodeType === 3 ? '#text' : describe(node as Element) })
   })
 }
@@ -211,7 +280,7 @@ function collectStage(baselineHtml: string, afterHtml: string): StageDiff {
   const baseDoc = new DOMParser().parseFromString(baselineHtml, 'text/html')
   const postDoc = new DOMParser().parseFromString(afterHtml, 'text/html')
   const events: DiffEvent[] = []
-  walkPair(baseDoc.body, postDoc.body, 'body', events)
+  walkPair(baseDoc.body, postDoc.body, 'body', events, { claimedBase: new Set(), claimedPost: new Set() })
   const counts: SaveDiffCounts = {
     tagAdded: events.filter((e) => e.kind === 'tagAdded').length,
     tagRemoved: events.filter((e) => e.kind === 'tagRemoved').length,

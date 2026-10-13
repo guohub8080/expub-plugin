@@ -512,9 +512,10 @@ export default defineContentScript({
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusTools)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
-      // 小工具 tab 手动导入两键：直接导入 / 导入并 diff（两阶段报告）
-      refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.statusTools)
-      refs.btnManualDiff.onclick = () => void doManualImportDiff(refs.btnManualDiff, refs.manualInput, refs.statusTools)
+      // 小工具 tab 手动导入两键：直接导入 / 导入并 diff（两阶段报告）——
+      // 反馈落折叠区内自己的 statusManual（动作从哪发起反馈就在哪）
+      refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.statusManual)
+      refs.btnManualDiff.onclick = () => void doManualImportDiff(refs.btnManualDiff, refs.manualInput, refs.statusManual)
       setPanelRefs(refs)
       void refreshStatus(refs.btn)
     }
