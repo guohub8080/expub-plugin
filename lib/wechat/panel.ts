@@ -66,9 +66,13 @@ export interface PanelRefs {
   /** 草稿箱 tab 左下角的暗色「扔掉草稿」（常驻显示——曾按暂存有无联动
    *  显隐，用户无暂存时看不到灰字以为没做，2026-10-12 定则：常驻） */
   btnClearStash: HTMLButtonElement
-  /** 工具 tab 的手动导入粘贴框（textarea + 导入按钮，常驻于工具 tab） */
+  /** 小工具 tab 手动导入粘贴框（textarea + 两个导入按钮，常驻折叠区内） */
   manualInput: HTMLTextAreaElement
+  /** 直接导入（只写正文） */
   btnManualGo: HTMLButtonElement
+  /** 导入并 diff：写入 → 调微信保存 → 两阶段改写报告（基线 = 粘贴源码，
+   *  导入期 + 保存期清洗一屏看清） */
+  btnManualDiff: HTMLButtonElement
   bigShot: HTMLDivElement
   smallShot: HTMLDivElement
   bigEmpty: HTMLSpanElement
@@ -326,6 +330,20 @@ export function createSidePanel(): PanelRefs {
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入'
+  // 导入并 diff = 导入 + 保存 + 两阶段改写报告（次级样式与主按钮区分）
+  const btnManualDiff = document.createElement('button')
+  btnManualDiff.type = 'button'
+  btnManualDiff.textContent = '导入并 diff'
+  btnManualDiff.title = '写入正文 → 调微信「保存为草稿」→ 对比两级改写（导入期：源码 → 现态；保存期：现态 → 保存后），Markdown 报告复制到剪贴板'
+  btnManualDiff.style.cssText = `
+    flex-shrink:0;height:28px;padding:0 10px;
+    border:1px solid #dcdcdc;border-radius:4px;
+    background:#fff;color:#666;font-size:12px;font-weight:500;
+    cursor:pointer;font-family:inherit;line-height:1;
+    transition:border-color .2s,color .2s;
+  `
+  btnManualDiff.onmouseenter = () => { btnManualDiff.style.borderColor = '#07c160'; btnManualDiff.style.color = '#07c160' }
+  btnManualDiff.onmouseleave = () => { btnManualDiff.style.borderColor = '#dcdcdc'; btnManualDiff.style.color = '#666' }
   btnManualGo.style.cssText = `
     flex-shrink:0;height:28px;padding:0 14px;
     border:none;border-radius:4px;
@@ -336,6 +354,7 @@ export function createSidePanel(): PanelRefs {
   btnManualGo.onmouseenter = () => { btnManualGo.style.background = '#06ad56' }
   btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
   manualRow.appendChild(manualHint)
+  manualRow.appendChild(btnManualDiff)
   manualRow.appendChild(btnManualGo)
   // 区块体：textarea + 提示/导入行，默认折叠
   const manualBody = document.createElement('div')
@@ -370,7 +389,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
-  return { panel, status, statusTools, btnSaveDiff, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusTools, btnSaveDiff, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin

@@ -36,7 +36,7 @@ import {
   writeBody,
   clearBody,
 } from '@lib/wechat/editor'
-import { diffHtmlToReport } from '@lib/wechat/save-diff'
+import { diffHtmlToReport, twoStageDiffReport } from '@lib/wechat/save-diff'
 import {
   extractBgUrl,
   probeImageAspect,
@@ -345,6 +345,83 @@ export default defineContentScript({
       }
     }
 
+    /** 导入并 diff：直接导入 + 保存 + 两阶段改写报告——基线是**粘贴的源码**，
+     *  导入期（set_content 输入管线）与保存期（保存管线）的清洗一屏看清
+     *  （「保存并 diff」看不见导入期清洗——它的基线是导入后现态） */
+    async function doManualImportDiff(goBtn: HTMLButtonElement, input: HTMLTextAreaElement, status: HTMLDivElement) {
+      const original = goBtn.textContent
+      const sourceHtml = extractBodyHtml(input.value)
+      if (sourceHtml === '') {
+        setFeedback(status, '粘贴内容为空：先在文本框贴入正文 HTML', '#C62828')
+        input.focus()
+        return
+      }
+      try {
+        goBtn.textContent = '导入中…'
+        goBtn.disabled = true
+        if (!(await waitForStableDoc())) {
+          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
+          return
+        }
+        // 1. 写入正文（与「导入」同一引擎）
+        await writeBody(sourceHtml)
+        // 2. 等导入后现态稳定（导入期规范化完成）
+        setFeedback(status, '已导入，等待编辑器规范化稳定…', '#1976D2')
+        let afterImport = ''
+        for (let i = 0; i < 8; i++) {
+          await delay(600)
+          const cur = await getEditorHtml()
+          if (cur !== '' && cur === afterImport) break
+          if (cur !== '') afterImport = cur
+        }
+        if (afterImport === '') {
+          setFeedback(status, '导入后读取正文失败——报告中止（内容已写入）', '#C62828')
+          return
+        }
+        // 3. 调微信保存
+        setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
+        const outcome = await triggerWechatSave()
+        if (outcome === 'no-button') {
+          setFeedback(status, '没找到「保存为草稿」按钮——报告中止（内容已导入未保存）', '#C62828')
+          setTimeout(() => { setFeedback(status, '') }, 4000)
+          return
+        }
+        // 4. 等保存后现态稳定
+        setFeedback(status, '保存已触发，等待保存后内容稳定…', '#1976D2')
+        let afterSave = ''
+        for (let i = 0; i < 8; i++) {
+          await delay(600)
+          const cur = await getEditorHtml()
+          if (cur !== '' && cur === afterSave) break
+          if (cur !== '') afterSave = cur
+        }
+        if (afterSave === '') {
+          setFeedback(status, '保存后读取正文失败——报告中止', '#C62828')
+          return
+        }
+        // 5. 两阶段报告：导入期（源码→现态）+ 保存期（现态→保存后）
+        const report = twoStageDiffReport(sourceHtml, afterImport, afterSave)
+        const importTotal = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
+          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
+        const note = outcome === 'saved' ? '' : '；未捕获到保存成功提示，结果仅供参考'
+        const copied = await copyToClipboard(report.markdown)
+        if (copied) {
+          setFeedback(status, `✓ 两阶段报告已复制（导入期 + 保存期共 ${importTotal} 处改写${note}）——明细见剪贴板`, '#2E7D32')
+          console.info('[expubgo-manual-diff] 报告已复制', report.markdown.slice(0, 500))
+        } else {
+          setFeedback(status, '报告已生成但剪贴板写入失败（页面失去焦点？重试一次）', '#C62828')
+          console.info('[expubgo-manual-diff] 完整报告', report.markdown)
+        }
+        setTimeout(() => { setFeedback(status, '') }, 6000)
+      } catch (err) {
+        console.error('[expubgo-manual-diff]', err)
+        setFeedback(status, `导入并 diff 失败：${(err as Error).message}`, '#C62828')
+      } finally {
+        goBtn.textContent = original
+        goBtn.disabled = false
+      }
+    }
+
     /** 复制文本到剪贴板：优先 navigator.clipboard（面板按钮点击自带用户激活），
      *  回退 execCommand + 离屏 textarea（旧环境/权限受限场景） */
     async function copyToClipboard(text: string): Promise<boolean> {
@@ -493,8 +570,9 @@ export default defineContentScript({
       refs.btnSaveDiff.onclick = () => void doSaveAndDiff(refs.statusTools)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
-      // 工具 tab 的手动导入：tab 切换即显隐（无展开/收起），粘贴即用
+      // 小工具 tab 手动导入两键：直接导入 / 导入并 diff（两阶段报告）
       refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.statusTools)
+      refs.btnManualDiff.onclick = () => void doManualImportDiff(refs.btnManualDiff, refs.manualInput, refs.statusTools)
       setPanelRefs(refs)
       void refreshStatus(refs.btn)
     }

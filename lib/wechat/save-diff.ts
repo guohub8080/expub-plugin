@@ -68,13 +68,22 @@ function comparableKids(el: Element): ChildNode[] {
   })
 }
 
-/** 子树签名：文本 = 归一后内容；元素 = outerHTML（同一棵子树序列化一致） */
+/** 子树签名（一级锚）：文本 = 归一后内容；元素 = outerHTML——配上的
+ *  子树完全相同，可整块跳过（也是增删误判的防错锚） */
 function subtreeSig(node: ChildNode): string {
   if (node.nodeType === 3) return `#text:${normText((node as Text).data)}`
   return (node as Element).outerHTML
 }
 
-/** 经典 LCS 配对（按子树签名相等），O(n·m)——每层子节点数有限，够用 */
+/** 对齐键（二级锚）：标签名。一级精确锚的剩余项里，同一逻辑元素一改
+ *  属性签名就变——标签锚让同标签的属性/深层改写照样配对下钻（2026-10-13
+ *  两阶段 E2E 实测：纯精确锚在顶层无相同子树时整排错位成假 tagChanged） */
+function alignKey(node: ChildNode): string {
+  if (node.nodeType === 3) return `#text:${normText((node as Text).data)}`
+  return (node as Element).tagName.toLowerCase()
+}
+
+/** 经典 LCS 配对（按对齐键相等），O(n·m)——每层子节点数有限，够用 */
 function lcsPairs(base: string[], post: string[]): Array<[number, number]> {
   const n = base.length
   const m = post.length
@@ -150,39 +159,55 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   for (const [name, value] of postAttrs) {
     if (!baseAttrs.has(name)) events.push({ kind: 'attrAdded', path, name, value })
   }
-  // 子节点：LCS 对齐跳过相同子树，残留按序配对递归，多余记增删——文本
-  // 差异由文本节点配对精确产出（元素层不再汇总对比，避免重复计费）
+  // 子节点对齐（两级）：一级 = 子树签名（outerHTML）LCS——配上的完全相同，
+  // 整块跳过；二级 = 剩余项按标签 LCS 配对下钻对比（配对 ≠ 相同，必须比）；
+  // 二级剩余按序互配（标签不同记「标签改变」），多余记增删。文本差异由
+  // 文本节点配对精确产出（元素层不汇总对比，避免重复计费）
   const baseKids = comparableKids(base)
   const postKids = comparableKids(post)
-  const baseSigs = baseKids.map(subtreeSig)
-  const postSigs = postKids.map(subtreeSig)
-  const pairs = lcsPairs(baseSigs, postSigs)
-  const matchedBase = new Set(pairs.map(([bi]) => bi))
-  const matchedPost = new Set(pairs.map(([, pj]) => pj))
-  const restBase: Array<{ index: number; node: ChildNode }> = []
-  baseKids.forEach((node, index) => { if (!matchedBase.has(index)) restBase.push({ index, node }) })
-  const restPost: Array<{ index: number; node: ChildNode }> = []
-  postKids.forEach((node, index) => { if (!matchedPost.has(index)) restPost.push({ index, node }) })
+  const exactPairs = lcsPairs(baseKids.map(subtreeSig), postKids.map(subtreeSig))
+  const usedBase = new Set(exactPairs.map(([bi]) => bi))
+  const usedPost = new Set(exactPairs.map(([, pj]) => pj))
   const childTagOf = (node: ChildNode): string =>
     node.nodeType === 3 ? '#text' : (node as Element).tagName.toLowerCase()
-  restBase.forEach(({ node, index }, k) => {
+  const restBase: Array<{ index: number; node: ChildNode }> = []
+  baseKids.forEach((node, index) => { if (!usedBase.has(index)) restBase.push({ index, node }) })
+  const restPost: Array<{ index: number; node: ChildNode }> = []
+  postKids.forEach((node, index) => { if (!usedPost.has(index)) restPost.push({ index, node }) })
+  const tagPairs = lcsPairs(restBase.map((e) => alignKey(e.node)), restPost.map((e) => alignKey(e.node)))
+  const pairedBase = new Set(tagPairs.map(([bi]) => bi))
+  const pairedPost = new Set(tagPairs.map(([, pj]) => pj))
+  for (const [bi, pj] of tagPairs) {
+    const baseItem = restBase[bi]
+    const postItem = restPost[pj]
+    if (baseItem == null || postItem == null) continue
+    walkPair(baseItem.node, postItem.node, `${path} > ${childTagOf(baseItem.node)}[${baseItem.index}]`, events)
+  }
+  const finalBase = restBase.filter((_, i) => !pairedBase.has(i))
+  const finalPost = restPost.filter((_, i) => !pairedPost.has(i))
+  finalBase.forEach(({ node, index }, k) => {
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
-    const partner = restPost[k]
+    const partner = finalPost[k]
     if (partner == null) {
       events.push({ kind: 'tagRemoved', path: childPath, tag: node.nodeType === 3 ? '#text' : describe(node as Element) })
       return
     }
     walkPair(node, partner.node, childPath, events)
   })
-  restPost.forEach(({ node, index }, k) => {
-    if (k < restBase.length) return // 已与 restBase 配对处理
+  finalPost.forEach(({ node, index }, k) => {
+    if (k < finalBase.length) return // 已与 finalBase 配对处理
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
     events.push({ kind: 'tagAdded', path: childPath, tag: node.nodeType === 3 ? '#text' : describe(node as Element) })
   })
 }
 
-/** 主入口：两份正文 HTML → Markdown 报告 + 分类计数 */
-export function diffHtmlToReport(baselineHtml: string, afterHtml: string): SaveDiffReport {
+interface StageDiff {
+  counts: SaveDiffCounts
+  events: DiffEvent[]
+}
+
+/** 单阶段收集：两份正文 HTML → 事件与计数 */
+function collectStage(baselineHtml: string, afterHtml: string): StageDiff {
   const baseDoc = new DOMParser().parseFromString(baselineHtml, 'text/html')
   const postDoc = new DOMParser().parseFromString(afterHtml, 'text/html')
   const events: DiffEvent[] = []
@@ -196,33 +221,29 @@ export function diffHtmlToReport(baselineHtml: string, afterHtml: string): SaveD
     attrChanged: events.filter((e) => e.kind === 'attrChanged').length,
     textChanged: events.filter((e) => e.kind === 'textChanged').length,
   }
-  const total = counts.tagAdded + counts.tagRemoved + counts.tagChanged
-    + counts.attrAdded + counts.attrRemoved + counts.attrChanged + counts.textChanged
-  const lines: string[] = []
-  lines.push('# 微信保存改写报告')
-  lines.push('')
-  lines.push(`- 基线：保存前编辑器现态（${baselineHtml.length} 字符）`)
-  lines.push(`- 对比：保存后编辑器现态（${afterHtml.length} 字符）`)
-  lines.push(`- 结论：${total === 0 ? '保存前后内容一致——微信未改写，或改写未反映到编辑器现态' : `检测到 ${total} 处改写`}`)
-  lines.push('')
-  if (total === 0) {
-    return { markdown: lines.join('\n'), counts }
-  }
-  lines.push('## 总览')
-  lines.push('')
-  lines.push('| 类别 | 数量 |')
-  lines.push('| --- | --- |')
-  lines.push(`| 标签新增 | ${counts.tagAdded} |`)
-  lines.push(`| 标签删除 | ${counts.tagRemoved} |`)
-  lines.push(`| 标签改变 | ${counts.tagChanged} |`)
-  lines.push(`| 属性新增 | ${counts.attrAdded} |`)
-  lines.push(`| 属性剥离 | ${counts.attrRemoved} |`)
-  lines.push(`| 属性改值 | ${counts.attrChanged} |`)
-  lines.push(`| 文本改动 | ${counts.textChanged} |`)
-  lines.push('')
+  return { counts, events }
+}
+
+const totalOf = (c: SaveDiffCounts): number =>
+  c.tagAdded + c.tagRemoved + c.tagChanged
+  + c.attrAdded + c.attrRemoved + c.attrChanged + c.textChanged
+
+const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
+  tagAdded: a.tagAdded + b.tagAdded,
+  tagRemoved: a.tagRemoved + b.tagRemoved,
+  tagChanged: a.tagChanged + b.tagChanged,
+  attrAdded: a.attrAdded + b.attrAdded,
+  attrRemoved: a.attrRemoved + b.attrRemoved,
+  attrChanged: a.attrChanged + b.attrChanged,
+  textChanged: a.textChanged + b.textChanged,
+})
+
+/** 明细分节：有事件的类别才出节（标签/属性/文本，逐条带路径） */
+function pushDetails(lines: string[], stage: StageDiff): void {
+  const { counts, events } = stage
   const section = (title: string, count: number, rows: () => string[]): void => {
     if (count === 0) return
-    lines.push(`## ${title}（${count}）`)
+    lines.push(`### ${title}（${count}）`)
     lines.push('')
     for (const row of rows()) lines.push(`- ${row}`)
     lines.push('')
@@ -241,5 +262,73 @@ export function diffHtmlToReport(baselineHtml: string, afterHtml: string): SaveD
     events.filter((e) => e.kind === 'attrChanged').map(e => `\`${(e as { name: string }).name}\`：\`${clip((e as { from: string }).from)}\` → \`${clip((e as { to: string }).to)}\` @ ${(e as { path: string }).path}`))
   section('文本改动', counts.textChanged, () =>
     events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip((e as { from: string }).from, 40)}\` → \`${clip((e as { to: string }).to, 40)}\` @ ${(e as { path: string }).path}`))
-  return { markdown: lines.join('\n'), counts }
+}
+
+/** 主入口（单阶段）：「保存并 diff」按钮用——基线 = 保存前编辑器现态 */
+export function diffHtmlToReport(baselineHtml: string, afterHtml: string): SaveDiffReport {
+  const stage = collectStage(baselineHtml, afterHtml)
+  const total = totalOf(stage.counts)
+  const lines: string[] = []
+  lines.push('# 微信保存改写报告')
+  lines.push('')
+  lines.push(`- 基线：保存前编辑器现态（${baselineHtml.length} 字符）`)
+  lines.push(`- 对比：保存后编辑器现态（${afterHtml.length} 字符）`)
+  lines.push(`- 结论：${total === 0 ? '保存前后内容一致——微信未改写，或改写未反映到编辑器现态' : `检测到 ${total} 处改写`}`)
+  lines.push('')
+  if (total === 0) {
+    return { markdown: lines.join('\n'), counts: stage.counts }
+  }
+  lines.push('## 总览')
+  lines.push('')
+  lines.push('| 类别 | 数量 |')
+  lines.push('| --- | --- |')
+  lines.push(`| 标签新增 | ${stage.counts.tagAdded} |`)
+  lines.push(`| 标签删除 | ${stage.counts.tagRemoved} |`)
+  lines.push(`| 标签改变 | ${stage.counts.tagChanged} |`)
+  lines.push(`| 属性新增 | ${stage.counts.attrAdded} |`)
+  lines.push(`| 属性剥离 | ${stage.counts.attrRemoved} |`)
+  lines.push(`| 属性改值 | ${stage.counts.attrChanged} |`)
+  lines.push(`| 文本改动 | ${stage.counts.textChanged} |`)
+  lines.push('')
+  lines.push('## 明细')
+  lines.push('')
+  pushDetails(lines, stage)
+  return { markdown: lines.join('\n'), counts: stage.counts }
+}
+
+/** 主入口（两阶段）：「导入并 diff」用——基线 = 粘贴的源码。导入期 =
+ *  源码 → 导入后现态（set_content 输入管线的清洗，此前对「保存并 diff」
+ *  不可见的盲区）；保存期 = 现态 → 保存后（保存管线清洗）。两段各自
+ *  总览与明细，计数合并返回给反馈行。 */
+export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, afterSaveHtml: string): SaveDiffReport {
+  const importStage = collectStage(sourceHtml, afterImportHtml)
+  const saveStage = collectStage(afterImportHtml, afterSaveHtml)
+  const importTotal = totalOf(importStage.counts)
+  const saveTotal = totalOf(saveStage.counts)
+  const lines: string[] = []
+  lines.push('# 微信导入 + 保存改写报告')
+  lines.push('')
+  lines.push(`- 导入源：手动粘贴的源码（${sourceHtml.length} 字符）`)
+  lines.push(`- 导入后：编辑器现态（${afterImportHtml.length} 字符）`)
+  lines.push(`- 保存后：编辑器现态（${afterSaveHtml.length} 字符）`)
+  lines.push(`- 结论：导入期 ${importTotal} 处改写、保存期 ${saveTotal} 处改写`)
+  lines.push('')
+  lines.push('## 总览')
+  lines.push('')
+  lines.push('| 阶段 | 标签新增 | 标签删除 | 标签改变 | 属性新增 | 属性剥离 | 属性改值 | 文本改动 |')
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |')
+  const row = (name: string, c: SaveDiffCounts): string =>
+    `| ${name} | ${c.tagAdded} | ${c.tagRemoved} | ${c.tagChanged} | ${c.attrAdded} | ${c.attrRemoved} | ${c.attrChanged} | ${c.textChanged} |`
+  lines.push(row('导入期', importStage.counts))
+  lines.push(row('保存期', saveStage.counts))
+  lines.push('')
+  lines.push('## 导入期明细（源码 → 编辑器现态）')
+  lines.push('')
+  if (importTotal === 0) lines.push('- 导入未改写内容', '')
+  else pushDetails(lines, importStage)
+  lines.push('## 保存期明细（现态 → 保存后）')
+  lines.push('')
+  if (saveTotal === 0) lines.push('- 保存未改写内容', '')
+  else pushDetails(lines, saveStage)
+  return { markdown: lines.join('\n'), counts: sumCounts(importStage.counts, saveStage.counts) }
 }
