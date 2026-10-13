@@ -341,14 +341,27 @@ export async function clearBody(): Promise<'jsapi' | 'lock'> {
 
 /** 写入正文：首选 = 编辑器 JSAPI set_content（走编辑器自身管线的整体替换
     ——完全无攻防）；回退 = DOM 路线武装代码锁（直写 + 补写 + 保存钩子）。 */
-export async function writeBody(html: string): Promise<'jsapi' | 'lock'> {
+/** writeBody 结果：route = 实际写入路线；jsapiError = JSAPI 在位但被明确
+ *  拒绝时的错误原文（导入门禁——如「不允许导入非微信的xx」，2026-10-13
+ *  实测曾被静默滑落到 DOM 回退被吞掉）。回退路线会绕过门禁，调用方必须
+ *  如实展示此错误，不能装作没发生 */
+export interface WriteBodyOutcome {
+  route: 'jsapi' | 'lock'
+  jsapiError?: string
+}
+
+export async function writeBody(html: string): Promise<WriteBodyOutcome> {
   disarmStrictLock()
   if (await editorJsapiReady()) {
     const result = await invokeMpEditorApi('mp_editor_set_content', { content: html }, 8000)
-    if (result.ok) return 'jsapi'
+    if (result.ok) return { route: 'jsapi' }
+    // JSAPI 在位但明确拒绝（≠ 不可用）：记录原文后仍走回退，错误交调用方展示
+    console.warn('[expubgo-import] set_content 被拒，转 DOM+代码锁回退：', result.error)
+    armStrictLock(html)
+    return { route: 'lock', jsapiError: defaultTo(result.error, '未知错误') }
   }
   armStrictLock(html)
-  return 'lock'
+  return { route: 'lock' }
 }
 
 /** 读编辑器当前全部正文 HTML：JSAPI mp_editor_get_content 优先（与保存

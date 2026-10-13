@@ -75,6 +75,10 @@ export interface PanelRefs {
    *  这里——动作从哪发起反馈就在哪，落到上方通用反馈区会被折叠头隔断，
    *  2026-10-13 用户定则） */
   statusManual: HTMLDivElement
+  /** 改写报告阅读区（readonly textarea）：光复制到剪贴板没法直接看，
+   *  报告生成后在此可读可选中复制，2026-10-13 用户定则 */
+  reportBox: HTMLDivElement
+  reportView: HTMLTextAreaElement
   bigShot: HTMLDivElement
   smallShot: HTMLDivElement
   bigEmpty: HTMLSpanElement
@@ -358,12 +362,29 @@ export function createSidePanel(): PanelRefs {
   const statusManual = document.createElement('div')
   statusManual.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
   setFeedback(statusManual, '')
+  // 改写报告阅读区：默认隐藏，首次生成报告后出现
+  const reportBox = document.createElement('div')
+  reportBox.style.cssText = `display:none;flex-direction:column;`
+  const reportLabel = document.createElement('div')
+  reportLabel.style.cssText = `font-size:11px;color:#999;margin-bottom:4px;`
+  reportLabel.textContent = '改写报告（可选中复制）'
+  const reportView = document.createElement('textarea')
+  reportView.readOnly = true
+  reportView.style.cssText = `
+    width:100%;box-sizing:border-box;height:220px;resize:vertical;
+    border:1px solid #e3e3e3;border-radius:4px;padding:8px;background:#fafafa;
+    font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;
+    font-size:11px;line-height:1.5;color:#333;outline:none;
+  `
+  reportBox.appendChild(reportLabel)
+  reportBox.appendChild(reportView)
   // 区块体：textarea + 提示/导入行，默认折叠
   const manualBody = document.createElement('div')
   manualBody.style.cssText = `display:none;flex-direction:column;gap:8px;padding-top:10px;`
   manualBody.appendChild(manualInput)
   manualBody.appendChild(manualRow)
   manualBody.appendChild(statusManual)
+  manualBody.appendChild(reportBox)
   manualHead.onclick = () => {
     const open = manualBody.style.display !== 'none'
     manualBody.style.display = open ? 'none' : 'flex'
@@ -391,7 +412,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
-  return { panel, status, statusTools, statusManual, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusTools, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin

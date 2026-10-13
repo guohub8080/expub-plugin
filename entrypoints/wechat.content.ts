@@ -207,9 +207,13 @@ export default defineContentScript({
         }
 
         // 1. 先正文：JSAPI set_content = 走编辑器自身管线的整体替换
-        //   （回退：DOM 路线直写 + 代码锁）
+        //   （回退：DOM 路线直写 + 代码锁；JSAPI 被拒时如实展示错误原文）
+        let jsapiWarn = ''
         if (html) {
-          await writeBody(html)
+          const outcome = await writeBody(html)
+          if (outcome.jsapiError != null) {
+            jsapiWarn = `<br><span style="color:#B26A00;">⚠ 微信导入接口拒绝：${outcome.jsapiError}（已走 DOM 直写回退）</span>`
+          }
           filled.push('正文')
         } else {
           missed.push('正文')
@@ -282,7 +286,7 @@ export default defineContentScript({
         // 按钮才是显式清除
 
         const missedTip = missed.length ? `<br><span style="color:#C62828;">未填充：${missed.join('、')}</span>` : ''
-        setFeedback(status, `已导入${filled.join('、')}${missedTip}`, '#2E7D32', true)
+        setFeedback(status, `已导入${filled.join('、')}${missedTip}${jsapiWarn}`, '#2E7D32', true)
         btn.textContent = '✓ 已导入'
         btn.style.background = '#2E7D32'
 
@@ -333,18 +337,23 @@ export default defineContentScript({
           setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
           return
         }
-        await writeBody(html)
+        const wOutcome = await writeBody(html)
+        // JSAPI 被拒（导入门禁）如实展示——回退绕过了门禁，不能装作没发生
+        const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
+        if (wOutcome.jsapiError != null) {
+          setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退`, '#B26A00')
+        }
         // 粘贴内容刻意保留（可反复导入，与暂存同哲学）；要清空自己删
         setFeedback(status, '已导入，正在调「保存为草稿」…', '#1976D2')
         console.info('[expubgo-manual] 手动导入正文完成', `${html.length} 字符`)
         await delay(300) // 写入落定的小缓冲
         const outcome = await triggerWechatSave()
         if (outcome === 'no-button') {
-          setFeedback(status, '✓ 已导入正文；但没找到「保存为草稿」按钮，请手动保存', '#B26A00')
+          setFeedback(status, `✓ 已导入正文；但没找到「保存为草稿」按钮，请手动保存${rejectNote}`, '#B26A00')
         } else if (outcome === 'saved') {
-          setFeedback(status, '✓ 已导入并保存（标题 / 摘要 / 封面不受影响）', '#2E7D32')
+          setFeedback(status, `✓ 已导入并保存（标题 / 摘要 / 封面不受影响）${rejectNote}`, '#2E7D32')
         } else {
-          setFeedback(status, '✓ 已导入，保存已触发（未捕获成功提示，可自行确认）', '#2E7D32')
+          setFeedback(status, `✓ 已导入，保存已触发（未捕获成功提示，可自行确认）${rejectNote}`, '#2E7D32')
         }
         setTimeout(() => { setFeedback(status, '') }, 4000)
       } catch (err) {
@@ -374,8 +383,12 @@ export default defineContentScript({
           setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
           return
         }
-        // 1. 写入正文（与「导入」同一引擎）
-        await writeBody(sourceHtml)
+        // 1. 写入正文（与「导入并保存」同一引擎；JSAPI 被拒如实展示——
+        //    DOM 回退绕过导入门禁，之后的保存/diff 结果正好看门禁的下一道坎）
+        const wOutcome = await writeBody(sourceHtml)
+        if (wOutcome.jsapiError != null) {
+          setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退，继续保存与对比`, '#B26A00')
+        }
         // 2. 等导入后现态稳定（导入期规范化完成）
         setFeedback(status, '已导入，等待编辑器规范化稳定…', '#1976D2')
         let afterImport = ''
@@ -415,12 +428,18 @@ export default defineContentScript({
         const importTotal = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
           + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
         const note = outcome === 'saved' ? '' : '；未捕获到保存成功提示，结果仅供参考'
+        // 报告进折叠区内的阅读区（可直接看、可选中复制），剪贴板照旧
+        const panelRefsNow = getPanelRefs()
+        if (panelRefsNow != null) {
+          panelRefsNow.reportBox.style.display = 'flex'
+          panelRefsNow.reportView.value = report.markdown
+        }
         const copied = await copyToClipboard(report.markdown)
         if (copied) {
-          setFeedback(status, `✓ 两阶段报告已复制（导入期 + 保存期共 ${importTotal} 处改写${note}）——明细见剪贴板`, '#2E7D32')
+          setFeedback(status, `✓ 报告已复制并显示在下方（共 ${importTotal} 处改写${note}）`, '#2E7D32')
           console.info('[expubgo-manual-diff] 报告已复制', report.markdown.slice(0, 500))
         } else {
-          setFeedback(status, '报告已生成但剪贴板写入失败（页面失去焦点？重试一次）', '#C62828')
+          setFeedback(status, '报告已显示在下方（剪贴板写入失败，可手动选中复制）', '#2E7D32')
           console.info('[expubgo-manual-diff] 完整报告', report.markdown)
         }
         setTimeout(() => { setFeedback(status, '') }, 6000)
