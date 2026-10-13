@@ -316,59 +316,12 @@ export default defineContentScript({
       return bodyHtml !== '' ? bodyHtml : text
     }
 
-    /** 手动导入（粘贴版）：粘贴框里的 HTML 直接写入正文并调微信「保存为
-        草稿」——不经暂存，与一键导入共用同一写入引擎（JSAPI set_content
-        优先 / DOM+代码锁回退）。只填正文：标题/摘要/封面是微信独立字段，
-        仍走一键导入。保存并入导入动作（2026-10-13 用户定则：纯导入不保
-        存，刷新就丢） */
+    /** 手动导入（粘贴版，单按钮全流程）：粘贴框 HTML → 写入正文 → 调微信
+        「保存为草稿」→ 两阶段改写报告**必做**（2026-10-13 用户定则：保存与
+        diff 都是必要环节，不再分两个按钮；报告落「Diff日志」折叠区）。
+        基线 = 粘贴源码——导入期（set_content 门口清洗）与保存期清洗一屏
+        看清。与一键导入共用写入引擎（JSAPI 优先 / DOM+代码锁回退） */
     async function doManualImport(goBtn: HTMLButtonElement, input: HTMLTextAreaElement, status: HTMLDivElement) {
-      const original = goBtn.textContent
-      const html = extractBodyHtml(input.value)
-      if (html === '') {
-        setFeedback(status, '粘贴内容为空：先在文本框贴入正文 HTML', '#C62828')
-        input.focus()
-        return
-      }
-      try {
-        goBtn.textContent = '导入中…'
-        goBtn.disabled = true
-        // 分片初始化未稳时动手会被还在灌入的分片淹没（与一键导入同坑）
-        if (!(await waitForStableDoc())) {
-          setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
-          return
-        }
-        const wOutcome = await writeBody(html)
-        // JSAPI 被拒（导入门禁）如实展示——回退绕过了门禁，不能装作没发生
-        const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
-        if (wOutcome.jsapiError != null) {
-          setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退`, '#B26A00')
-        }
-        // 粘贴内容刻意保留（可反复导入，与暂存同哲学）；要清空自己删
-        setFeedback(status, '已导入，正在调「保存为草稿」…', '#1976D2')
-        console.info('[expubgo-manual] 手动导入正文完成', `${html.length} 字符`)
-        await delay(300) // 写入落定的小缓冲
-        const outcome = await triggerWechatSave()
-        if (outcome === 'no-button') {
-          setFeedback(status, `✓ 已导入正文；但没找到「保存为草稿」按钮，请手动保存${rejectNote}`, '#B26A00')
-        } else if (outcome === 'saved') {
-          setFeedback(status, `✓ 已导入并保存（标题 / 摘要 / 封面不受影响）${rejectNote}`, '#2E7D32')
-        } else {
-          setFeedback(status, `✓ 已导入，保存已触发（未捕获成功提示，可自行确认）${rejectNote}`, '#2E7D32')
-        }
-        setTimeout(() => { setFeedback(status, '') }, 4000)
-      } catch (err) {
-        console.error('[expubgo-manual]', err)
-        setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')
-      } finally {
-        goBtn.textContent = original
-        goBtn.disabled = false
-      }
-    }
-
-    /** 导入并 diff：直接导入 + 保存 + 两阶段改写报告——基线是**粘贴的源码**，
-     *  导入期（set_content 输入管线）与保存期（保存管线）的清洗一屏看清
-     *  （「保存并 diff」看不见导入期清洗——它的基线是导入后现态） */
-    async function doManualImportDiff(goBtn: HTMLButtonElement, input: HTMLTextAreaElement, status: HTMLDivElement) {
       const original = goBtn.textContent
       const sourceHtml = extractBodyHtml(input.value)
       if (sourceHtml === '') {
@@ -383,12 +336,12 @@ export default defineContentScript({
           setFeedback(status, '编辑器尚未稳定（初始化或上一轮保存仍在收尾），等 2-3 秒再点', '#C62828')
           return
         }
-        // 1. 写入正文（与「导入并保存」同一引擎；JSAPI 被拒如实展示——
-        //    DOM 回退绕过导入门禁，之后的保存/diff 结果正好看门禁的下一道坎）
+        // 1. 写入正文（JSAPI 被拒如实展示——DOM 回退绕过导入门禁）
         const wOutcome = await writeBody(sourceHtml)
         console.info('[expubgo-manual-diff] 1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
+        const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
         if (wOutcome.jsapiError != null) {
-          setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退，继续保存与对比`, '#B26A00')
+          setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退`, '#B26A00')
         }
         // 2. 等导入后现态稳定（导入期规范化完成）
         setFeedback(status, '已导入，等待编辑器规范化稳定…', '#1976D2')
@@ -400,16 +353,17 @@ export default defineContentScript({
           if (cur !== '') afterImport = cur
         }
         if (afterImport === '') {
-          setFeedback(status, '导入后读取正文失败——报告中止（内容已写入）', '#C62828')
+          setFeedback(status, '导入后读取正文失败——内容已写入，Diff 日志未生成', '#C62828')
           return
         }
         console.info('[expubgo-manual-diff] 2/5 导入后稳定', `${afterImport.length} 字符`)
         // 3. 调微信保存
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
+        await delay(300) // 写入落定的小缓冲
         const outcome = await triggerWechatSave()
         console.info('[expubgo-manual-diff] 3/5 保存触发', outcome)
         if (outcome === 'no-button') {
-          setFeedback(status, '没找到「保存为草稿」按钮——报告中止（内容已导入未保存）', '#C62828')
+          setFeedback(status, `✓ 已导入正文；但没找到「保存为草稿」按钮——保存未发生，Diff 日志未生成${rejectNote}`, '#B26A00')
           setTimeout(() => { setFeedback(status, '') }, 4000)
           return
         }
@@ -423,40 +377,37 @@ export default defineContentScript({
           if (cur !== '') afterSave = cur
         }
         if (afterSave === '') {
-          setFeedback(status, '保存后读取正文失败——报告中止', '#C62828')
+          setFeedback(status, '保存后读取正文失败——Diff 日志未生成', '#C62828')
           return
         }
         console.info('[expubgo-manual-diff] 4/5 保存后稳定', `${afterSave.length} 字符`)
-        // 5. 两阶段报告：导入期（源码→现态）+ 保存期（现态→保存后）
+        // 5. 两阶段报告：导入期（源码→现态）+ 保存期（现态→保存后），落
+        //    Diff日志折叠区（折叠态不自动展开，点开查看）+ 剪贴板
         const report = twoStageDiffReport(sourceHtml, afterImport, afterSave)
         console.info('[expubgo-manual-diff] 5/5 报告生成', report.markdown.length, '字符')
-        const importTotal = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
-          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
-        const note = outcome === 'saved' ? '' : '；未捕获到保存成功提示，结果仅供参考'
-        // 报告进折叠区内的阅读区（可直接看、可选中复制），剪贴板照旧
         const panelRefsNow = getPanelRefs()
         if (panelRefsNow != null) {
-          panelRefsNow.reportBox.style.display = 'flex'
           panelRefsNow.reportView.value = report.markdown
         }
+        const total = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
+          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
+        const note = outcome === 'saved' ? '' : '（未捕获保存成功提示，仅供参考）'
         const copied = await copyToClipboard(report.markdown)
+        const savePart = outcome === 'saved' ? '已保存' : '保存已触发'
         if (copied) {
-          setFeedback(status, `✓ 报告已复制并显示在下方（共 ${importTotal} 处改写${note}）`, '#2E7D32')
-          console.info('[expubgo-manual-diff] 报告已复制', report.markdown.slice(0, 500))
+          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——点左下「Diff日志」查看${note}${rejectNote}`, '#2E7D32')
         } else {
-          setFeedback(status, '报告已显示在下方（剪贴板写入失败，可手动选中复制）', '#2E7D32')
-          console.info('[expubgo-manual-diff] 完整报告', report.markdown)
+          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——点左下「Diff日志」查看（剪贴板失败，可在日志区选中复制）${note}${rejectNote}`, '#2E7D32')
         }
         setTimeout(() => { setFeedback(status, '') }, 6000)
       } catch (err) {
         console.error('[expubgo-manual-diff]', err)
-        setFeedback(status, `导入并 diff 失败：${(err as Error).message}`, '#C62828')
+        setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')
       } finally {
         goBtn.textContent = original
         goBtn.disabled = false
       }
     }
-
     /** 复制文本到剪贴板：优先 navigator.clipboard（面板按钮点击自带用户激活），
      *  回退 execCommand + 离屏 textarea（旧环境/权限受限场景） */
     async function copyToClipboard(text: string): Promise<boolean> {
@@ -547,10 +498,9 @@ export default defineContentScript({
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusTools)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
-      // 小工具 tab 手动导入两键：直接导入 / 导入并 diff（两阶段报告）——
-      // 反馈落折叠区内自己的 statusManual（动作从哪发起反馈就在哪）
+      // 小工具 tab 手动导入单按钮全流程：导入并保存（diff 必做，报告落
+      // 「Diff日志」折叠区）；反馈落折叠区内自己的 statusManual
       refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.statusManual)
-      refs.btnManualDiff.onclick = () => void doManualImportDiff(refs.btnManualDiff, refs.manualInput, refs.statusManual)
       setPanelRefs(refs)
       void refreshStatus(refs.btn)
     }
