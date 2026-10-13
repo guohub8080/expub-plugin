@@ -360,8 +360,12 @@ export function createSidePanel(): PanelRefs {
   const diffLogTitle = document.createElement('span')
   diffLogTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
   diffLogTitle.textContent = 'Diff 日志'
+  // 左组：标题 + 徽标（一组语义）；右组：复制 + 折叠箭头（控件）——
+  // 三件挤一坨被否（复制与箭头视觉重叠、按钮太小看不见，2026-10-13）
+  const diffLogLeft = document.createElement('span')
+  diffLogLeft.style.cssText = `display:inline-flex;align-items:center;gap:6px;`
   const diffLogRight = document.createElement('span')
-  diffLogRight.style.cssText = `display:inline-flex;align-items:center;gap:6px;`
+  diffLogRight.style.cssText = `display:inline-flex;align-items:center;gap:8px;`
   const diffLogBadge = document.createElement('span')
   diffLogBadge.style.cssText = `font-size:10px;color:#1565C0;line-height:1;`
   // 复制原文（Markdown）——渲染视图看着，原文一键进剪贴板
@@ -369,9 +373,16 @@ export function createSidePanel(): PanelRefs {
   btnCopyLog.type = 'button'
   btnCopyLog.textContent = '复制'
   btnCopyLog.title = '复制报告原文（Markdown）到剪贴板'
-  btnCopyLog.style.cssText = `border:none;background:none;padding:0;font-size:10px;color:#999;line-height:1;cursor:pointer;font-family:inherit;`
-  btnCopyLog.onmouseenter = () => { btnCopyLog.style.color = '#1565C0' }
-  btnCopyLog.onmouseleave = () => { btnCopyLog.style.color = '#999' }
+  btnCopyLog.style.cssText = `
+    display:inline-flex;align-items:center;justify-content:center;
+    height:22px;padding:0 10px;
+    border:1px solid #dcdcdc;border-radius:3px;
+    background:#fff;color:#666;font-size:11px;font-weight:400;
+    cursor:pointer;font-family:inherit;line-height:1;
+    transition:border-color .2s,color .2s;
+  `
+  btnCopyLog.onmouseenter = () => { btnCopyLog.style.borderColor = '#1565C0'; btnCopyLog.style.color = '#1565C0' }
+  btnCopyLog.onmouseleave = () => { btnCopyLog.style.borderColor = '#dcdcdc'; btnCopyLog.style.color = '#666' }
   btnCopyLog.onclick = () => {
     void (async () => {
       let ok = false
@@ -396,10 +407,11 @@ export function createSidePanel(): PanelRefs {
   const diffLogChevron = document.createElement('span')
   diffLogChevron.style.cssText = `display:inline-flex;line-height:0;transform:rotate(-90deg);transition:transform .2s;`
   diffLogChevron.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
-  diffLogRight.appendChild(diffLogBadge)
   diffLogRight.appendChild(btnCopyLog)
   diffLogRight.appendChild(diffLogChevron)
-  diffLogHead.appendChild(diffLogTitle)
+  diffLogLeft.appendChild(diffLogTitle)
+  diffLogLeft.appendChild(diffLogBadge)
+  diffLogHead.appendChild(diffLogLeft)
   diffLogHead.appendChild(diffLogRight)
   const reportBox = document.createElement('div')
   reportBox.style.cssText = `display:none;flex-direction:column;`
