@@ -236,12 +236,13 @@ export function createSidePanel(): PanelRefs {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = '一键导入'
-  // 弹性占满行内剩余宽度、封顶 170px——任何卡宽下都尽可能长且永不溢出
-  //（固定窄宽 calc 版与自然宽版先后被否：前者在宽卡上太窄像只导封面、
-  // 后者在用户的宽卡上反而变短，2026-10-13）
+  // 宽度 = 主封面（2.35:1 大图）+ 封面间距，左对齐压在主封面正下方、右缘
+  // 贴小封面左缘（对齐主封面，2026-10-13 用户定则）；flex-shrink 兜底——
+  // 窄卡放不下时优雅收缩不溢出，扔掉草稿不缩
   btn.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
-    flex:1 1 auto;max-width:170px;
+    flex:0 1 auto;
+    width:calc((100% - 10px) * 2.35 / 3.35 + 10px);
     height:34px;padding:0 22px;
     border:none;border-radius:4px;
     background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
@@ -261,7 +262,7 @@ export function createSidePanel(): PanelRefs {
   btnClearStash.textContent = '扔掉草稿'
   btnClearStash.title = '扔掉暂存的草稿（编辑器内容不动）'
   btnClearStash.style.cssText = `
-    display:inline-flex;align-items:center;justify-content:center;
+    display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
     height:34px;padding:0 14px;
     border:1px solid #dcdcdc;border-radius:4px;
     background:#fff;color:#666;font-size:13px;font-weight:500;
@@ -272,8 +273,8 @@ export function createSidePanel(): PanelRefs {
   btnClearStash.onmouseleave = () => { btnClearStash.style.borderColor = '#dcdcdc'; btnClearStash.style.color = '#666' }
   const importRow = document.createElement('div')
   importRow.style.cssText = `display:flex;justify-content:space-between;gap:10px;align-items:center;`
-  importRow.appendChild(btnClearStash)
   importRow.appendChild(btn)
+  importRow.appendChild(btnClearStash)
   stashView.appendChild(coverRow)
   stashView.appendChild(snapshotText)
   stashView.appendChild(importRow)
