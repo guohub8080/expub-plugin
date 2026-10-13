@@ -384,7 +384,9 @@ export function createSidePanel(): PanelRefs {
   `
   btnCopyLog.onmouseenter = () => { btnCopyLog.style.borderColor = '#1565C0'; btnCopyLog.style.color = '#1565C0' }
   btnCopyLog.onmouseleave = () => { btnCopyLog.style.borderColor = '#dcdcdc'; btnCopyLog.style.color = '#666' }
-  btnCopyLog.onclick = () => {
+  // 阻止冒泡：复制按钮长在折叠开关（标题行）内部，不拦会把日志点回去
+  btnCopyLog.onclick = (event: MouseEvent) => {
+    event.stopPropagation()
     void (async () => {
       let ok = false
       try {
