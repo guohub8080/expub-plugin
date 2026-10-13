@@ -236,14 +236,14 @@ export function createSidePanel(): PanelRefs {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = '一键导入'
-  // 宽度 = 主封面（2.35:1 大图）+ 封面间距，左对齐压在主封面正下方、右缘
-  // 贴小封面左缘（对齐主封面，2026-10-13 用户定则）；flex-shrink 兜底——
-  // 窄卡放不下时优雅收缩不溢出，扔掉草稿不缩
+  // 宽度 = 1:1 小封面 + 封面间距：右缘与小封面右缘对齐、左缘贴主封面右缘
+  //（2026-10-13 用户定则，勘误：此前误做成主封面宽）；min-width 兜底最窄
+  // 卡的文字空间
   btn.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
-    flex:0 1 auto;
-    width:calc((100% - 10px) * 2.35 / 3.35 + 10px);
-    height:34px;padding:0 22px;
+    flex-shrink:0;
+    width:calc((100% - 10px) / 3.35 + 10px);min-width:80px;
+    height:34px;padding:0 10px;
     border:none;border-radius:4px;
     background:#e7e7eb;color:#aaa;font-size:13px;font-weight:500;
     cursor:not-allowed;font-family:inherit;line-height:1;
@@ -273,8 +273,8 @@ export function createSidePanel(): PanelRefs {
   btnClearStash.onmouseleave = () => { btnClearStash.style.borderColor = '#dcdcdc'; btnClearStash.style.color = '#666' }
   const importRow = document.createElement('div')
   importRow.style.cssText = `display:flex;justify-content:space-between;gap:10px;align-items:center;`
-  importRow.appendChild(btn)
   importRow.appendChild(btnClearStash)
+  importRow.appendChild(btn)
   stashView.appendChild(coverRow)
   stashView.appendChild(snapshotText)
   stashView.appendChild(importRow)
