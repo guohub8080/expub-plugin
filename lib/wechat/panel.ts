@@ -69,9 +69,11 @@ export interface PanelRefs {
    *  报告**必做**（2026-10-13 用户定则：保存与 diff 都是必要环节，单按钮
    *  全流程，不再分两个按钮） */
   btnManualGo: HTMLButtonElement
-  /** 「Diff日志」折叠开关（原「仅替换正文」提示位）：默认折叠，点开看
-   *  最近一次的两阶段改写报告 */
-  btnDiffLog: HTMLButtonElement
+  /** 「Diff日志」独立卡片（ActionPanel SectionHead 形态：标题 + 改写数
+   *  徽标 + SVG 箭头）：首次出报告才出现，标题行即折叠开关，体内是最近
+   *  一次的两阶段改写报告 */
+  diffLogCard: HTMLDivElement
+  diffLogBadge: HTMLSpanElement
   /** 手动导入折叠区内的操作反馈（导入 / 导入并 diff 的进度与结果都落
    *  这里——动作从哪发起反馈就在哪，落到上方通用反馈区会被折叠头隔断，
    *  2026-10-13 用户定则） */
@@ -324,28 +326,13 @@ export function createSidePanel(): PanelRefs {
   manualInput.placeholder = '粘贴正文 HTML（整份 HTML 文件也可以，自动取 <body>）'
   manualInput.onfocus = () => { manualInput.style.borderColor = '#07c160' }
   manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
+  // 按钮行：唯一动作全宽（diff 已是必做环节，不需要第二颗按钮）
   const manualRow = document.createElement('div')
-  manualRow.style.cssText = `display:flex;align-items:center;gap:8px;`
-  // 「Diff日志」折叠开关（原「仅替换正文」提示位，2026-10-13 改造）：
-  // 默认折叠 >，点开看最近一次报告；报告由「导入并保存」必做产出
-  const btnDiffLog = document.createElement('button')
-  btnDiffLog.type = 'button'
-  btnDiffLog.style.cssText = `
-    margin-right:auto;display:inline-flex;align-items:center;gap:4px;
-    border:none;background:none;padding:2px;cursor:pointer;
-    font-family:inherit;font-size:11px;color:#666;
-  `
-  const diffLogLabel = document.createElement('span')
-  diffLogLabel.textContent = 'Diff日志'
-  const diffLogChevron = document.createElement('span')
-  diffLogChevron.style.cssText = `display:inline-flex;line-height:0;transform:rotate(-90deg);transition:transform .2s;`
-  diffLogChevron.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
-  btnDiffLog.appendChild(diffLogLabel)
-  btnDiffLog.appendChild(diffLogChevron)
+  manualRow.style.cssText = `display:flex;align-items:stretch;`
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入并保存'
-  btnManualGo.title = '写入正文 → 调微信「保存为草稿」→ 自动产出两级改写报告（Diff日志）'
+  btnManualGo.title = '写入正文 → 调微信「保存为草稿」→ 自动产出两级改写报告（Diff 日志卡）'
   btnManualGo.style.cssText = `
     flex-shrink:0;height:28px;padding:0 14px;
     border:none;border-radius:4px;
@@ -355,13 +342,38 @@ export function createSidePanel(): PanelRefs {
   `
   btnManualGo.onmouseenter = () => { btnManualGo.style.background = '#06ad56' }
   btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
-  manualRow.appendChild(btnDiffLog)
+  btnManualGo.style.width = '100%'
   manualRow.appendChild(btnManualGo)
   // 折叠区自己的反馈区：导入 / 导入并 diff 的多步进度文案落这里
   const statusManual = document.createElement('div')
   statusManual.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
   setFeedback(statusManual, '')
-  // Diff日志折叠体：由 btnDiffLog 开关，默认折叠；内容 = 最近一次报告
+  // Diff日志独立卡片（ActionPanel SectionHead 形态）：整卡在首次出报告
+  // 前隐藏；标题行 = 折叠开关（标题左 + 改写数徽标 + SVG 箭头右），体内
+  // = 最近一次报告。与「手动导入源码」的输入区职责分离
+  const diffLogCard = document.createElement('div')
+  diffLogCard.style.cssText = `display:none;flex-direction:column;`
+  const diffLogHead = document.createElement('button')
+  diffLogHead.type = 'button'
+  diffLogHead.style.cssText = `
+    display:flex;align-items:center;justify-content:space-between;
+    width:100%;border:none;background:none;padding:4px 2px;cursor:pointer;
+    font-family:inherit;
+  `
+  const diffLogTitle = document.createElement('span')
+  diffLogTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
+  diffLogTitle.textContent = 'Diff 日志'
+  const diffLogRight = document.createElement('span')
+  diffLogRight.style.cssText = `display:inline-flex;align-items:center;gap:6px;`
+  const diffLogBadge = document.createElement('span')
+  diffLogBadge.style.cssText = `font-size:10px;color:#1565C0;line-height:1;`
+  const diffLogChevron = document.createElement('span')
+  diffLogChevron.style.cssText = `display:inline-flex;line-height:0;transform:rotate(-90deg);transition:transform .2s;`
+  diffLogChevron.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
+  diffLogRight.appendChild(diffLogBadge)
+  diffLogRight.appendChild(diffLogChevron)
+  diffLogHead.appendChild(diffLogTitle)
+  diffLogHead.appendChild(diffLogRight)
   const reportBox = document.createElement('div')
   reportBox.style.cssText = `display:none;flex-direction:column;`
   const reportView = document.createElement('textarea')
@@ -373,18 +385,20 @@ export function createSidePanel(): PanelRefs {
     font-size:11px;line-height:1.5;color:#333;outline:none;
   `
   reportBox.appendChild(reportView)
-  btnDiffLog.onclick = () => {
+  diffLogHead.onclick = () => {
     const open = reportBox.style.display !== 'none'
     reportBox.style.display = open ? 'none' : 'flex'
     diffLogChevron.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)'
   }
+  diffLogCard.appendChild(diffLogHead)
+  diffLogCard.appendChild(reportBox)
   // 区块体：textarea + 提示/导入行，默认折叠
   const manualBody = document.createElement('div')
   manualBody.style.cssText = `display:none;flex-direction:column;gap:8px;padding-top:10px;`
   manualBody.appendChild(manualInput)
   manualBody.appendChild(manualRow)
   manualBody.appendChild(statusManual)
-  manualBody.appendChild(reportBox)
+  manualBody.appendChild(diffLogCard)
   manualHead.onclick = () => {
     const open = manualBody.style.display !== 'none'
     manualBody.style.display = open ? 'none' : 'flex'
@@ -412,7 +426,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
-  return { panel, status, statusTools, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnDiffLog, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusTools, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin
@@ -422,6 +436,9 @@ export function setFeedback(status: HTMLDivElement, msg: string, color = '#1976D
   else status.textContent = msg
   status.style.color = color
   status.style.marginTop = msg ? '10px' : '0'
+  // 空文案 display:none——flex gap 容器里零高子项仍占一个 gap 槽（实测
+  // 按钮距下方莫名多一截，2026-10-13）
+  status.style.display = msg ? '' : 'none'
 }
 
 /** 切换按钮可用态：有暂存 = 微信绿可点；无 = 灰置 */

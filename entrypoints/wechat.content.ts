@@ -385,19 +385,22 @@ export default defineContentScript({
         //    Diff日志折叠区（折叠态不自动展开，点开查看）+ 剪贴板
         const report = twoStageDiffReport(sourceHtml, afterImport, afterSave)
         console.info('[expubgo-manual-diff] 5/5 报告生成', report.markdown.length, '字符')
+        const total = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
+          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
         const panelRefsNow = getPanelRefs()
         if (panelRefsNow != null) {
           panelRefsNow.reportView.value = report.markdown
+          // 日志卡首次出现 + 徽标带改写数（折叠态不自动展开，点标题行查看）
+          panelRefsNow.diffLogCard.style.display = 'flex'
+          panelRefsNow.diffLogBadge.textContent = `${total} 处改写`
         }
-        const total = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
-          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
         const note = outcome === 'saved' ? '' : '（未捕获保存成功提示，仅供参考）'
         const copied = await copyToClipboard(report.markdown)
         const savePart = outcome === 'saved' ? '已保存' : '保存已触发'
         if (copied) {
-          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——点左下「Diff日志」查看${note}${rejectNote}`, '#2E7D32')
+          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——见下方「Diff 日志」卡${note}${rejectNote}`, '#2E7D32')
         } else {
-          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——点左下「Diff日志」查看（剪贴板失败，可在日志区选中复制）${note}${rejectNote}`, '#2E7D32')
+          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——见下方「Diff 日志」卡（剪贴板失败，可在卡内选中复制）${note}${rejectNote}`, '#2E7D32')
         }
         setTimeout(() => { setFeedback(status, '') }, 6000)
       } catch (err) {
