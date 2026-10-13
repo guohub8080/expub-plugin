@@ -312,9 +312,11 @@ export default defineContentScript({
       return bodyHtml !== '' ? bodyHtml : text
     }
 
-    /** 手动导入（粘贴版）：粘贴框里的 HTML 直接写入正文——不经暂存，与
-        一键导入共用同一写入引擎（JSAPI set_content 优先 / DOM+代码锁回
-        退）。只填正文：标题/摘要/封面是微信独立字段，仍走一键导入 */
+    /** 手动导入（粘贴版）：粘贴框里的 HTML 直接写入正文并调微信「保存为
+        草稿」——不经暂存，与一键导入共用同一写入引擎（JSAPI set_content
+        优先 / DOM+代码锁回退）。只填正文：标题/摘要/封面是微信独立字段，
+        仍走一键导入。保存并入导入动作（2026-10-13 用户定则：纯导入不保
+        存，刷新就丢） */
     async function doManualImport(goBtn: HTMLButtonElement, input: HTMLTextAreaElement, status: HTMLDivElement) {
       const original = goBtn.textContent
       const html = extractBodyHtml(input.value)
@@ -333,9 +335,18 @@ export default defineContentScript({
         }
         await writeBody(html)
         // 粘贴内容刻意保留（可反复导入，与暂存同哲学）；要清空自己删
-        setFeedback(status, '✓ 已从粘贴导入正文（标题 / 摘要 / 封面不受影响）', '#2E7D32')
+        setFeedback(status, '已导入，正在调「保存为草稿」…', '#1976D2')
         console.info('[expubgo-manual] 手动导入正文完成', `${html.length} 字符`)
-        setTimeout(() => { setFeedback(status, '') }, 3000)
+        await delay(300) // 写入落定的小缓冲
+        const outcome = await triggerWechatSave()
+        if (outcome === 'no-button') {
+          setFeedback(status, '✓ 已导入正文；但没找到「保存为草稿」按钮，请手动保存', '#B26A00')
+        } else if (outcome === 'saved') {
+          setFeedback(status, '✓ 已导入并保存（标题 / 摘要 / 封面不受影响）', '#2E7D32')
+        } else {
+          setFeedback(status, '✓ 已导入，保存已触发（未捕获成功提示，可自行确认）', '#2E7D32')
+        }
+        setTimeout(() => { setFeedback(status, '') }, 4000)
       } catch (err) {
         console.error('[expubgo-manual]', err)
         setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')

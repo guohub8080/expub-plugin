@@ -65,7 +65,8 @@ export interface PanelRefs {
   btnClearStash: HTMLButtonElement
   /** 小工具 tab 手动导入粘贴框（textarea + 两个导入按钮，常驻折叠区内） */
   manualInput: HTMLTextAreaElement
-  /** 直接导入（只写正文） */
+  /** 导入并保存：写正文 → 调微信「保存为草稿」（2026-10-13 用户定则：
+   *  纯导入不保存，刷新就丢——直接把保存并入导入动作） */
   btnManualGo: HTMLButtonElement
   /** 导入并 diff：写入 → 调微信保存 → 两阶段改写报告（基线 = 粘贴源码，
    *  导入期 + 保存期清洗一屏看清） */
@@ -325,7 +326,8 @@ export function createSidePanel(): PanelRefs {
   manualHint.textContent = '仅替换正文'
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
-  btnManualGo.textContent = '导入'
+  btnManualGo.textContent = '导入并保存'
+  btnManualGo.title = '写入正文 → 调微信「保存为草稿」'
   // 导入并 diff = 导入 + 保存 + 两阶段改写报告（次级样式与主按钮区分）
   const btnManualDiff = document.createElement('button')
   btnManualDiff.type = 'button'
