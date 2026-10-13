@@ -86,6 +86,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 ## 编码约定
 
 - **提交纪律（2026-10-09 定则）**：每次会话结束前**自动 git commit**，无需用户点名；提交前**不必**先跑 lint / `pnpm compile`——快速提交优先，需要 lint 或类型检查时用户会明确说。AGENTS.md 自身的更新照常入库；跨仓库的改动（expubgo 主项目等）同样适用。
+- **版本号纪律（2026-10-13 定则）**：开发期**不 bump 版本号**——不要每次改动都同步改 `package.json` / `wxt.config.ts` 的 `manifest.version`；只在发版（出商店包 `pnpm pack-zip` 前）或用户明确要求时才改。开发验证走 `pnpm dev`（挂着的 dev watcher 自动重编重载扩展，改完刷新页面即见），不要每次跑 `pnpm build`——生产目录没有自动更新，白构建。
 
 - **注释一律用中文**，详细标注（0.4.0 起弃用英文注释）；文件头注释写明职责 + 实测结论/坑，这是本项目的主要文档——保持这个结构。
 - **类型与空值判断统一用 [es-toolkit](https://es-toolkit.slash.me/)，禁止 lodash**（对齐 expubgo 项目规范）：
