@@ -264,38 +264,6 @@ function pushDetails(lines: string[], stage: StageDiff): void {
     events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip((e as { from: string }).from, 40)}\` → \`${clip((e as { to: string }).to, 40)}\` @ ${(e as { path: string }).path}`))
 }
 
-/** 主入口（单阶段）：「保存并 diff」按钮用——基线 = 保存前编辑器现态 */
-export function diffHtmlToReport(baselineHtml: string, afterHtml: string): SaveDiffReport {
-  const stage = collectStage(baselineHtml, afterHtml)
-  const total = totalOf(stage.counts)
-  const lines: string[] = []
-  lines.push('# 微信保存改写报告')
-  lines.push('')
-  lines.push(`- 基线：保存前编辑器现态（${baselineHtml.length} 字符）`)
-  lines.push(`- 对比：保存后编辑器现态（${afterHtml.length} 字符）`)
-  lines.push(`- 结论：${total === 0 ? '保存前后内容一致——微信未改写，或改写未反映到编辑器现态' : `检测到 ${total} 处改写`}`)
-  lines.push('')
-  if (total === 0) {
-    return { markdown: lines.join('\n'), counts: stage.counts }
-  }
-  lines.push('## 总览')
-  lines.push('')
-  lines.push('| 类别 | 数量 |')
-  lines.push('| --- | --- |')
-  lines.push(`| 标签新增 | ${stage.counts.tagAdded} |`)
-  lines.push(`| 标签删除 | ${stage.counts.tagRemoved} |`)
-  lines.push(`| 标签改变 | ${stage.counts.tagChanged} |`)
-  lines.push(`| 属性新增 | ${stage.counts.attrAdded} |`)
-  lines.push(`| 属性剥离 | ${stage.counts.attrRemoved} |`)
-  lines.push(`| 属性改值 | ${stage.counts.attrChanged} |`)
-  lines.push(`| 文本改动 | ${stage.counts.textChanged} |`)
-  lines.push('')
-  lines.push('## 明细')
-  lines.push('')
-  pushDetails(lines, stage)
-  return { markdown: lines.join('\n'), counts: stage.counts }
-}
-
 /** 主入口（两阶段）：「导入并 diff」用——基线 = 粘贴的源码。导入期 =
  *  源码 → 导入后现态（set_content 输入管线的清洗，此前对「保存并 diff」
  *  不可见的盲区）；保存期 = 现态 → 保存后（保存管线清洗）。两段各自

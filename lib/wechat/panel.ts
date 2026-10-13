@@ -60,9 +60,6 @@ export interface PanelRefs {
   btn: HTMLButtonElement
   btnClear: HTMLButtonElement
   btnGetSource: HTMLButtonElement
-  /** 「保存并 diff」：快照正文 → 调微信保存 → 对比改写 → Markdown 报告
-   *  （独立功能，与「获取源码」无关——那个是取回现态，这个是检验保存管线） */
-  btnSaveDiff: HTMLButtonElement
   /** 草稿箱 tab 左下角的暗色「扔掉草稿」（常驻显示——曾按暂存有无联动
    *  显隐，用户无暂存时看不到灰字以为没做，2026-10-12 定则：常驻） */
   btnClearStash: HTMLButtonElement
@@ -276,13 +273,8 @@ export function createSidePanel(): PanelRefs {
   btnClear.style.flex = '1'
   toolsBtns.appendChild(btnGetSource)
   toolsBtns.appendChild(btnClear)
-  // 保存并 diff：独立功能（快照 → 调微信保存 → 对比改写 → 报告），占
-  // 第二行全宽——与上面两个单发动作在视觉上分层
-  const btnSaveDiff = mkSecondaryBtn('保存并 diff')
-  btnSaveDiff.style.cssText += 'width:100%;margin-top:10px;'
-  btnSaveDiff.title = '记住当前正文 → 调微信「保存为草稿」→ 对比保存后的改写（标签增删 / 属性增删改 / 文本改动），Markdown 报告复制到剪贴板'
-  // 小工具 tab 的操作反馈：动作按钮正下方（获取源码/清空编辑器/保存并
-  // diff/手动导入的反馈都落这里）
+  // 小工具 tab 的操作反馈：动作按钮正下方（获取源码/清空编辑器/手动导入
+  // 的反馈都落这里）
   const statusTools = document.createElement('div')
   statusTools.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
   setFeedback(statusTools, '')
@@ -367,7 +359,6 @@ export function createSidePanel(): PanelRefs {
     manualChevron.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)'
   }
   toolsView.appendChild(toolsBtns)
-  toolsView.appendChild(btnSaveDiff)
   toolsView.appendChild(statusTools)
   toolsView.appendChild(toolsDivider)
   toolsView.appendChild(manualHead)
@@ -389,7 +380,7 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(toolsView)
-  return { panel, status, statusTools, btnSaveDiff, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusTools, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, btnManualDiff, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 /** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin
