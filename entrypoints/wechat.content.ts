@@ -493,7 +493,8 @@ export default defineContentScript({
         sideList.appendChild(refs.panel)
       }
       refs.btn.onclick = () => void doImport(refs.btn, refs.status)
-      refs.btnClear.onclick = () => void doClearEditor(refs.statusTools)
+      // 清空编辑器已迁「手动导入」tab（导入并保存左边）——反馈落本 tab
+      refs.btnClear.onclick = () => void doClearEditor(refs.statusManual)
       refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusTools)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)

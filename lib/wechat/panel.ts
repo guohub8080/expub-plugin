@@ -288,14 +288,12 @@ export function createSidePanel(): PanelRefs {
   btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
   btnGetSource.style.width = '100%'
   const btnClear = mkSecondaryBtn('清空编辑器')
-  btnClear.style.width = '100%'
+
   // 两按钮一行（各 flex:1 平分）——竖排两行被嫌占地方，2026-10-12 用户定则
   const toolsBtns = document.createElement('div')
   toolsBtns.style.cssText = `display:flex;gap:10px;align-items:stretch;`
   btnGetSource.style.flex = '1'
-  btnClear.style.flex = '1'
   toolsBtns.appendChild(btnGetSource)
-  toolsBtns.appendChild(btnClear)
   // 小工具 tab 的操作反馈：动作按钮正下方（获取源码/清空编辑器/手动导入
   // 的反馈都落这里）
   const statusTools = document.createElement('div')
@@ -336,6 +334,10 @@ export function createSidePanel(): PanelRefs {
   `
   btnManualGo.onmouseenter = () => { btnManualGo.style.background = '#06ad56' }
   btnManualGo.onmouseleave = () => { btnManualGo.style.background = '#07c160' }
+  // 左 = 清空编辑器（次级，从「工具」迁来——手动导入工作流常要先清后贴，
+  // 2026-10-13），右 = 导入并保存
+  btnClear.style.marginRight = 'auto'
+  manualRow.appendChild(btnClear)
   manualRow.appendChild(btnManualGo)
   // 折叠区自己的反馈区：导入 / 导入并 diff 的多步进度文案落这里
   const statusManual = document.createElement('div')
