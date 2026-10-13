@@ -131,6 +131,8 @@ interface AlignCtx {
   /** 两文档根（body）——跨容器移动检测的全文档兜底池 */
   baseRoot: Element
   postRoot: Element
+  /** 仅序列化格式变化的 style 改值计数（声明等价，不计事件，报告脚注） */
+  formatOnly: number
 }
 
 /** 元素全部后代（元素 + 文本），移动检测的候选池 */
@@ -203,7 +205,15 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   for (const [name, value] of baseAttrs) {
     const afterValue = postAttrs.get(name)
     if (afterValue == null) events.push({ kind: 'attrRemoved', path, name, value })
-    else if (afterValue !== value) events.push({ kind: 'attrChanged', path, name, from: value, to: afterValue })
+    else if (afterValue !== value) {
+      // style 声明等价（只是空格/分号重排）不算改写——计入脚注不进明细
+      //（实测复杂载荷 9 条格式化噪音占掉一半事件数，2026-10-13）
+      if (name === 'style' && styleDeltaSummary(value, afterValue) === '仅序列化格式变化') {
+        ctx.formatOnly += 1
+      } else {
+        events.push({ kind: 'attrChanged', path, name, from: value, to: afterValue })
+      }
+    }
   }
   for (const [name, value] of postAttrs) {
     if (!baseAttrs.has(name)) events.push({ kind: 'attrAdded', path, name, value })
@@ -290,6 +300,8 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
 interface StageDiff {
   counts: SaveDiffCounts
   events: DiffEvent[]
+  /** 仅格式化的 style 差异数（脚注用） */
+  formatOnly: number
 }
 
 /** 单阶段收集：两份正文 HTML → 事件与计数 */
@@ -297,12 +309,14 @@ function collectStage(baselineHtml: string, afterHtml: string): StageDiff {
   const baseDoc = new DOMParser().parseFromString(baselineHtml, 'text/html')
   const postDoc = new DOMParser().parseFromString(afterHtml, 'text/html')
   const events: DiffEvent[] = []
-  walkPair(baseDoc.body, postDoc.body, 'body', events, {
+  const ctx: AlignCtx = {
     claimedBase: new Set(),
     claimedPost: new Set(),
     baseRoot: baseDoc.body,
     postRoot: postDoc.body,
-  })
+    formatOnly: 0,
+  }
+  walkPair(baseDoc.body, postDoc.body, 'body', events, ctx)
   const counts: SaveDiffCounts = {
     tagAdded: events.filter((e) => e.kind === 'tagAdded').length,
     tagRemoved: events.filter((e) => e.kind === 'tagRemoved').length,
@@ -312,7 +326,7 @@ function collectStage(baselineHtml: string, afterHtml: string): StageDiff {
     attrChanged: events.filter((e) => e.kind === 'attrChanged').length,
     textChanged: events.filter((e) => e.kind === 'textChanged').length,
   }
-  return { counts, events }
+  return { counts, events, formatOnly: ctx.formatOnly }
 }
 
 const totalOf = (c: SaveDiffCounts): number =>
@@ -416,12 +430,14 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push(row('导入期', importStage.counts))
   lines.push(row('保存期', saveStage.counts))
   lines.push('')
+  const stageNote = (stage: StageDiff): string =>
+    stage.formatOnly > 0 ? `\n> 注：另有 ${stage.formatOnly} 处 style 仅序列化格式变化（声明等价），未计入明细。\n` : ''
   lines.push('## 导入期明细（源码 → 编辑器现态）')
-  lines.push('')
+  lines.push(stageNote(importStage))
   if (importTotal === 0) lines.push('- 导入未改写内容', '')
   else pushDetails(lines, importStage)
   lines.push('## 保存期明细（现态 → 保存后）')
-  lines.push('')
+  lines.push(stageNote(saveStage))
   if (saveTotal === 0) lines.push('- 保存未改写内容', '')
   else pushDetails(lines, saveStage)
   return { markdown: lines.join('\n'), counts: sumCounts(importStage.counts, saveStage.counts) }
