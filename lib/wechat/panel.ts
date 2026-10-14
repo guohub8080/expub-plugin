@@ -309,7 +309,7 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
   // 顶栏本体及其所有祖先包装层
-  '.weui-desktop-head,.weui-desktop-head__inner{display:none!important}',
+  '#header{display:none!important}',
   // 主内容区可能有固定的 padding-top / margin-top 补偿顶栏高度
   '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
   '.edit_area_container{padding-top:0!important;margin-top:0!important}',
