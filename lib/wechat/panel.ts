@@ -302,8 +302,20 @@ export function createSidePanel(): PanelRefs {
     return { row, cb }
   }
   const STYLE_ID = 'expubgo-hide-header'
+  // 盯 wrp 子元素增删的观察器——微信 Vue 重渲染会把已隐藏的头部子元素重新插回来，
+  // 开关开着期间持续补隐藏，关掉即断开
+  let headerObserver: MutationObserver | null = null
+  const hideHeaderChildren = (wrp: Element) => {
+    for (const child of [...wrp.children]) {
+      if (child.id !== 'js_mp_sidemenu' && child instanceof HTMLElement && child.style.display !== 'none') {
+        child.style.display = 'none'
+      }
+    }
+  }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
+    const wrp = document.querySelector('.menu-pop__wrp')
+    const sidemenu = document.getElementById('js_mp_sidemenu')
     if (hide && existing == null) {
       const st = document.createElement('style')
       st.id = STYLE_ID
@@ -318,34 +330,32 @@ export function createSidePanel(): PanelRefs {
         '.appmsg_edit_container{padding-top:0!important}',
       ].join('\n')
       document.head.appendChild(st)
-      // CSS 不够——微信重渲染会覆盖注入的样式。用 DOM 直接操作作为保险：
+      // CSS 不够——微信重渲染会覆盖注入的样式。DOM 直接操作兜底 + observer 防重渲染复活：
       // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素（那 70px 的头部区域）
-      const wrp = document.querySelector('.menu-pop__wrp')
       if (wrp != null) {
-        for (const child of [...wrp.children]) {
-          if (child.id !== 'js_mp_sidemenu' && child instanceof HTMLElement) child.style.display = 'none'
-        }
+        hideHeaderChildren(wrp)
+        headerObserver = new MutationObserver(() => hideHeaderChildren(wrp))
+        headerObserver.observe(wrp, { childList: true })
       }
-      // 侧栏容器自身也归零
-      const sidemenu = document.getElementById('js_mp_sidemenu')
+      // 侧栏容器自身也归零——setProperty 带 important：微信样式表若带 !important 会压过普通内联样式
       if (sidemenu != null) {
-        sidemenu.style.marginTop = '0'
-        sidemenu.style.paddingTop = '0'
-        sidemenu.style.top = '0'
+        sidemenu.style.setProperty('margin-top', '0', 'important')
+        sidemenu.style.setProperty('padding-top', '0', 'important')
+        sidemenu.style.setProperty('top', '0', 'important')
       }
     } else if (!hide && existing != null) {
       existing.remove()
-      const wrp = document.querySelector('.menu-pop__wrp')
+      headerObserver?.disconnect()
+      headerObserver = null
       if (wrp != null) {
         for (const child of [...wrp.children]) {
           if (child.id !== 'js_mp_sidemenu' && child instanceof HTMLElement) child.style.display = ''
         }
       }
-      const sidemenu = document.getElementById('js_mp_sidemenu')
       if (sidemenu != null) {
-        sidemenu.style.marginTop = ''
-        sidemenu.style.paddingTop = ''
-        sidemenu.style.top = ''
+        sidemenu.style.removeProperty('margin-top')
+        sidemenu.style.removeProperty('padding-top')
+        sidemenu.style.removeProperty('top')
       }
     }
   }
@@ -362,11 +372,16 @@ export function createSidePanel(): PanelRefs {
   `
   btnDiag.onclick = () => {
     const side = document.querySelector('#js_side_article_list')
-    const editor = document.querySelector('.ProseMirror') || document.querySelector('#js_editor') || document.querySelector('.edui-body-container')
+    // .ProseMirror 会命中多个（正文 + 摘要等迷你编辑器），querySelector 取第一个往往量到 30px 的迷你款——
+    // 按高度排序取最高的才是正文编辑器；无 ProseMirror 时退回旧版锚点
+    const editors = [...document.querySelectorAll('.ProseMirror')]
+    const editor = editors.sort((a, b) => b.getBoundingClientRect().height - a.getBoundingClientRect().height)[0]
+      || document.querySelector('#js_editor')
+      || document.querySelector('.edui-body-container')
     const toolbar = document.querySelector('.edui-editor-toolbarbox')
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
-    const rows = []
+    const rows = ['ProseMirror 数量: ' + editors.length]
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
@@ -376,6 +391,7 @@ export function createSidePanel(): PanelRefs {
     report('header', header)
     report('toolbar', toolbar)
     report('侧栏 #js_side_article_list', side)
+    report('menu-pop__wrp', document.querySelector('.menu-pop__wrp'))
     report('编辑器', editor)
     report('主容器', main)
     // 列出 menu-pop__wrp 的全部子元素几何
