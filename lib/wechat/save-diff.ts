@@ -451,7 +451,7 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
 const locSuffix = (e: DiffEvent): string => {
   const parts: string[] = []
   if (e.between != null) parts.push(e.between)
-  if (e.loc != null && e.loc !== '') parts.push(`文字「${clip(e.loc, 40)}」`)
+  if (e.loc != null && e.loc !== '') parts.push(`位于「${clip(e.loc, 40)}」`)
   return parts.length > 0 ? `（${parts.join('，')}）` : ''
 }
 
