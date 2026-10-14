@@ -572,7 +572,17 @@ function skeletonLines(html: string): string[] {
     const text = clip(directText(el), 16)
     lines.push(`- ${el.tagName.toLowerCase()}[${i}]${childSummary !== '' ? `（子：${childSummary}）` : ''}${text !== '' ? `「${text}」` : ''}`)
   })
-  if (kids.length > 12) lines.push('- ……（顶层超过 12 个节点，已截断）')
+  if (kids.length > 12) {
+    // 截断行升级为剩余节点的标签统计——概览不丢（AI 不用自己数原文），
+    // 行数不涨（2026-10-13）
+    const restTags = new Map<string, number>()
+    kids.slice(12).forEach((n) => {
+      const t = n.nodeType === 3 ? '#text' : (n as Element).tagName.toLowerCase()
+      restTags.set(t, defaultTo(restTags.get(t), 0) + 1)
+    })
+    const summary = [...restTags.entries()].map(([t, c]) => `${t}×${c}`).join(' ')
+    lines.push(`- ……（另 ${kids.length - 12} 个顶层节点：${summary}）`)
+  }
   return lines
 }
 
