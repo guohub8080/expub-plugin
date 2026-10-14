@@ -6,7 +6,7 @@
  *
  * 这是独立功能：回答「微信的导入/保存管线改写了我什么」——剥离/新增/
  * 改值的属性、新增/删除/改变的标签、文本改动，逐条带路径 + **定位上下文**
- * （近文 = 最近文字片段；新增/删除还带「插在谁和谁之间」），产出可复制
+ * （事件所在位置的文字片段；新增/删除还带「插在谁和谁之间」），产出可复制
  * 的 Markdown 报告。
  *
  * 对比原则（对齐「先压成单行再比」的意图，但更稳）：
@@ -50,7 +50,7 @@ interface DiffEvent {
   /** 属性类事件的属性名/属性值 */
   name?: string
   value?: string
-  /** 近文：事件节点上方最近的直接文字片段（截断 24 字）——人肉定位用 */
+  /** 所在文字：事件节点最近的直接文字片段——人肉定位用（展示标签就叫「文字」） */
   loc?: string
   /** 新增/删除的相邻兄弟：「p ↔ h2」/「开头 ↔ section」——插在哪，一目了然 */
   between?: string
@@ -365,7 +365,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     }
     const partner = finalPost[k]
     if (partner == null) {
-      // 被删节点的近文用它自己的文字（em 里的「孤行」比父级上下文准）
+      // 被删节点的定位文字用它自己的内容（em 里的「孤行」比父级上下文准）
       const nodeLoc = node.nodeType === 3 ? normText((node as Text).data) : ownTextOf(node as Element)
       events.push({
         kind: 'tagRemoved',
@@ -447,11 +447,11 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
   textChanged: a.textChanged + b.textChanged,
 })
 
-/** 事件行的定位后缀：近文 + 增删的邻居（回答「改到哪了 / 插在哪」） */
+/** 事件行的定位后缀：所在文字 + 增删的邻居（回答「改到哪了 / 插在哪」） */
 const locSuffix = (e: DiffEvent): string => {
   const parts: string[] = []
   if (e.between != null) parts.push(e.between)
-  if (e.loc != null && e.loc !== '') parts.push(`近文「${clip(e.loc, 40)}」`)
+  if (e.loc != null && e.loc !== '') parts.push(`文字「${clip(e.loc, 40)}」`)
   return parts.length > 0 ? `（${parts.join('，')}）` : ''
 }
 
