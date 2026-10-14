@@ -598,7 +598,18 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   // 自带语法定义：报告自描述——任何 AI 无需外部文档即可精确解析（精确
   // 表达定则：每个 token 是有确定语义的断言；值要么精确要么显式截断且
   // 完整值可从附码回收，全程零模糊量词）
-  lines.push('> 语法：事件行 = `OP TARGET @ path [pos=] [near=] [html=|from=|to=]`，OP 为 +tag/-tag/tag→/+attr/-attr/attr→/text→ 之一；path = 紧凑树坐标（tag[index]>…，基于「导入源」或「保存后」附码树走索引）；near = 事件节点自身直接文字；…= 显式截断，完整原文见「附：完整代码」')
+  const legendLines = [
+    '> **怎么读这份报告**（每条事件一行，字段用空格分隔）：',
+    '> `序号. 操作 目标 @ 路径 位置 文字 片段` —— 下面逐个解释：',
+    '> - **操作**（第一个词，说明发生了什么）：`+tag` 新增了标签；`-tag` 删除了标签；`tag A→B` 标签从 A 改成了 B；`+attr` 新增了属性；`-attr` 剥离了属性；`attr→` 属性改值；`text→` 文字内容改了。',
+    '> - **@ 路径**：这个改动发生在文档的哪个位置，格式是 `父>子>孙[第几个]`，比如 `body>p[3]>#text[0]` = 正文第 4 个段落的第一段文字。按编号在文末「附：完整代码」里数出来即可定位。',
+    '> - **pos=**：只出现在新增/删除行，说明插在哪——`pos=last(after=g[5]("t01 rect"))` = 排在 g[5]（内容是「t01 rect」）的后面、父元素末尾。',
+    '> - **near=**：改动节点的文字内容（它"是谁"），如 `near="t01 rect标签"`。',
+    '> - **html= / from= / to=**：改动的 HTML 片段证据（新增给 html、改变给前后两段）。',
+    '> - **…**：内容太长被截断，完整原文在文末「附：完整代码」。',
+    '> - 顶部 `meta:` 行是统计；「流程记录」是本次导入的执行过程（route=写入路线，warn=/error= 异常）。数值全部精确，无约数。',
+  ]
+  for (const l of legendLines) lines.push(l)
   lines.push('')
   lines.push(`- meta: source chars=${sourceHtml.length} nodes=${elementCountOf(sourceHtml)}`)
   lines.push(`- meta: after_import chars=${afterImportHtml.length} nodes=${elementCountOf(afterImportHtml)}`)
