@@ -155,7 +155,7 @@ export function createSidePanel(): PanelRefs {
   // 成 tab，原内层折叠头取消；获取源码、清空编辑器留「工具」）
   const tabStash = mkTabBtn('草稿箱')
   const tabImport = mkTabBtn('手动导入')
-  const tabThird = mkTabBtn('···')
+  const tabThird = mkTabBtn('界面优化')
   // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
   // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿
   //（2026-10-12 用户定则）
