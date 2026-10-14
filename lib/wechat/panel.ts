@@ -57,7 +57,6 @@ export interface PanelRefs {
   status: HTMLDivElement
   /** 小工具 tab 的操作反馈（获取源码/清空编辑器两按钮正下方——反馈跟
    *  动作走，落到手动导入折叠区下面不合适，2026-10-12 用户定则） */
-  statusTools: HTMLDivElement
   snapshotText: HTMLDivElement
   titleText: HTMLDivElement
   subtitleText: HTMLDivElement
@@ -156,7 +155,6 @@ export function createSidePanel(): PanelRefs {
   // 成 tab，原内层折叠头取消；获取源码、清空编辑器留「工具」）
   const tabStash = mkTabBtn('草稿箱')
   const tabImport = mkTabBtn('手动导入')
-  const tabTools = mkTabBtn('工具')
   // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
   // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿
   //（2026-10-12 用户定则）
@@ -167,7 +165,6 @@ export function createSidePanel(): PanelRefs {
   }
   header.appendChild(tabStash)
   header.appendChild(tabImport)
-  header.appendChild(tabTools)
 
 
   // 草稿箱 tab 的操作反馈区（放本 tab 按钮行下方；小工具 tab 另有
@@ -283,25 +280,15 @@ export function createSidePanel(): PanelRefs {
   // ── 工具 tab 内容：全宽两个动作按钮 + 手动导入粘贴区（常驻）──
   const importView = document.createElement('div')
   importView.style.cssText = `display:none;flex-direction:column;gap:10px;`
-  const toolsView = document.createElement('div')
-  toolsView.style.display = 'none'
+  // 获取源码 = 反向通道（定位见 AGENTS.md：验证保存后会不会改写 DOM 的检
+  // 验器）：刻意无视暂存与导入历史，只读编辑器现态——2026-10-13 与「导
+  // 入并保存」组成连体按钮组（中间相连共边框）放其右侧，工具 tab 随之撤销
   const btnGetSource = mkSecondaryBtn('获取源码')
-  // 获取源码 = 反向通道（定位见 AGENTS.md：验证微信保存后会不会改写 DOM 的
-  // 检验器）：刻意无视暂存与导入历史，只读编辑器现态
   btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
-  btnGetSource.style.width = '100%'
+  btnGetSource.style.cssText += `
+    border-left:none;border-radius:0 4px 4px 0;height:34px;
+  `
   const btnClear = mkSecondaryBtn('清空编辑器')
-
-  // 两按钮一行（各 flex:1 平分）——竖排两行被嫌占地方，2026-10-12 用户定则
-  const toolsBtns = document.createElement('div')
-  toolsBtns.style.cssText = `display:flex;gap:10px;align-items:stretch;`
-  btnGetSource.style.flex = '1'
-  toolsBtns.appendChild(btnGetSource)
-  // 小工具 tab 的操作反馈：动作按钮正下方（获取源码/清空编辑器/手动导入
-  // 的反馈都落这里）
-  const statusTools = document.createElement('div')
-  statusTools.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:10px;min-height:0;word-break:break-all;display:none;`
-  setFeedback(statusTools, '')
 
   // 手动导入粘贴区（独立 tab，三胶囊改版后原内层折叠头取消）：与暂存通道
   // 互补——粘贴只进正文（标题/摘要/封面是微信独立字段，仍走一键导入）
@@ -318,9 +305,10 @@ export function createSidePanel(): PanelRefs {
   manualInput.placeholder = '粘贴正文 HTML（整份 HTML 文件也可以，自动取 <body>）'
   manualInput.onfocus = () => { manualInput.style.borderColor = '#07c160' }
   manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
-  // 按钮行：唯一动作全宽（diff 已是必做环节，不需要第二颗按钮）
+  // 按钮行：右 = 连体按钮组〔导入并保存 | 获取源码〕（中间相连共边框，
+  // 只有外侧圆角——2026-10-13 用户定则），左 = 清空编辑器
   const manualRow = document.createElement('div')
-  manualRow.style.cssText = `display:flex;justify-content:flex-end;`
+  manualRow.style.cssText = `display:flex;justify-content:space-between;gap:10px;align-items:center;`
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入并保存'
@@ -330,7 +318,7 @@ export function createSidePanel(): PanelRefs {
   btnManualGo.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
     flex-shrink:0;height:34px;padding:0 18px;
-    border:none;border-radius:4px;
+    border:none;border-radius:4px 0 0 4px;
     background:#07c160;color:#fff;font-size:13px;font-weight:500;
     cursor:pointer;font-family:inherit;line-height:1;
     transition:background .2s;
@@ -340,8 +328,12 @@ export function createSidePanel(): PanelRefs {
   // 左 = 清空编辑器（次级，从「工具」迁来——手动导入工作流常要先清后贴，
   // 2026-10-13），右 = 导入并保存
   btnClear.style.marginRight = 'auto'
+  const actionGroup = document.createElement('div')
+  actionGroup.style.cssText = `display:flex;`
+  actionGroup.appendChild(btnManualGo)
+  actionGroup.appendChild(btnGetSource)
   manualRow.appendChild(btnClear)
-  manualRow.appendChild(btnManualGo)
+  manualRow.appendChild(actionGroup)
   // 折叠区自己的反馈区：导入 / 导入并 diff 的多步进度文案落这里
   const statusManual = document.createElement('div')
   statusManual.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
@@ -439,30 +431,23 @@ export function createSidePanel(): PanelRefs {
   importView.appendChild(manualRow)
   importView.appendChild(statusManual)
   importView.appendChild(diffLogCard)
-  // 工具 tab：两动作 + 反馈
-  toolsView.appendChild(toolsBtns)
-  toolsView.appendChild(statusTools)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
-  const setTab = (tab: 'stash' | 'import' | 'tools') => {
+  const setTab = (tab: 'stash' | 'import') => {
     setTabActive(tabStash, tab === 'stash')
     setTabActive(tabImport, tab === 'import')
-    setTabActive(tabTools, tab === 'tools')
     stashView.style.display = tab === 'stash' ? 'block' : 'none'
     importView.style.display = tab === 'import' ? 'flex' : 'none'
-    toolsView.style.display = tab === 'tools' ? 'block' : 'none'
   }
   tabStash.onclick = () => setTab('stash')
   tabImport.onclick = () => setTab('import')
-  tabTools.onclick = () => setTab('tools')
   setTab('stash')
 
-  // 正文装配：头部 tab 栏 → 草稿箱 / 手动导入 / 工具 三视图
+  // 正文装配：头部 tab 栏 → 草稿箱 / 手动导入 两视图
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(importView)
-  panel.appendChild(toolsView)
-  return { panel, status, statusTools, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
+  return { panel, status, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
 

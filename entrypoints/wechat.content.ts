@@ -508,7 +508,7 @@ export default defineContentScript({
       refs.btn.onclick = () => void doImport(refs.btn, refs.status)
       // 清空编辑器已迁「手动导入」tab（导入并保存左边）——反馈落本 tab
       refs.btnClear.onclick = () => void doClearEditor(refs.statusManual)
-      refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusTools)
+      refs.btnGetSource.onclick = () => void doGetSourceHtml(refs.statusManual)
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
       // 小工具 tab 手动导入单按钮全流程：导入并保存（diff 必做，报告落
