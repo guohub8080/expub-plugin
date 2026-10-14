@@ -583,13 +583,20 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   const saveStage = afterSaveHtml != null ? collectStage(afterImportHtml, afterSaveHtml) : { counts: sumCounts({ tagAdded: 0, tagRemoved: 0, tagChanged: 0, attrAdded: 0, attrRemoved: 0, attrChanged: 0, textChanged: 0 }, { tagAdded: 0, tagRemoved: 0, tagChanged: 0, attrAdded: 0, attrRemoved: 0, attrChanged: 0, textChanged: 0 }), events: [], formatOnly: 0 }
   const importTotal = totalOf(importStage.counts)
   const saveTotal = totalOf(saveStage.counts)
+  // 金丝雀（2026-10-13 用户建议）：保存后与导入后逐字节相同 + 文档含
+  // id → 疑似保存未执行——真保存必剥 id 是多轮实测铁律，此组合下保存期
+  // 零改写几乎必是空转（保存根本没跑/没生效），自动作废标注防污染结论；
+  // 文档无 id 时相同属正常（没有可靠标记物，不误报）
+  const saveSuspect = afterSaveHtml != null
+    && afterSaveHtml === afterImportHtml
+    && /\sid="[^"]*"/.test(afterImportHtml)
   const lines: string[] = []
   lines.push('# 微信导入 + 保存改写报告')
   lines.push('')
   lines.push(`- 导入源：手动粘贴的源码（${sourceHtml.length} 字符）`)
   lines.push(`- 导入后：编辑器现态（${afterImportHtml.length} 字符）`)
   if (afterSaveHtml != null) lines.push(`- 保存后：编辑器现态（${afterSaveHtml.length} 字符）`)
-  lines.push(`- 结论：导入期 ${importTotal} 处改写、保存期 ${saveTotal} 处改写`)
+  lines.push(`- 结论：导入期 ${importTotal} 处改写、保存期 ${saveTotal} 处改写${saveSuspect ? '；⚠ 疑似保存未执行（保存后与导入后逐字节相同，但文档含 id——真保存必剥 id），本轮保存期结论作废' : ''}`)
   lines.push(`- 规模：源 ${elementCountOf(sourceHtml)} 节点 → 导入后 ${elementCountOf(afterImportHtml)}${afterSaveHtml != null ? ` → 保存后 ${elementCountOf(afterSaveHtml)}` : ''}`)
   // 流程记录：写入路线/接口拒绝/保存触发结果/各步报错——失败也留案底
   //（保存未发生时 afterSaveHtml=null：导入期照比，保存期缺省并注明）
@@ -635,7 +642,8 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   } else {
     lines.push('## 保存期明细（现态 → 保存后）')
     lines.push(stageNote(saveStage))
-    if (saveTotal === 0) lines.push('- 保存未改写内容', '')
+    if (saveSuspect) lines.push('- **⚠ 疑似保存未执行，本轮保存期结论作废**——保存后与导入后逐字节相同，但文档含 id（真保存必剥 id，多轮实测铁律；2026-10-13 金丝雀）', '')
+    else if (saveTotal === 0) lines.push('- 保存未改写内容', '')
     else pushDetails(lines, saveStage)
   }
   // 附完整代码：AI 拿报告即可对照定位（事件路径/文字锚在原文里有据可查）。
