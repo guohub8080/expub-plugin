@@ -361,6 +361,18 @@ export function createSidePanel(): PanelRefs {
   }
   const headerToggle = mkToggleRow('顶栏优化', '隐藏微信编辑器自带的顶部工具栏（插入按钮 + 账号信息），扩大编辑区可视面积', toggleHeader)
   thirdView.appendChild(headerToggle.row)
+  // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
+  // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
+  const HEADER_TOGGLE_KEY = 'expubgoHideHeader'
+  headerToggle.cb.addEventListener('change', () => {
+    void browser.storage.local.set({ [HEADER_TOGGLE_KEY]: headerToggle.cb.checked })
+  })
+  void browser.storage.local.get(HEADER_TOGGLE_KEY).then((stored) => {
+    if (stored[HEADER_TOGGLE_KEY] === true) {
+      headerToggle.cb.checked = true
+      toggleHeader(true)
+    }
+  })
   // 布局诊断：量侧栏与编辑器的实际几何位置，找出谁还在占空间
   const btnDiag = document.createElement('button')
   btnDiag.type = 'button'
