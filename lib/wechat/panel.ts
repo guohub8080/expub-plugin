@@ -73,7 +73,7 @@ export interface PanelRefs {
    *  报告**必做**（2026-10-13 用户定则：保存与 diff 都是必要环节，单按钮
    *  全流程，不再分两个按钮） */
   btnManualGo: HTMLButtonElement
-  /** 「Diff日志」独立卡片（ActionPanel SectionHead 形态：标题 + 改写数
+  /** 「导入日志」独立卡片（ActionPanel SectionHead 形态：标题 + 改写数
    *  徽标 + SVG 箭头）：首次出报告才出现，标题行即折叠开关，体内是最近
    *  一次的两阶段改写报告 */
   diffLogCard: HTMLDivElement
@@ -346,7 +346,7 @@ export function createSidePanel(): PanelRefs {
   const statusManual = document.createElement('div')
   statusManual.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
   setFeedback(statusManual, '')
-  // Diff日志独立卡片（ActionPanel SectionHead 形态）：整卡在首次出报告
+  // 导入日志独立卡片（ActionPanel SectionHead 形态）：整卡在首次出报告
   // 前隐藏；标题行 = 折叠开关（标题左 + 改写数徽标 + SVG 箭头右），体内
   // = 最近一次报告。与「手动导入源码」的输入区职责分离
   const diffLogCard = document.createElement('div')
@@ -360,7 +360,7 @@ export function createSidePanel(): PanelRefs {
   `
   const diffLogTitle = document.createElement('span')
   diffLogTitle.style.cssText = `font-size:12px;font-weight:600;color:#333;`
-  diffLogTitle.textContent = 'Diff 日志'
+  diffLogTitle.textContent = '导入日志'
   // 左组：标题 + 徽标（一组语义）；右组：复制 + 折叠箭头（控件）——
   // 三件挤一坨被否（复制与箭头视觉重叠、按钮太小看不见，2026-10-13）
   const diffLogLeft = document.createElement('span')

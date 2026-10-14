@@ -585,9 +585,9 @@ const elementCountOf = (html: string): number =>
 /** 主入口（两阶段）：「导入并保存」必做产出——基线 = 粘贴的源码。导入期 =
  *  源码 → 导入后现态（set_content 输入管线的清洗）；保存期 = 现态 → 保
  *  存后（保存管线清洗）。两段各自总览与明细，计数合并返回给反馈行。 */
-export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, afterSaveHtml: string): SaveDiffReport {
+export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, afterSaveHtml: string | null, flowNotes: string[] = []): SaveDiffReport {
   const importStage = collectStage(sourceHtml, afterImportHtml)
-  const saveStage = collectStage(afterImportHtml, afterSaveHtml)
+  const saveStage = afterSaveHtml != null ? collectStage(afterImportHtml, afterSaveHtml) : { counts: sumCounts({ tagAdded: 0, tagRemoved: 0, tagChanged: 0, attrAdded: 0, attrRemoved: 0, attrChanged: 0, textChanged: 0 }, { tagAdded: 0, tagRemoved: 0, tagChanged: 0, attrAdded: 0, attrRemoved: 0, attrChanged: 0, textChanged: 0 }), events: [], formatOnly: 0 }
   const importTotal = totalOf(importStage.counts)
   const saveTotal = totalOf(saveStage.counts)
   const lines: string[] = []
@@ -595,9 +595,17 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push('')
   lines.push(`- 导入源：手动粘贴的源码（${sourceHtml.length} 字符）`)
   lines.push(`- 导入后：编辑器现态（${afterImportHtml.length} 字符）`)
-  lines.push(`- 保存后：编辑器现态（${afterSaveHtml.length} 字符）`)
+  if (afterSaveHtml != null) lines.push(`- 保存后：编辑器现态（${afterSaveHtml.length} 字符）`)
   lines.push(`- 结论：导入期 ${importTotal} 处改写、保存期 ${saveTotal} 处改写`)
-  lines.push(`- 规模：源 ${elementCountOf(sourceHtml)} 节点 → 导入后 ${elementCountOf(afterImportHtml)} → 保存后 ${elementCountOf(afterSaveHtml)}`)
+  lines.push(`- 规模：源 ${elementCountOf(sourceHtml)} 节点 → 导入后 ${elementCountOf(afterImportHtml)}${afterSaveHtml != null ? ` → 保存后 ${elementCountOf(afterSaveHtml)}` : ''}`)
+  // 流程记录：写入路线/接口拒绝/保存触发结果/各步报错——失败也留案底
+  //（保存未发生时 afterSaveHtml=null：导入期照比，保存期缺省并注明）
+  if (flowNotes.length > 0) {
+    lines.push('')
+    lines.push('## 流程记录')
+    lines.push('')
+    for (const n of flowNotes) lines.push(`- ${n}`)
+  }
   lines.push('')
   // 骨架地图：读明细前先建立结构坐标系（事件路径的 section[0]/p[1] 有据可查）
   lines.push('## 骨架（定位地图）')
@@ -606,9 +614,11 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push('')
   for (const l of skeletonLines(sourceHtml)) lines.push(l)
   lines.push('')
-  lines.push('### 保存后骨架')
-  lines.push('')
-  for (const l of skeletonLines(afterSaveHtml)) lines.push(l)
+  if (afterSaveHtml != null) {
+    lines.push('### 保存后骨架')
+    lines.push('')
+    for (const l of skeletonLines(afterSaveHtml)) lines.push(l)
+  }
   lines.push('')
   lines.push('## 总览')
   lines.push('')
@@ -617,7 +627,7 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   const row = (name: string, c: SaveDiffCounts): string =>
     `| ${name} | ${c.tagAdded} | ${c.tagRemoved} | ${c.tagChanged} | ${c.attrAdded} | ${c.attrRemoved} | ${c.attrChanged} | ${c.textChanged} |`
   lines.push(row('导入期', importStage.counts))
-  lines.push(row('保存期', saveStage.counts))
+  if (afterSaveHtml != null) lines.push(row('保存期', saveStage.counts))
   lines.push('')
   const stageNote = (stage: StageDiff): string =>
     stage.formatOnly > 0 ? `\n> 注：另有 ${stage.formatOnly} 处 style 仅序列化格式变化（声明等价），未计入明细。\n` : ''
@@ -625,10 +635,16 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push(stageNote(importStage))
   if (importTotal === 0) lines.push('- 导入未改写内容', '')
   else pushDetails(lines, importStage)
-  lines.push('## 保存期明细（现态 → 保存后）')
-  lines.push(stageNote(saveStage))
-  if (saveTotal === 0) lines.push('- 保存未改写内容', '')
-  else pushDetails(lines, saveStage)
+  if (afterSaveHtml == null) {
+    lines.push('## 保存期明细（现态 → 保存后）')
+    lines.push('')
+    lines.push('- **保存未发生——保存期对比缺省（见流程记录）**', '')
+  } else {
+    lines.push('## 保存期明细（现态 → 保存后）')
+    lines.push(stageNote(saveStage))
+    if (saveTotal === 0) lines.push('- 保存未改写内容', '')
+    else pushDetails(lines, saveStage)
+  }
   // 附完整代码：AI 拿报告即可对照定位（事件路径/文字锚在原文里有据可查）。
   // 三棵树都给：导入期路径基于导入源、保存期路径基于导入后现态——缺中间
   // 那棵，保存期路径的索引会对不上（2026-10-13 补）
@@ -648,10 +664,12 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push(afterImportHtml)
   lines.push('```')
   lines.push('')
-  lines.push('### 保存后（微信改写结果）')
-  lines.push('')
-  lines.push('```html')
-  lines.push(afterSaveHtml)
-  lines.push('```')
+  if (afterSaveHtml != null) {
+    lines.push('### 保存后（微信改写结果）')
+    lines.push('')
+    lines.push('```html')
+    lines.push(afterSaveHtml)
+    lines.push('```')
+  }
   return { markdown: lines.join('\n'), counts: sumCounts(importStage.counts, saveStage.counts) }
 }

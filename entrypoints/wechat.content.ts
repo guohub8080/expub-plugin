@@ -318,10 +318,11 @@ export default defineContentScript({
     }
 
     /** 手动导入（粘贴版，单按钮全流程）：粘贴框 HTML → 写入正文 → 调微信
-        「保存为草稿」→ 两阶段改写报告**必做**（2026-10-13 用户定则：保存与
-        diff 都是必要环节，不再分两个按钮；报告落「Diff日志」折叠区）。
-        基线 = 粘贴源码——导入期（set_content 门口清洗）与保存期清洗一屏
-        看清。与一键导入共用写入引擎（JSAPI 优先 / DOM+代码锁回退） */
+        「保存为草稿」→ 改写报告**必做**。报告落「导入日志」卡（原「Diff
+        日志」更名——日志覆盖全流程不只 diff，2026-10-13）。全流程留痕：
+        每一步（写入路线/接口拒绝原因/读数/保存触发结果/报错位置）都进
+        流程记录，**失败也生成日志**（保存未发生 → 导入期照比、保存期
+        缺省并注明）；基线 = 粘贴源码，导入期清洗不再是盲区 */
     async function doManualImport(goBtn: HTMLButtonElement, input: HTMLTextAreaElement, status: HTMLDivElement) {
       const original = goBtn.textContent
       const sourceHtml = extractBodyHtml(input.value)
@@ -330,16 +331,31 @@ export default defineContentScript({
         input.focus()
         return
       }
+      // 流程记录：无论成败都留案底（写入路线/读数/保存结果/报错在哪一步）
+      const flowNotes: string[] = []
+      const finishLog = async (afterImport: string, afterSave: string | null, extraNote: string): Promise<void> => {
+        const report = twoStageDiffReport(sourceHtml, afterImport, afterSave, flowNotes)
+        const total = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
+          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
+        const refsNow = getPanelRefs()
+        if (refsNow != null) showDiffLog(refsNow, report.markdown, total)
+        const copied = await copyToClipboard(report.markdown)
+        setFeedback(status, `${extraNote}；导入日志已生成（${total} 处改写）——见下方「导入日志」卡${copied ? '' : '（剪贴板失败，可在卡内复制）'}`, afterSave != null ? '#2E7D32' : '#B26A00')
+        console.info('[expubgo-manual] 日志生成', report.markdown.length, '字符')
+        setTimeout(() => { setFeedback(status, '') }, 6000)
+      }
       try {
         goBtn.textContent = '导入中…'
         goBtn.disabled = true
         if (!(await waitForStableDoc())) {
-          setFeedback(status, '编辑器尚未稳定（初始化或上一轮保存仍在收尾），等 2-3 秒再点', '#C62828')
+          flowNotes.push('⚠ 编辑器尚未稳定（初始化或上一轮保存收尾中）——流程中止，未写入')
+          await finishLog(sourceHtml, null, '⚠ 编辑器未稳定，本次未导入')
           return
         }
-        // 1. 写入正文（JSAPI 被拒如实展示——DOM 回退绕过导入门禁）
+        // 1. 写入正文（JSAPI 被拒如实记录——DOM 回退绕过导入门禁）
         const wOutcome = await writeBody(sourceHtml)
-        console.info('[expubgo-manual-diff] 1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
+        flowNotes.push(`写入：${wOutcome.route === 'jsapi' ? 'JSAPI set_content' : 'DOM+代码锁回退'}${wOutcome.jsapiError != null ? `；⚠ 接口拒绝：${wOutcome.jsapiError}` : ''}`)
+        console.info('[expubgo-manual] 1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
         const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
         if (wOutcome.jsapiError != null) {
           setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退`, '#B26A00')
@@ -354,18 +370,20 @@ export default defineContentScript({
           if (cur !== '') afterImport = cur
         }
         if (afterImport === '') {
-          setFeedback(status, '导入后读取正文失败——内容已写入，Diff 日志未生成', '#C62828')
+          flowNotes.push('⚠ 导入后读取正文失败（JSAPI 与 DOM 兜底都拿不到）——内容已写入，导入期对比缺省')
+          await finishLog(sourceHtml, null, '⚠ 导入后读取失败（内容已写入）')
           return
         }
-        console.info('[expubgo-manual-diff] 2/5 导入后稳定', `${afterImport.length} 字符`)
+        flowNotes.push(`导入后现态：${afterImport.length} 字符`)
+        console.info('[expubgo-manual] 2/5 导入后稳定', `${afterImport.length} 字符`)
         // 3. 调微信保存
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
         await delay(300) // 写入落定的小缓冲
         const outcome = await triggerWechatSave()
-        console.info('[expubgo-manual-diff] 3/5 保存触发', outcome)
+        flowNotes.push(`保存触发：${outcome === 'saved' ? '已捕获成功提示' : outcome === 'clicked' ? '已点击保存控件，未捕获成功提示' : '⚠ 未找到保存控件——保存未发生'}`)
+        console.info('[expubgo-manual] 3/5 保存触发', outcome)
         if (outcome === 'no-button') {
-          setFeedback(status, `✓ 已导入正文；但没找到「保存为草稿」按钮——保存未发生，Diff 日志未生成${rejectNote}`, '#B26A00')
-          setTimeout(() => { setFeedback(status, '') }, 4000)
+          await finishLog(afterImport, null, '⚠ 已导入正文，但没找到「保存为草稿」按钮——保存未发生')
           return
         }
         // 4. 等保存后现态稳定
@@ -378,30 +396,25 @@ export default defineContentScript({
           if (cur !== '') afterSave = cur
         }
         if (afterSave === '') {
-          setFeedback(status, '保存后读取正文失败——Diff 日志未生成', '#C62828')
+          flowNotes.push('⚠ 保存后读取正文失败——保存期对比缺省')
+          await finishLog(afterImport, null, '⚠ 保存后读取失败')
           return
         }
-        console.info('[expubgo-manual-diff] 4/5 保存后稳定', `${afterSave.length} 字符`)
-        // 5. 两阶段报告：导入期（源码→现态）+ 保存期（现态→保存后），落
-        //    Diff日志折叠区（折叠态不自动展开，点开查看）+ 剪贴板
-        const report = twoStageDiffReport(sourceHtml, afterImport, afterSave)
-        console.info('[expubgo-manual-diff] 5/5 报告生成', report.markdown.length, '字符')
-        const total = report.counts.tagAdded + report.counts.tagRemoved + report.counts.tagChanged
-          + report.counts.attrAdded + report.counts.attrRemoved + report.counts.attrChanged + report.counts.textChanged
-        const panelRefsNow = getPanelRefs()
-        if (panelRefsNow != null) showDiffLog(panelRefsNow, report.markdown, total)
-        const note = outcome === 'saved' ? '' : '（未捕获保存成功提示，仅供参考）'
-        const copied = await copyToClipboard(report.markdown)
-        const savePart = outcome === 'saved' ? '已保存' : '保存已触发'
-        if (copied) {
-          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——见下方「Diff 日志」卡${note}${rejectNote}`, '#2E7D32')
-        } else {
-          setFeedback(status, `✓ ${savePart}；Diff 日志已生成（${total} 处改写）——见下方「Diff 日志」卡（剪贴板失败，可在卡内选中复制）${note}${rejectNote}`, '#2E7D32')
-        }
-        setTimeout(() => { setFeedback(status, '') }, 6000)
+        flowNotes.push(`保存后现态：${afterSave.length} 字符`)
+        console.info('[expubgo-manual] 4/5 保存后稳定', `${afterSave.length} 字符`)
+        // 5. 报告：导入期 + 保存期 + 流程记录，落导入日志卡 + 剪贴板
+        const savePart = outcome === 'saved' ? '已保存' : '保存已触发（未捕获成功提示）'
+        await finishLog(afterImport, afterSave, `✓ ${savePart}${rejectNote}`)
       } catch (err) {
-        console.error('[expubgo-manual-diff]', err)
-        setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')
+        console.error('[expubgo-manual]', err)
+        flowNotes.push(`⚠ 流程异常中止：${(err as Error).message}`)
+        // 已有导入后内容就能出部分对比；否则只有流程记录
+        try {
+          const cur = await getEditorHtml()
+          await finishLog(cur !== '' ? cur : sourceHtml, null, `⚠ 手动导入失败：${(err as Error).message}`)
+        } catch {
+          setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')
+        }
       } finally {
         goBtn.textContent = original
         goBtn.disabled = false
