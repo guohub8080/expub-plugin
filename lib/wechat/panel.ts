@@ -307,7 +307,7 @@ export function createSidePanel(): PanelRefs {
     if (hide && existing == null) {
       const st = document.createElement('style')
       st.id = STYLE_ID
-      st.textContent = '.weui-desktop-head__inner{display:none!important}'
+      st.textContent = '.weui-desktop-head,.weui-desktop-head__inner{display:none!important}'
       document.head.appendChild(st)
     } else if (!hide && existing != null) {
       existing.remove()
