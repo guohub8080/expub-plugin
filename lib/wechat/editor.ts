@@ -488,6 +488,19 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
       if (cur !== '' && cur !== baselineHtml) {
         if (cur === lastChanged) {
           logTs('save', `内容早退：+${Date.now() - started}ms 内容已变化且稳定（微信保存成功常无提示）`)
+          // 晚到提示捕获窗：图片保存失败等资产迁移警告常在内容变化之后才弹
+          // ——早退一走 toast 扫描就停了，晚到的全部漏掉（2026-10-13 实测
+          // data:URI 背景图的「图片保存失败」提示就是这样丢的）。多等 2 秒
+          // 做两轮终扫，不拖总时长但给警告一个被看到的窗口
+          for (let late = 0; late < 4; late++) {
+            await delay(500)
+            const lateList = scanToasts().filter((t) => !existed.has(t))
+            for (const lt of lateList) {
+              existed.add(lt)
+              allNotes.push(lt)
+              logDebug('save', '晚到提示：', lt)
+            }
+          }
           return { outcome: 'saved', toast: '（内容变化判定——微信保存成功常无任何提示）', notes: allNotes }
         }
         lastChanged = cur
