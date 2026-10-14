@@ -305,28 +305,12 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     }
     return parts.join(' ')
   }
-  const firstMeaningfulDescendantText = (el: Element): string => {
-    let found = ''
-    const scan = (node: Node): boolean => {
-      for (const child of node.childNodes) {
-        if (child.nodeType === 3) {
-          const t = normText((child as Text).data)
-          if (t.length >= 4) { found = t; return true }
-        } else if (child.nodeType === 1 && scan(child)) return true
-      }
-      return false
-    }
-    scan(el)
-    return found
-  }
+  // 事件锚只认节点自己的直接文字——没有就不写，绝不拿后代/别处文字冒充
+  // 「内容」（实测：无文字的标记节点被继承全文第一段文字，内容「m01 未
+  // 闭合rect」驴唇不对马嘴，2026-10-13 用户实锤）
   const ownLoc = ownTextOf(base) || ownTextOf(post)
   const evLocIsTextNode = ownLoc !== '' && ownLoc.length < 4
-  const evLoc = ownLoc.length >= 4
-    ? clip(ownLoc, 40)
-    : (() => {
-        const better = firstMeaningfulDescendantText(base) || firstMeaningfulDescendantText(post)
-        return better !== '' ? clip(better, 40) : (ownLoc !== '' ? clip(ownLoc, 40) : textCtx)
-      })()
+  const evLoc = ownLoc !== '' ? clip(ownLoc, 40) : ''
   // 属性对比（按名）：剥离 / 改值 / 新增
   const baseAttrs = new Map<string, string>()
   for (const name of base.getAttributeNames()) baseAttrs.set(name, defaultTo(base.getAttribute(name), ''))
@@ -387,12 +371,14 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   const finalPost = restPost.filter((e, i) => !pairedPost.has(i) && !ctx.claimedPost.has(e.node))
   // 增删的相邻兄弟描述：「p ↔ h2」/「开头 ↔ h2」/「p ↔ 末尾」——直接回答
   // 「插到哪了/从哪删的」（用户反馈：新增不知道加到了哪里）
+  // 相邻位置人话化（「svg ↔ 末尾」这种机器记号被嫌抽象——2026-10-13）
   const betweenOf = (kids: ChildNode[], index: number): string => {
     const prev = index > 0 ? kids[index - 1] : null
     const next = index < kids.length - 1 ? kids[index + 1] : null
-    const prevTag = prev == null ? '开头' : childTagOf(prev)
-    const nextTag = next == null ? '末尾' : childTagOf(next)
-    return `${prevTag} ↔ ${nextTag}`
+    if (prev == null && next == null) return '是唯一子元素'
+    if (prev == null) return `位于开头、${childTagOf(next as ChildNode)} 之前`
+    if (next == null) return `位于 ${childTagOf(prev)} 之后（行末）`
+    return `位于 ${childTagOf(prev)} 与 ${childTagOf(next)} 之间`
   }
   finalBase.forEach(({ node, index }, k) => {
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
@@ -420,7 +406,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
         path: childPath,
         tag: node.nodeType === 3 ? '#text' : describe(node as Element),
         between: betweenOf(baseKids, index),
-        loc: nodeLoc !== '' ? clip(nodeLoc, 40) : childCtx,
+        loc: clip(nodeLoc, 40),
         html: node.nodeType === 3 ? `#text:${clip(nodeLoc, 60)}` : clip((node as Element).outerHTML, 160),
       })
       return
@@ -450,7 +436,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
       path: childPath,
       tag: node.nodeType === 3 ? '#text' : describe(node as Element),
       between: betweenOf(postKids, index),
-      loc: nodeLoc !== '' ? clip(nodeLoc, 40) : childCtx,
+      loc: clip(nodeLoc, 40),
       html: node.nodeType === 3 ? `#text:${clip(nodeLoc, 60)}` : clip((node as Element).outerHTML, 160),
     })
   })
@@ -498,9 +484,9 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
 /** 事件行的定位后缀：所在文字 + 增删的邻居（回答「改到哪了 / 插在哪」） */
 const locSuffix = (e: DiffEvent): string => {
   const parts: string[] = []
-  if (e.between != null) parts.push(e.between)
+  if (e.between != null && e.between !== '') parts.push(e.between)
   if (e.loc != null && e.loc !== '') {
-    // 有内容写「内容：xxx」，纯文本节点的短内容如实标注类型——裸字太抽象
+    // 只标注节点自己的直接文字；纯文本节点的短内容如实标注类型
     parts.push(e.locKind === 'text' ? `文本节点「${clip(e.loc, 40)}」` : `内容「${clip(e.loc, 40)}」`)
   }
   return parts.length > 0 ? `（${parts.join('，')}）` : ''
