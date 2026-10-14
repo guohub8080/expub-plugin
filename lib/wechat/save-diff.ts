@@ -637,14 +637,23 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
     for (const l of skeletonLines(afterSaveHtml)) lines.push(l)
   }
   lines.push('')
+  // 总览文字版：token 化但不用表格——窄卡渲染 + 纯文本剪贴板里 markdown
+  // 表格都不可读（2026-10-13 用户定则：改为文字说明）
+  const overviewLine = (name: string, c: SaveDiffCounts): string => {
+    const parts: string[] = []
+    if (c.tagAdded > 0) parts.push(`标签新增 ${c.tagAdded}`)
+    if (c.tagRemoved > 0) parts.push(`标签删除 ${c.tagRemoved}`)
+    if (c.tagChanged > 0) parts.push(`标签改变 ${c.tagChanged}`)
+    if (c.attrAdded > 0) parts.push(`属性新增 ${c.attrAdded}`)
+    if (c.attrRemoved > 0) parts.push(`属性剥离 ${c.attrRemoved}`)
+    if (c.attrChanged > 0) parts.push(`属性改值 ${c.attrChanged}`)
+    if (c.textChanged > 0) parts.push(`文本改动 ${c.textChanged}`)
+    return `- ${name}：${parts.length > 0 ? parts.join('，') : '无改写'}`
+  }
   lines.push('## 总览')
   lines.push('')
-  lines.push('| 阶段 | 标签新增 | 标签删除 | 标签改变 | 属性新增 | 属性剥离 | 属性改值 | 文本改动 |')
-  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |')
-  const row = (name: string, c: SaveDiffCounts): string =>
-    `| ${name} | ${c.tagAdded} | ${c.tagRemoved} | ${c.tagChanged} | ${c.attrAdded} | ${c.attrRemoved} | ${c.attrChanged} | ${c.textChanged} |`
-  lines.push(row('导入期', importStage.counts))
-  if (afterSaveHtml != null) lines.push(row('保存期', saveStage.counts))
+  lines.push(overviewLine('导入期', importStage.counts))
+  if (afterSaveHtml != null) lines.push(overviewLine('保存期', saveStage.counts))
   lines.push('')
   const stageNote = (stage: StageDiff): string =>
     stage.formatOnly > 0 ? `\n> note: format_only_style=${stage.formatOnly}（声明等价，未计入明细）\n` : ''
