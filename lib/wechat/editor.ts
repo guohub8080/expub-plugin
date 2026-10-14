@@ -383,6 +383,15 @@ export async function getEditorHtml(): Promise<string> {
   return defaultTo(findBodyEditor()?.innerHTML, '')
 }
 
+/** 带时间戳的日志：DevTools 默认不显示时间戳（要手动开设置），排查
+ *  「哪一步卡了多久」靠自带 HH:MM:SS.mmm 前缀（2026-10-13 用户定则） */
+export function logTs(scope: string, ...args: unknown[]): void {
+  const now = new Date()
+  const pad = (n: number, w: number): string => String(n).padStart(w, '0')
+  const t = `${pad(now.getHours(), 2)}:${pad(now.getMinutes(), 2)}:${pad(now.getSeconds(), 2)}.${pad(now.getMilliseconds(), 3)}`
+  console.info(`[expubgo][${t}]${scope !== '' ? `[${scope}]` : ''}`, ...args)
+}
+
 export interface SaveTriggerResult {
   /** 'saved' 捕获成功类提示 / 'clicked' 点了但未捕获任何提示 / 'no-button'
    *  没有保存控件 / 'rejected' 微信弹出拒绝类提示（字数超限、内容不合规

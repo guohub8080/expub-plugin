@@ -22,6 +22,7 @@ import {
   type PendingInject,
 } from '@lib/messages'
 import {
+  logTs,
   setNativeValue,
   findTitleEditor,
   findBodyEditor,
@@ -341,7 +342,7 @@ export default defineContentScript({
         if (refsNow != null) showDiffLog(refsNow, report.markdown, total)
         const copied = await copyToClipboard(report.markdown)
         setFeedback(status, `${extraNote}；导入日志已生成（${total} 处改写）——见下方「导入日志」卡${copied ? '' : '（剪贴板失败，可在卡内复制）'}`, afterSave != null ? '#2E7D32' : '#B26A00')
-        console.info('[expubgo-manual] 日志生成', report.markdown.length, '字符')
+        logTs('manual', '5/5 日志生成', report.markdown.length, '字符')
         setTimeout(() => { setFeedback(status, '') }, 6000)
       }
       try {
@@ -355,7 +356,7 @@ export default defineContentScript({
         // 1. 写入正文（JSAPI 被拒如实记录——DOM 回退绕过导入门禁）
         const wOutcome = await writeBody(sourceHtml)
         flowNotes.push(`写入：${wOutcome.route === 'jsapi' ? 'JSAPI set_content' : 'DOM+代码锁回退'}${wOutcome.jsapiError != null ? `；⚠ 接口拒绝：${wOutcome.jsapiError}` : ''}`)
-        console.info('[expubgo-manual] 1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
+        logTs('manual', '1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
         const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
         if (wOutcome.jsapiError != null) {
           setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退`, '#B26A00')
@@ -375,14 +376,14 @@ export default defineContentScript({
           return
         }
         flowNotes.push(`导入后现态：${afterImport.length} 字符`)
-        console.info('[expubgo-manual] 2/5 导入后稳定', `${afterImport.length} 字符`)
+        logTs('manual', '2/5 导入后稳定', `${afterImport.length} 字符`)
         // 3. 调微信保存
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
         await delay(300) // 写入落定的小缓冲
         const { outcome, toast } = await triggerWechatSave()
         const toastNote = toast !== '' ? `「${toast}」` : ''
         flowNotes.push(`保存触发：${outcome === 'saved' ? `已捕获成功提示${toastNote}` : outcome === 'rejected' ? `⚠ 微信拒绝保存——${toastNote}` : outcome === 'clicked' ? `已点击保存控件${toast !== '' ? `，提示${toastNote}` : '，未捕获任何提示'}` : '⚠ 未找到保存控件——保存未发生'}`)
-        console.info('[expubgo-manual] 3/5 保存触发', outcome, toast)
+        logTs('manual', '3/5 保存触发', outcome, toast)
         if (outcome === 'no-button') {
           await finishLog(afterImport, null, '⚠ 已导入正文，但没找到「保存为草稿」按钮——保存未发生')
           return
@@ -408,7 +409,7 @@ export default defineContentScript({
           return
         }
         flowNotes.push(`保存后现态：${afterSave.length} 字符`)
-        console.info('[expubgo-manual] 4/5 保存后稳定', `${afterSave.length} 字符`)
+        logTs('manual', '4/5 保存后稳定', `${afterSave.length} 字符`)
         // 5. 报告：导入期 + 保存期 + 流程记录，落导入日志卡 + 剪贴板
         const savePart = outcome === 'saved' ? '已保存' : '保存已触发（未捕获成功提示）'
         await finishLog(afterImport, afterSave, `✓ ${savePart}${rejectNote}`)
