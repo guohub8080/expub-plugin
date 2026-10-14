@@ -134,12 +134,22 @@ function descendantsOf(el: Element): ChildNode[] {
 
 /** 在候选里找「同一个节点」：签名完全一致，或同标签 + 非空全文一致
  *  （微信移动元素常顺带改属性——签名对不上，文本兜底）；无文本元素
- *  （img/svg 等）退化为仅同标签——属性在移动途中被改写时签名必失配、
- *  文本兜底又不存在（实测：img 被包进 span 且加了一串属性 → 幻影删除） */
+ *  （img/svg 形状/空壳包装）按属性重合度评分（≥1 才配）——裸同标签
+ *  兜底实测会连环毒化（2026-10-13 SVG 载荷：空壳 g 抓走提取组） */
+function attrOverlapScore(a: Element, b: Element): number {
+  let score = 0
+  for (const name of a.getAttributeNames()) {
+    if (b.getAttribute(name) === a.getAttribute(name)) score += 1
+  }
+  return score
+}
+
 function findMovedMatch(node: ChildNode, candidates: ChildNode[], claimed: Set<ChildNode>): ChildNode | null {
   const isText = node.nodeType === 3
   const nodeSig = subtreeSig(node)
   const nodeText = isText ? normText((node as Text).data) : normText((node as Element).textContent ?? '')
+  let best: ChildNode | null = null
+  let bestScore = 0
   for (const cand of candidates) {
     if (claimed.has(cand)) continue
     if (cand.nodeType !== node.nodeType) continue
@@ -149,12 +159,25 @@ function findMovedMatch(node: ChildNode, candidates: ChildNode[], claimed: Set<C
     }
     const el = node as Element
     const c = cand as Element
-    if (c.tagName !== el.tagName) continue
+    // 标签比较统一小写化：被拎出 svg 的节点经 HTML 解析会变成大写未知元素
+    //（SVG 内 tagName 小写保留，HTML 外 RECT/G 大写——裸比较恒不等，
+    // 移动检测全体失灵，2026-10-13 SVG 提取载荷插桩实锤）
+    if (c.tagName.toLowerCase() !== el.tagName.toLowerCase()) continue
     if (subtreeSig(c) === nodeSig) return c
-    if (nodeText !== '' && normText(c.textContent ?? '') === nodeText) return c
-    if (nodeText === '') return c
+    if (nodeText !== '' && normText(c.textContent ?? '') === nodeText) return cand
+    // 无文本元素（img/svg 形状/空壳包装）：按属性重合度评分配最高分且
+    // ≥1 的候选——几何属性（x/y/width/height）天然区分形状。裸同标签
+    // 兜底会连环毒化（实测：t37 空壳 inner g 配走 t38 提取组 → g38 配
+    // 不上报删+增、t37 rect 错位出幻影 width/height/fill 改值）
+    if (nodeText === '') {
+      const score = attrOverlapScore(el, c)
+      if (score > bestScore) {
+        best = c
+        bestScore = score
+      }
+    }
   }
-  return null
+  return best
 }
 
 /** 经典 LCS 配对（按对齐键相等），O(n·m)——每层子节点数有限，够用 */
@@ -254,7 +277,8 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   }
   const base = baseNode as Element
   const post = postNode as Element
-  if (base.tagName !== post.tagName) {
+  // 同上：svg 内外的大小写差异（rect vs RECT）不该算标签改变
+  if (base.tagName.toLowerCase() !== post.tagName.toLowerCase()) {
     events.push({
       kind: 'tagChanged',
       path,
