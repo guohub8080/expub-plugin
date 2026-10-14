@@ -387,7 +387,8 @@ export default defineContentScript({
         // 3. 调微信保存
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
         await delay(300) // 写入落定的小缓冲
-        const { outcome, toast } = await triggerWechatSave()
+        // 传导入后基线：保存等待走内容早退（成功约 1s 返回，不再傻等 20s 超时）
+        const { outcome, toast } = await triggerWechatSave(20000, afterImport)
         const toastNote = toast !== '' ? `「${toast}」` : ''
         flowNotes.push(`保存触发：${outcome === 'saved' ? `已捕获成功提示${toastNote}` : outcome === 'rejected' ? `⚠ 微信拒绝保存——${toastNote}` : outcome === 'clicked' ? `已点击保存控件${toast !== '' ? `，提示${toastNote}` : '，未捕获任何提示（成功时微信可能不弹 toast——以保存后内容是否变化为准）'}` : '⚠ 未找到保存控件——保存未发生'}`)
         logTs('manual', '3/5 保存触发', outcome, toast)
@@ -402,7 +403,7 @@ export default defineContentScript({
           return
         }
         // 4. 等保存后现态稳定
-        setFeedback(status, '保存已触发，等待保存后内容稳定…', '#1976D2')
+        setFeedback(status, '保存完成，等待内容稳定…', '#1976D2')
         let afterSave = ''
         for (let i = 0; i < 12; i++) {
           await delay(600)

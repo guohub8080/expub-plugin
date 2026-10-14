@@ -422,7 +422,7 @@ export interface SaveTriggerResult {
  *  类可见元素（拒绝类提示常走 dialog 或 error 容器，只扫 toast 会漏——
  *  用户实锤微信报「正文不得超过xxx字」插件没记录），与点击前已存在的
  *  提示集比对只认新出现的。 */
-export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerResult> {
+export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string): Promise<SaveTriggerResult> {
   const labelOf = (el: Element): string => String(el.textContent ?? '').replace(/\s+/g, '')
   const isVisible = (el: Element): boolean => (el as HTMLElement).offsetParent !== null
   const scanToasts = (): string[] => {
@@ -452,6 +452,13 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerR
   }
   btn.click()
   console.info('[ExPubGo-Plugin][save] 已点击保存控件：', labelOf(btn))
+  // 内容早退（2026-10-13 实测：保存成功常无任何提示，纯等 toast 会傻等
+  // 满 20s 超时）：传了基线（导入后现态）就并行监视内容——变化且下一轮
+  // 仍稳定 = 保存完成；连续 8 轮（约 3.2s）无变化也早退（保存无改动或
+  // 未执行，交给导入日志的金丝雀判定），不再干等超时
+  const useContent = baselineHtml !== undefined && baselineHtml !== ''
+  let lastChanged = ''
+  let unchangedStreak = 0
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     await delay(400)
@@ -465,6 +472,22 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerR
         return { outcome: 'rejected', toast: fresh }
       }
       return { outcome: 'clicked', toast: fresh }
+    }
+    if (useContent) {
+      const cur = await getEditorHtml()
+      if (cur !== '' && cur !== baselineHtml) {
+        if (cur === lastChanged) {
+          logTs('save', `内容早退：+${Date.now() - started}ms 内容已变化且稳定（微信保存成功常无提示）`)
+          return { outcome: 'saved', toast: '（内容变化判定——微信保存成功常无任何提示）' }
+        }
+        lastChanged = cur
+      } else {
+        unchangedStreak += 1
+        if (unchangedStreak >= 8) {
+          logTs('save', `内容早退：+${Date.now() - started}ms 连续 8 轮无变化（保存无改动或未执行，以导入日志判定为准）`)
+          return { outcome: 'clicked', toast: '（约 3 秒无内容变化——保存可能无改动或未执行，以导入日志判定为准）' }
+        }
+      }
     }
   }
   return { outcome: 'clicked', toast: '' }
