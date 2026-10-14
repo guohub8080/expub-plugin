@@ -537,7 +537,9 @@ function pushDetails(lines: string[], stage: StageDiff): void {
 }
 
 /** 文档骨架（定位地图）：顶层节点的标签 / 子标签统计 / 直接文字片段，
- *  两层概览——AI 读报告时先建立整篇文章的结构坐标系（2026-10-13） */
+ *  两层概览——AI 读报告时先建立整篇文章的结构坐标系。不设截断上限：
+ *  骨架是导航图，砍一半只会制造困惑；报告驮着完整原文都不嫌大（首版
+ *  12 个上限 + 省略号统计两版先后被用户质疑，2026-10-13 终版全列） */
 function skeletonLines(html: string): string[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const directText = (el: Element): string => {
@@ -553,9 +555,6 @@ function skeletonLines(html: string): string[] {
   const lines: string[] = []
   const kids = comparableKids(doc.body)
   kids.forEach((node, i) => {
-    // 截断标记只补一次（首版 bug：达到上限后每个剩余节点都追加一条，
-    // 17 个顶层节点出现 5 条重复提示——2026-10-13 用户实锤）
-    if (lines.length >= 12) return
     if (node.nodeType === 3) {
       lines.push(`- #text[${i}]「${clip(normText((node as Text).data), 16)}」`)
       return
@@ -572,17 +571,6 @@ function skeletonLines(html: string): string[] {
     const text = clip(directText(el), 16)
     lines.push(`- ${el.tagName.toLowerCase()}[${i}]${childSummary !== '' ? `（子：${childSummary}）` : ''}${text !== '' ? `「${text}」` : ''}`)
   })
-  if (kids.length > 12) {
-    // 截断行升级为剩余节点的标签统计——概览不丢（AI 不用自己数原文），
-    // 行数不涨（2026-10-13）
-    const restTags = new Map<string, number>()
-    kids.slice(12).forEach((n) => {
-      const t = n.nodeType === 3 ? '#text' : (n as Element).tagName.toLowerCase()
-      restTags.set(t, defaultTo(restTags.get(t), 0) + 1)
-    })
-    const summary = [...restTags.entries()].map(([t, c]) => `${t}×${c}`).join(' ')
-    lines.push(`- ……（另 ${kids.length - 12} 个顶层节点：${summary}）`)
-  }
   return lines
 }
 
