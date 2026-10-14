@@ -312,6 +312,16 @@ export function createSidePanel(): PanelRefs {
       }
     }
   }
+  // 侧栏 top 收到主区顶：侧栏是 position:fixed 悬浮层（原生 top:100px + 钉底 bottom:16px，
+  // 高度随 top 自动拉伸）。top=主区顶（.weui-desktop-layout__main 的 top，实测 30）时刚好
+  // 落在全局顶栏之下、与编辑器白卡顶平齐，且高度比原生多出 70px——top:0 会盖住全局顶栏
+  // （2026-10-15 定位三件套实测定案）；Math.max 防极端滚动态下量出负值
+  const applySidemenuTop = () => {
+    const sm = document.getElementById('js_mp_sidemenu')
+    if (sm == null) return
+    const mainArea = document.querySelector('.weui-desktop-layout__main')
+    sm.style.setProperty('top', Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + 'px', 'important')
+  }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
     const wrp = document.querySelector('.menu-pop__wrp')
@@ -331,15 +341,18 @@ export function createSidePanel(): PanelRefs {
       ].join('\n')
       document.head.appendChild(st)
       // CSS 不够——微信重渲染会覆盖注入的样式。DOM 直接操作兜底 + observer 防重渲染复活：
-      // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素（那 70px 的头部区域）
+      // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素；侧栏若被整个换节点，top 也要在
+      // 新节点上重打（内联样式随旧节点一起死）
+      applySidemenuTop()
       if (wrp != null) {
         hideHeaderChildren(wrp)
-        headerObserver = new MutationObserver(() => hideHeaderChildren(wrp))
+        headerObserver = new MutationObserver(() => {
+          hideHeaderChildren(wrp)
+          applySidemenuTop()
+        })
         headerObserver.observe(wrp, { childList: true })
       }
-      // 侧栏容器：只归零 margin/padding（setProperty important 防微信样式表 !important 压内联）。
-      // top 绝不能碰——侧栏是绝对定位悬浮层（原生 top:70px 让开顶部区），归零会把它顶出
-      // 容器贴到视口顶、盖住全局顶栏（2026-10-15 实测冲顶即此因）
+      // 侧栏容器：只归零 margin/padding（setProperty important 防微信样式表 !important 压内联）
       if (sidemenu != null) {
         sidemenu.style.setProperty('margin-top', '0', 'important')
         sidemenu.style.setProperty('padding-top', '0', 'important')
@@ -356,6 +369,7 @@ export function createSidePanel(): PanelRefs {
       if (sidemenu != null) {
         sidemenu.style.removeProperty('margin-top')
         sidemenu.style.removeProperty('padding-top')
+        sidemenu.style.removeProperty('top')
       }
     }
   }
