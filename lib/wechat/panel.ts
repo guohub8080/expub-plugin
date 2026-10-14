@@ -419,7 +419,15 @@ export function createSidePanel(): PanelRefs {
           ? 'null'
           : op.tagName.toLowerCase() + (op.id ? '#' + op.id : '') + (op.className ? '.' + String(op.className).split(' ')[0] : '') + '@top=' + Math.round(op.getBoundingClientRect().top)),
       )
+      rows.push('sidemenu 高度: inline=' + (sm.style.height || '无') + ' computed=' + getComputedStyle(sm).height)
     }
+    // 高度机制：列表 570 vs 容器 781，底下空 211px——内联 height 多为微信 JS 算的，
+    // computed/maxHeight 看 CSS 归宿，撑满该写哪个值由这行定
+    if (side instanceof HTMLElement) {
+      const csSide = getComputedStyle(side)
+      rows.push('侧栏列表高度: inline=' + (side.style.height || '无') + ' computed=' + csSide.height + ' maxH=' + csSide.maxHeight)
+    }
+    rows.push('window: innerHeight=' + window.innerHeight)
     // 列出 menu-pop__wrp 的全部子元素几何
     const wrp = document.querySelector('.menu-pop__wrp')
     if (wrp != null) {
