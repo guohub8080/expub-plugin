@@ -383,28 +383,37 @@ export async function getEditorHtml(): Promise<string> {
   return defaultTo(findBodyEditor()?.innerHTML, '')
 }
 
-export type SaveTriggerOutcome = 'saved' | 'clicked' | 'no-button'
+export interface SaveTriggerResult {
+  /** 'saved' 捕获成功类提示 / 'clicked' 点了但未捕获任何提示 / 'no-button'
+   *  没有保存控件 / 'rejected' 微信弹出拒绝类提示（字数超限、内容不合规
+   *  等——原文在 toast 字段，2026-10-13 实测「正文不得超过xxx字」曾被漏掉） */
+  outcome: 'saved' | 'clicked' | 'no-button' | 'rejected'
+  /** 捕获到的提示原文（成功或拒绝类） */
+  toast: string
+}
 
 /** 触发微信自己的「保存为草稿」：查找可见的保存控件点下去（与代码锁保存
- *  钩子同一套文案匹配；刻意排除「发布/发表」——那是另一条管线，会进发布
- *  流程），等待完成信号 = 新弹出的轻提示文本（class 含 toast/msg 的可见
- *  元素，与点击前已存在的提示集比对，只认新出现的）。返回：
- *  'saved' 捕获到成功类提示 / 'clicked' 点了但未捕获提示（静默保存或
- *  失败，调用方如实标注）/ 'no-button' 页面上没有保存控件 */
-export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerOutcome> {
+ *  钩子同一套文案匹配；刻意排除「发布/发表」——那是另一条管线），等待
+ *  完成信号 = 新弹出的提示文本。提示扫描面：toast/msg/dialog/error/warn
+ *  类可见元素（拒绝类提示常走 dialog 或 error 容器，只扫 toast 会漏——
+ *  用户实锤微信报「正文不得超过xxx字」插件没记录），与点击前已存在的
+ *  提示集比对只认新出现的。 */
+export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerResult> {
   const labelOf = (el: Element): string => String(el.textContent ?? '').replace(/\s+/g, '')
   const isVisible = (el: Element): boolean => (el as HTMLElement).offsetParent !== null
   const scanToasts = (): string[] => {
-    const nodes = document.querySelectorAll<HTMLElement>('[class*="toast" i], [class*="msg" i], .weui-desktop-msg')
+    const nodes = document.querySelectorAll<HTMLElement>(
+      '[class*="toast" i], [class*="msg" i], [class*="dialog" i], [class*="error" i], [class*="warn" i], [class*="tips" i]',
+    )
+    const seen = new Set<string>()
     return [...nodes]
       .filter(isVisible)
-      .map((el) => (el.textContent ?? '').trim())
-      .filter((t) => t !== '' && t.length < 80)
+      .map((el) => (el.textContent ?? '').trim().slice(0, 160))
+      .filter((t) => t.length >= 2 && t.length <= 160 && !seen.has(t) && seen.add(t) === undefined)
   }
   const existed = new Set(scanToasts())
   // 精确匹配优先；保存刚发生后微信会把按钮短暂置成其他状态/文案，精确
-  // 匹配可能落空（2026-10-13 连续「导入并 diff」实测会中止在 no-button）
-  // ——回退：以「保存」开头且短文案，排除发布类
+  // 匹配可能落空——回退：以「保存」开头且短文案，排除发布类
   const visibleButtons = [...document.querySelectorAll<HTMLElement>("button, a, [role='button']")]
     .filter((el) => isVisible(el))
   const btn = visibleButtons.find((el) => /^(保存为草稿|保存草稿|保存)$/.test(labelOf(el)))
@@ -415,7 +424,7 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerO
   if (btn == null) {
     console.warn('[expubgo-save] 未找到保存按钮；当前可见按钮：', visibleButtons
       .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
-    return 'no-button'
+    return { outcome: 'no-button', toast: '' }
   }
   btn.click()
   console.info('[expubgo-save] 已点击保存控件：', labelOf(btn))
@@ -425,8 +434,12 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerO
     const fresh = scanToasts().find((t) => !existed.has(t))
     if (fresh != null) {
       await delay(800) // 提示出现后留时间让保存管线收尾
-      return /成功|已保存/.test(fresh) ? 'saved' : 'clicked'
+      if (/成功|已保存/.test(fresh)) return { outcome: 'saved', toast: fresh }
+      if (/失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|敏感|违规/.test(fresh)) {
+        return { outcome: 'rejected', toast: fresh }
+      }
+      return { outcome: 'clicked', toast: fresh }
     }
   }
-  return 'clicked'
+  return { outcome: 'clicked', toast: '' }
 }

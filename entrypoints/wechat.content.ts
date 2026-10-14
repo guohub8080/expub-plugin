@@ -379,11 +379,18 @@ export default defineContentScript({
         // 3. 调微信保存
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
         await delay(300) // 写入落定的小缓冲
-        const outcome = await triggerWechatSave()
-        flowNotes.push(`保存触发：${outcome === 'saved' ? '已捕获成功提示' : outcome === 'clicked' ? '已点击保存控件，未捕获成功提示' : '⚠ 未找到保存控件——保存未发生'}`)
-        console.info('[expubgo-manual] 3/5 保存触发', outcome)
+        const { outcome, toast } = await triggerWechatSave()
+        const toastNote = toast !== '' ? `「${toast}」` : ''
+        flowNotes.push(`保存触发：${outcome === 'saved' ? `已捕获成功提示${toastNote}` : outcome === 'rejected' ? `⚠ 微信拒绝保存——${toastNote}` : outcome === 'clicked' ? `已点击保存控件${toast !== '' ? `，提示${toastNote}` : '，未捕获任何提示'}` : '⚠ 未找到保存控件——保存未发生'}`)
+        console.info('[expubgo-manual] 3/5 保存触发', outcome, toast)
         if (outcome === 'no-button') {
           await finishLog(afterImport, null, '⚠ 已导入正文，但没找到「保存为草稿」按钮——保存未发生')
+          return
+        }
+        // 微信明确拒绝（字数超限 / 内容不合规等）——提示原文入日志与反馈，
+        // 保存期对比缺省（内容未被保存改写）
+        if (outcome === 'rejected') {
+          await finishLog(afterImport, null, `⚠ 保存被微信拒绝：${toast}`)
           return
         }
         // 4. 等保存后现态稳定
