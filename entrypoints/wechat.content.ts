@@ -512,7 +512,7 @@ export default defineContentScript({
       // 草稿箱 tab 左下角暗色「扔掉草稿」（只抹 pendingInject，编辑器内容不动）
       refs.btnClearStash.onclick = () => void doCancelPending(refs.status, refs.btn)
       // 小工具 tab 手动导入单按钮全流程：导入并保存（diff 必做，报告落
-      // 「Diff日志」折叠区）；反馈落折叠区内自己的 statusManual
+      // 「导入日志」折叠区）；反馈落折叠区内自己的 statusManual
       refs.btnManualGo.onclick = () => void doManualImport(refs.btnManualGo, refs.manualInput, refs.statusManual)
       setPanelRefs(refs)
       void refreshStatus(refs.btn)

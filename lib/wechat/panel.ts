@@ -20,7 +20,7 @@
  *     级按钮「扔掉草稿」（只抹 pendingInject ≠「清空编辑器」，常驻显示、
  *     hover 泛红）+ 右下角「一键导入」（宽度与 1:1 小封面同总宽）〕
  *   → 手动导入 tab（display:none 默认，flex column gap 10）：粘贴 textarea
- *     + 全宽「导入并保存」（diff 必做）+ 反馈行 + Diff 日志卡（tab 即容器，
+ *     + 全宽「导入并保存」（diff 必做）+ 反馈行 + 导入日志卡（tab 即容器，
  *     原内层折叠头取消）
  *   → 工具 tab（display:none 默认）：「获取源码」+「清空编辑器」一行
  *     两键平分 + 贯穿整卡分隔线 + 「手动导入源码」折叠区（学 ActionPanel
@@ -324,7 +324,7 @@ export function createSidePanel(): PanelRefs {
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入并保存'
-  btnManualGo.title = '写入正文 → 调微信「保存为草稿」→ 自动产出两级改写报告（Diff 日志卡）'
+  btnManualGo.title = '写入正文 → 调微信「保存为草稿」→ 自动产出两级改写报告（导入日志卡）'
   // 与「一键导入」同款主按钮（34px 高、13px 字、自然宽）——全宽又矮的
   // 版本被否（2026-10-13）
   btnManualGo.style.cssText = `
@@ -433,7 +433,7 @@ export function createSidePanel(): PanelRefs {
   diffLogCard.appendChild(diffLogHead)
   diffLogCard.appendChild(reportBox)
   // 区块体：textarea + 提示/导入行，默认折叠
-  // 手动导入 tab：textarea → 导入并保存 → 反馈 → Diff 日志卡（tab 即容器，
+  // 手动导入 tab：textarea → 导入并保存 → 反馈 → 导入日志卡（tab 即容器，
   // 原内层折叠头取消——2026-10-13 布局优化）
   importView.appendChild(manualInput)
   importView.appendChild(manualRow)
