@@ -155,6 +155,7 @@ export function createSidePanel(): PanelRefs {
   // 成 tab，原内层折叠头取消；获取源码、清空编辑器留「工具」）
   const tabStash = mkTabBtn('草稿箱')
   const tabImport = mkTabBtn('手动导入')
+  const tabThird = mkTabBtn('···')
   // 激活态 = blue800（Google Material #1565C0）胶囊 + 加粗白字；未激活 =
   // 灰字裸文本。演化：绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿
   //（2026-10-12 用户定则）
@@ -165,6 +166,7 @@ export function createSidePanel(): PanelRefs {
   }
   header.appendChild(tabStash)
   header.appendChild(tabImport)
+  header.appendChild(tabThird)
 
 
   // 草稿箱 tab 的操作反馈区（放本 tab 按钮行下方；小工具 tab 另有
@@ -280,6 +282,9 @@ export function createSidePanel(): PanelRefs {
   // ── 工具 tab 内容：全宽两个动作按钮 + 手动导入粘贴区（常驻）──
   const importView = document.createElement('div')
   importView.style.cssText = `display:none;flex-direction:column;gap:10px;`
+  // 第三 tab 视图（骨架——内容待定，2026-10-13 用户要求先做框架）
+  const thirdView = document.createElement('div')
+  thirdView.style.cssText = `display:none;flex-direction:column;gap:10px;`
   // 获取源码 = 反向通道（定位见 AGENTS.md：验证保存后会不会改写 DOM 的检
   // 验器）：刻意无视暂存与导入历史，只读编辑器现态——2026-10-13 与「导
   // 入并保存」组成连体按钮组（中间相连共边框）放其右侧，工具 tab 随之撤销
@@ -435,20 +440,24 @@ export function createSidePanel(): PanelRefs {
   importView.appendChild(diffLogCard)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
-  const setTab = (tab: 'stash' | 'import') => {
+  const setTab = (tab: 'stash' | 'import' | 'third') => {
     setTabActive(tabStash, tab === 'stash')
     setTabActive(tabImport, tab === 'import')
+    setTabActive(tabThird, tab === 'third')
     stashView.style.display = tab === 'stash' ? 'block' : 'none'
     importView.style.display = tab === 'import' ? 'flex' : 'none'
+    thirdView.style.display = tab === 'third' ? 'flex' : 'none'
   }
   tabStash.onclick = () => setTab('stash')
   tabImport.onclick = () => setTab('import')
+  tabThird.onclick = () => setTab('third')
   setTab('stash')
 
   // 正文装配：头部 tab 栏 → 草稿箱 / 手动导入 两视图
   panel.appendChild(header)
   panel.appendChild(stashView)
   panel.appendChild(importView)
+  panel.appendChild(thirdView)
   return { panel, status, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
 }
 
