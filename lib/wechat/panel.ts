@@ -318,6 +318,10 @@ export function createSidePanel(): PanelRefs {
   '.edit_area_container{padding-top:0!important;margin-top:0!important}',
   '.weui-desktop-page__bd{padding-top:0!important}',
   '.appmsg_edit_container{padding-top:0!important;margin-top:0!important}',
+  // 侧栏容器头部的空隙——布局诊断实测 menu-pop__wrp(top=30) 到
+  // js_mp_sidemenu(top=100) 有 70px 缩水，是侧栏自己的头部区域（图文消息标签等）
+  '.weui-desktop-layout__main__hd{padding-top:0!important;margin-top:0!important}',
+  '.menu-pop__wrp>*:not(#js_mp_sidemenu){display:none!important}',
 ].join('\n'),
   // 主内容区可能有固定的 padding-top / margin-top 补偿顶栏高度
   '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
