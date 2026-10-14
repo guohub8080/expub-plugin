@@ -308,30 +308,45 @@ export function createSidePanel(): PanelRefs {
       const st = document.createElement('style')
       st.id = STYLE_ID
       st.textContent = [
-  // 顶栏本体及其所有祖先包装层
-  [
-  // 隐藏顶栏本体（三层：页面级 header + UEditor 格式工具栏 + 占位符）
-  '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
-  // 顶栏消失后布局补偿归零——微信用 padding-top 给固定定位的顶栏让位，
-  // 顶栏藏了但让出的空间不会自动塌回来，必须手动归零
-  '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
-  '.edit_area_container{padding-top:0!important;margin-top:0!important}',
-  '.weui-desktop-page__bd{padding-top:0!important}',
-  '.appmsg_edit_container{padding-top:0!important;margin-top:0!important}',
-  // 侧栏容器头部的空隙——布局诊断实测 menu-pop__wrp(top=30) 到
-  // js_mp_sidemenu(top=100) 有 70px 缩水，是侧栏自己的头部区域（图文消息标签等）
-  '.weui-desktop-layout__main__hd{padding-top:0!important;margin-top:0!important}',
-  '.menu-pop__wrp>*:not(#js_mp_sidemenu){display:none!important}',
-].join('\n'),
-  // 主内容区可能有固定的 padding-top / margin-top 补偿顶栏高度
-  '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
-  '.edit_area_container{padding-top:0!important;margin-top:0!important}',
-  // 如果顶栏的父容器本身也有高度
-  '.weui-desktop-page__bd{padding-top:0!important}',
-].join('\n')
+        '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
+        '.weui-desktop-layout__main{padding-top:0!important}',
+        '.weui-desktop-layout__main__area{padding-top:0!important}',
+        '.edit_area_container{padding-top:0!important}',
+        '.js_main_inner{padding-top:0!important}',
+        '.menu-pop__wrp{padding-top:0!important}',
+        '.weui-desktop-layout__main__hd{padding-top:0!important}',
+        '.appmsg_edit_container{padding-top:0!important}',
+      ].join('\n')
       document.head.appendChild(st)
+      // CSS 不够——微信重渲染会覆盖注入的样式。用 DOM 直接操作作为保险：
+      // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素（那 70px 的头部区域）
+      const wrp = document.querySelector('.menu-pop__wrp')
+      if (wrp != null) {
+        for (const child of [...wrp.children]) {
+          if (child.id !== 'js_mp_sidemenu' && child instanceof HTMLElement) child.style.display = 'none'
+        }
+      }
+      // 侧栏容器自身也归零
+      const sidemenu = document.getElementById('js_mp_sidemenu')
+      if (sidemenu != null) {
+        sidemenu.style.marginTop = '0'
+        sidemenu.style.paddingTop = '0'
+        sidemenu.style.top = '0'
+      }
     } else if (!hide && existing != null) {
       existing.remove()
+      const wrp = document.querySelector('.menu-pop__wrp')
+      if (wrp != null) {
+        for (const child of [...wrp.children]) {
+          if (child.id !== 'js_mp_sidemenu' && child instanceof HTMLElement) child.style.display = ''
+        }
+      }
+      const sidemenu = document.getElementById('js_mp_sidemenu')
+      if (sidemenu != null) {
+        sidemenu.style.marginTop = ''
+        sidemenu.style.paddingTop = ''
+        sidemenu.style.top = ''
+      }
     }
   }
   const headerToggle = mkToggleRow('顶栏优化', '隐藏微信编辑器自带的顶部工具栏（插入按钮 + 账号信息），扩大编辑区可视面积', toggleHeader)
@@ -363,6 +378,15 @@ export function createSidePanel(): PanelRefs {
     report('侧栏 #js_side_article_list', side)
     report('编辑器', editor)
     report('主容器', main)
+    // 列出 menu-pop__wrp 的全部子元素几何
+    const wrp = document.querySelector('.menu-pop__wrp')
+    if (wrp != null) {
+      rows.push('--- menu-pop__wrp 子元素 ---')
+      for (const child of wrp.children) {
+        const r = child.getBoundingClientRect()
+        rows.push('<' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' display=' + getComputedStyle(child).display)
+      }
+    }
     // 找侧栏的父链（向上 5 层）
     if (side != null) {
       let p = side.parentElement, depth = 0
