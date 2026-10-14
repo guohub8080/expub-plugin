@@ -332,6 +332,47 @@ export function createSidePanel(): PanelRefs {
   }
   const headerToggle = mkToggleRow('顶栏优化', '隐藏微信编辑器自带的顶部工具栏（插入按钮 + 账号信息），扩大编辑区可视面积', toggleHeader)
   thirdView.appendChild(headerToggle.row)
+  // 布局诊断：量侧栏与编辑器的实际几何位置，找出谁还在占空间
+  const btnDiag = document.createElement('button')
+  btnDiag.type = 'button'
+  btnDiag.textContent = '布局诊断'
+  btnDiag.style.cssText = `
+    display:inline-flex;align-items:center;justify-content:center;
+    width:100%;height:30px;border:1px dashed #999;border-radius:4px;
+    background:#fff;color:#666;font-size:12px;cursor:pointer;font-family:inherit;
+  `
+  btnDiag.onclick = () => {
+    const side = document.querySelector('#js_side_article_list')
+    const editor = document.querySelector('.ProseMirror') || document.querySelector('#js_editor') || document.querySelector('.edui-body-container')
+    const toolbar = document.querySelector('.edui-editor-toolbarbox')
+    const header = document.querySelector('#header')
+    const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
+    const rows = []
+    const report = (label, el) => {
+      if (el == null) { rows.push(label + ': 未找到'); return }
+      const r = el.getBoundingClientRect()
+      const cs = getComputedStyle(el)
+      rows.push(label + ': top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' padT=' + cs.paddingTop + ' marT=' + cs.marginTop)
+    }
+    report('header', header)
+    report('toolbar', toolbar)
+    report('侧栏 #js_side_article_list', side)
+    report('编辑器', editor)
+    report('主容器', main)
+    // 找侧栏的父链（向上 5 层）
+    if (side != null) {
+      let p = side.parentElement, depth = 0
+      while (p && p !== document.body && depth < 5) {
+        const r = p.getBoundingClientRect()
+        const cs = getComputedStyle(p)
+        rows.push('侧栏父' + depth + ' <' + p.tagName.toLowerCase() + (p.id ? '#' + p.id : '') + (p.className ? '.' + String(p.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' padT=' + cs.paddingTop + ' marT=' + cs.marginTop)
+        p = p.parentElement; depth++
+      }
+    }
+    console.info('[ExPubGo-Plugin][布局诊断]\n' + rows.join('\n'))
+    alert(rows.join('\n'))
+  }
+  thirdView.appendChild(btnDiag)
   // 获取源码 = 反向通道（定位见 AGENTS.md：验证保存后会不会改写 DOM 的检
   // 验器）：刻意无视暂存与导入历史，只读编辑器现态——2026-10-13 与「导
   // 入并保存」组成连体按钮组（中间相连共边框）放其右侧，工具 tab 随之撤销
