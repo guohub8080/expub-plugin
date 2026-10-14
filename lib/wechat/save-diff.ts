@@ -551,8 +551,11 @@ function skeletonLines(html: string): string[] {
     return parts.join(' ')
   }
   const lines: string[] = []
-  comparableKids(doc.body).forEach((node, i) => {
-    if (lines.length >= 12) { lines.push('- ……（顶层超过 12 个节点，截断）'); return }
+  const kids = comparableKids(doc.body)
+  kids.forEach((node, i) => {
+    // 截断标记只补一次（首版 bug：达到上限后每个剩余节点都追加一条，
+    // 17 个顶层节点出现 5 条重复提示——2026-10-13 用户实锤）
+    if (lines.length >= 12) return
     if (node.nodeType === 3) {
       lines.push(`- #text[${i}]「${clip(normText((node as Text).data), 16)}」`)
       return
@@ -569,6 +572,7 @@ function skeletonLines(html: string): string[] {
     const text = clip(directText(el), 16)
     lines.push(`- ${el.tagName.toLowerCase()}[${i}]${childSummary !== '' ? `（子：${childSummary}）` : ''}${text !== '' ? `「${text}」` : ''}`)
   })
+  if (kids.length > 12) lines.push('- ……（顶层超过 12 个节点，已截断）')
   return lines
 }
 
