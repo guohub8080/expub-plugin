@@ -458,11 +458,13 @@ const locSuffix = (e: DiffEvent): string => {
 /** 明细分节：有事件的类别才出节（标签/属性/文本，逐条带路径与定位） */
 function pushDetails(lines: string[], stage: StageDiff): void {
   const { counts, events } = stage
+  // 事件行带序号（有序列表）——AI / 人引用「第 N 条事件」，渲染也不再是
+  // 一排单调的点（2026-10-13）
   const section = (title: string, count: number, rows: () => string[]): void => {
     if (count === 0) return
     lines.push(`### ${title}（${count}）`)
     lines.push('')
-    for (const row of rows()) lines.push(`- ${row}`)
+    rows().forEach((row, idx) => lines.push(`${idx + 1}. ${row}`))
     lines.push('')
   }
   // 标签事件附 HTML 片段（改写前后直接可见）
@@ -490,6 +492,45 @@ function pushDetails(lines: string[], stage: StageDiff): void {
     events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip(defaultTo(e.from, ''), 80)}\` → \`${clip(defaultTo(e.to, ''), 80)}\` @ ${e.path}${locSuffix(e)}`))
 }
 
+/** 文档骨架（定位地图）：顶层节点的标签 / 子标签统计 / 直接文字片段，
+ *  两层概览——AI 读报告时先建立整篇文章的结构坐标系（2026-10-13） */
+function skeletonLines(html: string): string[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const directText = (el: Element): string => {
+    const parts: string[] = []
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) {
+        const t = normText((n as Text).data)
+        if (t !== '') parts.push(t)
+      }
+    }
+    return parts.join(' ')
+  }
+  const lines: string[] = []
+  comparableKids(doc.body).forEach((node, i) => {
+    if (lines.length >= 12) { lines.push('- ……（顶层超过 12 个节点，截断）'); return }
+    if (node.nodeType === 3) {
+      lines.push(`- #text[${i}]「${clip(normText((node as Text).data), 16)}」`)
+      return
+    }
+    const el = node as Element
+    const counts = new Map<string, number>()
+    for (const n of comparableKids(el)) {
+      if (n.nodeType === 1) {
+        const t = (n as Element).tagName.toLowerCase()
+        counts.set(t, defaultTo(counts.get(t), 0) + 1)
+      }
+    }
+    const childSummary = [...counts.entries()].map(([t, c]) => `${t}×${c}`).slice(0, 8).join(' ')
+    const text = clip(directText(el), 16)
+    lines.push(`- ${el.tagName.toLowerCase()}[${i}]${childSummary !== '' ? `（子：${childSummary}）` : ''}${text !== '' ? `「${text}」` : ''}`)
+  })
+  return lines
+}
+
+const elementCountOf = (html: string): number =>
+  new DOMParser().parseFromString(html, 'text/html').querySelectorAll('*').length
+
 /** 主入口（两阶段）：「导入并保存」必做产出——基线 = 粘贴的源码。导入期 =
  *  源码 → 导入后现态（set_content 输入管线的清洗）；保存期 = 现态 → 保
  *  存后（保存管线清洗）。两段各自总览与明细，计数合并返回给反馈行。 */
@@ -505,6 +546,18 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push(`- 导入后：编辑器现态（${afterImportHtml.length} 字符）`)
   lines.push(`- 保存后：编辑器现态（${afterSaveHtml.length} 字符）`)
   lines.push(`- 结论：导入期 ${importTotal} 处改写、保存期 ${saveTotal} 处改写`)
+  lines.push(`- 规模：源 ${elementCountOf(sourceHtml)} 节点 → 导入后 ${elementCountOf(afterImportHtml)} → 保存后 ${elementCountOf(afterSaveHtml)}`)
+  lines.push('')
+  // 骨架地图：读明细前先建立结构坐标系（事件路径的 section[0]/p[1] 有据可查）
+  lines.push('## 骨架（定位地图）')
+  lines.push('')
+  lines.push('### 导入源骨架')
+  lines.push('')
+  for (const l of skeletonLines(sourceHtml)) lines.push(l)
+  lines.push('')
+  lines.push('### 保存后骨架')
+  lines.push('')
+  for (const l of skeletonLines(afterSaveHtml)) lines.push(l)
   lines.push('')
   lines.push('## 总览')
   lines.push('')
