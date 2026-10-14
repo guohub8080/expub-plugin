@@ -649,22 +649,17 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
     else pushDetails(lines, saveStage)
   }
   // 附完整代码：AI 拿报告即可对照定位（事件路径/文字锚在原文里有据可查）。
-  // 三棵树都给：导入期路径基于导入源、保存期路径基于导入后现态——缺中间
-  // 那棵，保存期路径的索引会对不上（2026-10-13 补）
+  // 两段即可（2026-10-13 用户定则：进去的 + 出来的）：保存期改写几乎全为
+  // 属性级、结构不变，「导入后」树与「保存后」结构一致，中段附码冗余——
+  // diff 计算仍用三份快照（内存里），只是不再附中段原文
   lines.push('## 附：完整代码（AI 对照定位用）')
   lines.push('')
-  lines.push('> 路径坐标系：导入期事件基于「导入源」树；保存期事件基于「导入后」树。')
+  lines.push('> 路径坐标系：导入期事件基于「导入源」树；保存期事件基于「导入后」树——该树未附码，但保存期改写几乎全为属性级（结构不变），在「保存后」附码上走索引即可定位；仅当保存期出现结构性增删时索引会轻微偏移。')
   lines.push('')
   lines.push('### 导入源（你粘贴的原文）')
   lines.push('')
   lines.push('```html')
   lines.push(sourceHtml)
-  lines.push('```')
-  lines.push('')
-  lines.push('### 导入后（编辑器现态，保存期路径基于此树）')
-  lines.push('')
-  lines.push('```html')
-  lines.push(afterImportHtml)
   lines.push('```')
   lines.push('')
   if (afterSaveHtml != null) {
