@@ -365,32 +365,31 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     if (baseItem == null || postItem == null) continue
     ctx.claimedBase.add(baseItem.node)
     ctx.claimedPost.add(postItem.node)
-    walkPair(baseItem.node, postItem.node, `${path} > ${childTagOf(baseItem.node)}[${baseItem.index}]`, events, ctx, childCtx)
+    walkPair(baseItem.node, postItem.node, `${path}>${childTagOf(baseItem.node)}[${baseItem.index}]`, events, ctx, childCtx)
   }
   const finalBase = restBase.filter((e, i) => !pairedBase.has(i) && !ctx.claimedBase.has(e.node))
   const finalPost = restPost.filter((e, i) => !pairedPost.has(i) && !ctx.claimedPost.has(e.node))
   // 增删的相邻兄弟描述：「p ↔ h2」/「开头 ↔ h2」/「p ↔ 末尾」——直接回答
   // 「插到哪了/从哪删的」（用户反馈：新增不知道加到了哪里）
-  // 相邻位置描述：邻居 = tag[index]「其文字片段」三件套——裸单字标签像
-  // 文言文，被用户实锤（2026-10-13）；文字取邻居全文前 14 字（SVG 探针
-  // 的组标签即其第一段文字，一眼可辨）
-  const siblingDesc = (node: ChildNode, idx: number): string => {
-    if (node.nodeType === 3) return `#text[${idx}]「${clip(normText((node as Text).data), 14)}」`
+  // 位置 token（伪代码语法）：pos=only / pos=first / pos=last /
+  // pos=between(a,b)——邻居引用带索引与文字片段，可对上骨架地图
+  const siblingTok = (node: ChildNode, idx: number): string => {
+    if (node.nodeType === 3) return `#text[${idx}]("${clip(normText((node as Text).data), 14)}")`
     const el = node as Element
     const tag = el.tagName.toLowerCase()
     const text = clip(normText(el.textContent ?? ''), 14)
-    return text !== '' ? `${tag}[${idx}]「${text}」` : `${tag}[${idx}]`
+    return text !== '' ? `${tag}[${idx}]("${text}")` : `${tag}[${idx}]`
   }
   const betweenOf = (kids: ChildNode[], index: number): string => {
     const prev = index > 0 ? kids[index - 1] : null
     const next = index < kids.length - 1 ? kids[index + 1] : null
-    if (prev == null && next == null) return '是父元素唯一子元素'
-    if (prev == null) return `位于父元素开头，${siblingDesc(next as ChildNode, index + 1)} 之前`
-    if (next == null) return `位于 ${siblingDesc(prev, index - 1)} 之后（父元素末尾）`
-    return `位于 ${siblingDesc(prev, index - 1)} 与 ${siblingDesc(next as ChildNode, index + 1)} 之间`
+    if (prev == null && next == null) return 'pos=only'
+    if (prev == null) return `pos=first(before=${siblingTok(next as ChildNode, index + 1)})`
+    if (next == null) return `pos=last(after=${siblingTok(prev, index - 1)})`
+    return `pos=between(${siblingTok(prev, index - 1)}, ${siblingTok(next as ChildNode, index + 1)})`
   }
   finalBase.forEach(({ node, index }, k) => {
-    const childPath = `${path} > ${childTagOf(node)}[${index}]`
+    const childPath = `${path}>${childTagOf(node)}[${index}]`
     // 元素残留先做移动检测（本子树 → 全文档两级——跨容器拎挪如嵌套列表被
     // 提出 li；找到则配对下钻，顺带拿到移动途中的属性改写）。文本不做
     // 移动检测：文本留在原地被包一层是微信常态，位置配对（#text → span
@@ -427,7 +426,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   finalPost.forEach(({ node, index }) => {
     // 只处理未被位置配对、也未被（任何层级的）移动检测认领的节点
     if (ctx.claimedPost.has(node)) return
-    const childPath = `${path} > ${childTagOf(node)}[${index}]`
+    const childPath = `${path}>${childTagOf(node)}[${index}]`
     if (node.nodeType === 1) {
       let moved = findMovedMatch(node, descendantsOf(base), ctx.claimedBase)
       if (moved == null && base !== ctx.baseRoot) {
@@ -491,14 +490,14 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
 })
 
 /** 事件行的定位后缀：所在文字 + 增删的邻居（回答「改到哪了 / 插在哪」） */
-const locSuffix = (e: DiffEvent): string => {
+/** 事件行公共 token：pos（位置）+ near（自身文字，只认节点直接文字） */
+const locTokens = (e: DiffEvent): string => {
   const parts: string[] = []
   if (e.between != null && e.between !== '') parts.push(e.between)
   if (e.loc != null && e.loc !== '') {
-    // 只标注节点自己的直接文字；纯文本节点的短内容如实标注类型
-    parts.push(e.locKind === 'text' ? `文本节点「${clip(e.loc, 40)}」` : `内容「${clip(e.loc, 40)}」`)
+    parts.push(e.locKind === 'text' ? `near=#text("${clip(e.loc, 40)}")` : `near="${clip(e.loc, 40)}"`)
   }
-  return parts.length > 0 ? `（${parts.join('，')}）` : ''
+  return parts.length > 0 ? ` ${parts.join(' ')}` : ''
 }
 
 /** 明细分节：有事件的类别才出节（标签/属性/文本，逐条带路径与定位） */
@@ -513,29 +512,28 @@ function pushDetails(lines: string[], stage: StageDiff): void {
     rows().forEach((row, idx) => lines.push(`${idx + 1}. ${row}`))
     lines.push('')
   }
-  // 标签事件附 HTML 片段（改写前后直接可见）
-  section('标签新增', counts.tagAdded, () =>
-    events.filter((e) => e.kind === 'tagAdded').map(e => `\`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locSuffix(e)} · 段：\`${defaultTo(e.html, '')}\``))
-  section('标签删除', counts.tagRemoved, () =>
-    events.filter((e) => e.kind === 'tagRemoved').map(e => `\`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locSuffix(e)} · 段：\`${defaultTo(e.html, '')}\``))
-  section('标签改变', counts.tagChanged, () =>
-    events.filter((e) => e.kind === 'tagChanged').map(e => `\`${defaultTo(e.from, '?')}\` → \`${defaultTo(e.to, '?')}\` @ ${e.path}${locSuffix(e)} · 改前：\`${defaultTo(e.htmlFrom, '')}\` 改后：\`${defaultTo(e.htmlTo, '')}\``))
-  section('属性新增', counts.attrAdded, () =>
-    events.filter((e) => e.kind === 'attrAdded').map(e => `\`${defaultTo(e.name, '?')}="${clip(defaultTo(e.value, ''))}"\` @ ${e.path}${locSuffix(e)}`))
-  section('属性剥离', counts.attrRemoved, () =>
-    events.filter((e) => e.kind === 'attrRemoved').map(e => `\`${defaultTo(e.name, '?')}="${clip(defaultTo(e.value, ''))}"\` @ ${e.path}${locSuffix(e)}`))
-  section('属性改值', counts.attrChanged, () =>
+  // 事件行统一伪代码语法：OP TARGET @ path [pos=…] [near=…] [html=/from=/to=]
+  section('+tag 标签新增', counts.tagAdded, () =>
+    events.filter((e) => e.kind === 'tagAdded').map(e => `+tag \`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locTokens(e)} html=\`${defaultTo(e.html, '')}\``))
+  section('-tag 标签删除', counts.tagRemoved, () =>
+    events.filter((e) => e.kind === 'tagRemoved').map(e => `-tag \`<${defaultTo(e.tag, '?')}>\` @ ${e.path}${locTokens(e)} html=\`${defaultTo(e.html, '')}\``))
+  section('tag→ 标签改变', counts.tagChanged, () =>
+    events.filter((e) => e.kind === 'tagChanged').map(e => `tag \`${defaultTo(e.from, '?')}\`→\`${defaultTo(e.to, '?')}\` @ ${e.path}${locTokens(e)} from=\`${defaultTo(e.htmlFrom, '')}\` to=\`${defaultTo(e.htmlTo, '')}\``))
+  section('+attr 属性新增', counts.attrAdded, () =>
+    events.filter((e) => e.kind === 'attrAdded').map(e => `+attr \`${defaultTo(e.name, '?')}="${clip(defaultTo(e.value, ''))}"\` @ ${e.path}${locTokens(e)}`))
+  section('-attr 属性剥离', counts.attrRemoved, () =>
+    events.filter((e) => e.kind === 'attrRemoved').map(e => `-attr \`${defaultTo(e.name, '?')}="${clip(defaultTo(e.value, ''))}"\` @ ${e.path}${locTokens(e)}`))
+  section('attr→ 属性改值', counts.attrChanged, () =>
     events.filter((e) => e.kind === 'attrChanged').map((e) => {
       const name = defaultTo(e.name, '?')
       const from = defaultTo(e.from, '')
       const to = defaultTo(e.to, '')
-      const detail = name === 'style'
-        ? `\`${styleDeltaSummary(from, to)}\``
-        : `\`${clip(from)}\` → \`${clip(to)}\``
-      return `\`${name}\`：${detail} @ ${e.path}${locSuffix(e)}`
+      return name === 'style'
+        ? `attr \`style\`: \`${styleDeltaSummary(from, to)}\` @ ${e.path}${locTokens(e)}`
+        : `attr \`${name}\`: \`${clip(from)}\`→\`${clip(to)}\` @ ${e.path}${locTokens(e)}`
     }))
-  section('文本改动', counts.textChanged, () =>
-    events.filter((e) => e.kind === 'textChanged').map(e => `\`${clip(defaultTo(e.from, ''), 80)}\` → \`${clip(defaultTo(e.to, ''), 80)}\` @ ${e.path}${locSuffix(e)}`))
+  section('text→ 文本改动', counts.textChanged, () =>
+    events.filter((e) => e.kind === 'textChanged').map(e => `text \`${clip(defaultTo(e.from, ''), 80)}\`→\`${clip(defaultTo(e.to, ''), 80)}\` @ ${e.path}${locTokens(e)}`))
 }
 
 /** 文档骨架（定位地图）：顶层节点的标签 / 子标签统计 / 直接文字片段，
