@@ -279,7 +279,7 @@ function removeSquarePreview() {
     返回渲染数据 */
 async function computeSquareRender(bigUrl: string): Promise<SquareRender> {
   const probe = await queryCoverProbe()
-  console.info('[expubgo-cover] 探测来源:', probe.source)
+  console.info('[ExPubGo Plugin][cover] 探测来源:', probe.source)
   // 1. 微信亲手生成的真方图（用户本会话在裁剪弹窗确认过）
   if (probe.source === 'crop-hook' && isString(probe.squareUrl) && probe.squareUrl.length > 0) {
     return { url: probe.squareUrl, label: '微信生成方图', tone: 'green' }
@@ -315,7 +315,7 @@ export async function syncSquarePreview() {
     if (!refs) return
     renderSquarePreview(refs, await computeSquareRender(bigUrl))
   } catch (err) {
-    console.warn('[expubgo-cover]', err)
+    console.warn('[ExPubGo Plugin][cover]', err)
     removeSquarePreview()
   }
 }
