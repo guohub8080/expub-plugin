@@ -50,8 +50,11 @@ interface DiffEvent {
   /** 属性类事件的属性名/属性值 */
   name?: string
   value?: string
-  /** 所在文字：事件节点最近的直接文字片段——人肉定位用（展示标签就叫「文字」） */
+  /** 定位锚：事件节点的文字内容（或上下文里的第一段有信息量文字）；
+ *  locKind='text' 表示这是纯文本节点自己的短内容（如实标注「文本节点」，
+ *  裸一个「上」字太抽象——2026-10-13 用户定则） */
   loc?: string
+  locKind?: 'text'
   /** 新增/删除的相邻兄弟：「p ↔ h2」/「开头 ↔ section」——插在哪，一目了然 */
   between?: string
   /** 节点 HTML 片段（新增/删除给节点本体；标签改变给前后两段）——直接
@@ -302,7 +305,28 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     }
     return parts.join(' ')
   }
-  const evLoc = (() => { const t = ownTextOf(base) || ownTextOf(post); return t !== '' ? clip(t, 40) : textCtx })()
+  const firstMeaningfulDescendantText = (el: Element): string => {
+    let found = ''
+    const scan = (node: Node): boolean => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) {
+          const t = normText((child as Text).data)
+          if (t.length >= 4) { found = t; return true }
+        } else if (child.nodeType === 1 && scan(child)) return true
+      }
+      return false
+    }
+    scan(el)
+    return found
+  }
+  const ownLoc = ownTextOf(base) || ownTextOf(post)
+  const evLocIsTextNode = ownLoc !== '' && ownLoc.length < 4
+  const evLoc = ownLoc.length >= 4
+    ? clip(ownLoc, 40)
+    : (() => {
+        const better = firstMeaningfulDescendantText(base) || firstMeaningfulDescendantText(post)
+        return better !== '' ? clip(better, 40) : (ownLoc !== '' ? clip(ownLoc, 40) : textCtx)
+      })()
   // 属性对比（按名）：剥离 / 改值 / 新增
   const baseAttrs = new Map<string, string>()
   for (const name of base.getAttributeNames()) baseAttrs.set(name, defaultTo(base.getAttribute(name), ''))
@@ -310,19 +334,19 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   for (const name of post.getAttributeNames()) postAttrs.set(name, defaultTo(post.getAttribute(name), ''))
   for (const [name, value] of baseAttrs) {
     const afterValue = postAttrs.get(name)
-    if (afterValue == null) events.push({ kind: 'attrRemoved', path, name, value, loc: evLoc })
+    if (afterValue == null) events.push({ kind: 'attrRemoved', path, name, value, loc: evLoc, ...(evLocIsTextNode ? { locKind: 'text' as const } : {}) })
     else if (afterValue !== value) {
       // style 声明等价（只是空格/分号重排）不算改写——计入脚注不进明细
       //（实测复杂载荷格式化噪音占掉一半事件数）
       if (name === 'style' && styleDeltaSummary(value, afterValue) === '仅序列化格式变化') {
         ctx.formatOnly += 1
       } else {
-        events.push({ kind: 'attrChanged', path, name, from: value, to: afterValue, loc: evLoc })
+        events.push({ kind: 'attrChanged', path, name, from: value, to: afterValue, loc: evLoc, ...(evLocIsTextNode ? { locKind: 'text' as const } : {}) })
       }
     }
   }
   for (const [name, value] of postAttrs) {
-    if (!baseAttrs.has(name)) events.push({ kind: 'attrAdded', path, name, value, loc: evLoc })
+    if (!baseAttrs.has(name)) events.push({ kind: 'attrAdded', path, name, value, loc: evLoc, ...(evLocIsTextNode ? { locKind: 'text' as const } : {}) })
   }
   // 下钻事件的定位文字 = 本级 evLoc
   const childCtx = evLoc
@@ -475,7 +499,10 @@ const sumCounts = (a: SaveDiffCounts, b: SaveDiffCounts): SaveDiffCounts => ({
 const locSuffix = (e: DiffEvent): string => {
   const parts: string[] = []
   if (e.between != null) parts.push(e.between)
-  if (e.loc != null && e.loc !== '') parts.push(`位于「${clip(e.loc, 40)}」`)
+  if (e.loc != null && e.loc !== '') {
+    // 有内容写「内容：xxx」，纯文本节点的短内容如实标注类型——裸字太抽象
+    parts.push(e.locKind === 'text' ? `文本节点「${clip(e.loc, 40)}」` : `内容「${clip(e.loc, 40)}」`)
+  }
   return parts.length > 0 ? `（${parts.join('，')}）` : ''
 }
 
