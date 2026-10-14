@@ -578,5 +578,19 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   lines.push(stageNote(saveStage))
   if (saveTotal === 0) lines.push('- 保存未改写内容', '')
   else pushDetails(lines, saveStage)
+  // 附完整代码：AI 拿报告即可对照定位（事件路径/文字锚在原文里有据可查）
+  lines.push('## 附：完整代码（AI 对照定位用）')
+  lines.push('')
+  lines.push('### 导入源（你粘贴的原文）')
+  lines.push('')
+  lines.push('```html')
+  lines.push(sourceHtml)
+  lines.push('```')
+  lines.push('')
+  lines.push('### 保存后（微信改写结果）')
+  lines.push('')
+  lines.push('```html')
+  lines.push(afterSaveHtml)
+  lines.push('```')
   return { markdown: lines.join('\n'), counts: sumCounts(importStage.counts, saveStage.counts) }
 }

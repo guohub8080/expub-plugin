@@ -519,7 +519,31 @@ function renderReportMarkdown(host: HTMLDivElement, md: string): void {
     }
     tableBuf = []
   }
+  // fenced 代码块（```…```）：等宽、限高滚动——附码不吞视图
+  let inFence = false
+  let fenceBuf: string[] = []
+  const flushFence = (): void => {
+    if (fenceBuf.length === 0) return
+    const block = document.createElement('div')
+    block.textContent = fenceBuf.join('\n')
+    block.style.cssText = `
+      max-height:220px;overflow-y:auto;box-sizing:border-box;
+      margin:4px 0;padding:8px 10px;background:#f5f7fa;
+      border:1px solid #e3e8ee;border-radius:4px;
+      font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;
+      font-size:10px;line-height:1.5;color:#444;
+      white-space:pre-wrap;word-break:break-all;
+    `
+    host.appendChild(block)
+    fenceBuf = []
+  }
   for (const raw of md.split('\n')) {
+    if (raw.startsWith('```')) {
+      if (inFence) { flushFence(); inFence = false }
+      else inFence = true
+      continue
+    }
+    if (inFence) { fenceBuf.push(raw); continue }
     const line = raw.trimEnd()
     if (line.startsWith('|')) {
       const cells = line.split('|').slice(1, -1).map((c) => c.trim())
@@ -550,6 +574,7 @@ function renderReportMarkdown(host: HTMLDivElement, md: string): void {
     else mk(line, 'margin:2px 0;')
   }
   flushTable()
+  flushFence()
 }
 
 /** 报告落卡：渲染 + 徽标 + 原文留存（「复制」用）——入口在报告生成后调用 */
