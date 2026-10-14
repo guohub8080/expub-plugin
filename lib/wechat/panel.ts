@@ -307,7 +307,15 @@ export function createSidePanel(): PanelRefs {
     if (hide && existing == null) {
       const st = document.createElement('style')
       st.id = STYLE_ID
-      st.textContent = '.weui-desktop-head,.weui-desktop-head__inner{display:none!important}'
+      st.textContent = [
+  // 顶栏本体及其所有祖先包装层
+  '.weui-desktop-head,.weui-desktop-head__inner{display:none!important}',
+  // 主内容区可能有固定的 padding-top / margin-top 补偿顶栏高度
+  '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
+  '.edit_area_container{padding-top:0!important;margin-top:0!important}',
+  // 如果顶栏的父容器本身也有高度
+  '.weui-desktop-page__bd{padding-top:0!important}',
+].join('\n')
       document.head.appendChild(st)
     } else if (!hide && existing != null) {
       existing.remove()
