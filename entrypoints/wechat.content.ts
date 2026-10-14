@@ -49,6 +49,7 @@ import {
 } from '@lib/wechat/cover'
 import {
   EXPUB_PANEL_ID,
+  resetDiffLog,
   showDiffLog,
   createSidePanel,
   setPanelRefs,
@@ -351,6 +352,9 @@ export default defineContentScript({
       try {
         goBtn.textContent = '导入中…'
         goBtn.disabled = true
+        // 先清上一次的导入日志——流程中途失败时残留日志会冒充本次结果
+        const refsReset = getPanelRefs()
+        if (refsReset != null) resetDiffLog(refsReset)
         if (!(await waitForStableDoc())) {
           flowNotes.push('⚠ 编辑器尚未稳定（初始化或上一轮保存收尾中）——流程中止，未写入')
           await finishLog(sourceHtml, null, '⚠ 编辑器未稳定，本次未导入')

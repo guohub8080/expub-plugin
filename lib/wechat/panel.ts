@@ -561,6 +561,20 @@ function renderReportMarkdown(host: HTMLDivElement, md: string): void {
   flushFence()
 }
 
+/** 复位导入日志卡：每次「导入并保存」开头调用——上个流程的残留日志
+ *  会在中途失败时冒充本次结果（2026-10-13 用户实锤）。整卡隐藏、内容/
+ *  徽标/复制缓存清空、折叠态复位 */
+export function resetDiffLog(refs: PanelRefs): void {
+  refs.diffLogCard.style.display = 'none'
+  refs.diffLogBadge.textContent = ''
+  refs.reportView.textContent = ''
+  lastDiffMd = ''
+  const body = refs.reportView.parentElement
+  if (body != null) body instanceof HTMLElement ? (body.style.display = 'none') : void 0
+  const chev = refs.diffLogCard.querySelector('span[style*="rotate"]')
+  if (chev instanceof HTMLElement) chev.style.transform = 'rotate(-90deg)'
+}
+
 /** 报告落卡：渲染 + 徽标 + 原文留存（「复制」用）——入口在报告生成后调用 */
 export function showDiffLog(refs: PanelRefs, markdown: string, totalChanged: number): void {
   refs.diffLogCard.style.display = 'flex'
