@@ -285,10 +285,8 @@ export function createSidePanel(): PanelRefs {
   // 入并保存」组成连体按钮组（中间相连共边框）放其右侧，工具 tab 随之撤销
   const btnGetSource = mkSecondaryBtn('获取源码')
   btnGetSource.title = '复制编辑器当前全部 HTML 到剪贴板（无视暂存，只读编辑器现态）'
-  btnGetSource.style.cssText += `
-    border-left:none;border-radius:0 4px 4px 0;height:34px;
-  `
   const btnClear = mkSecondaryBtn('清空编辑器')
+  btnClear.style.cssText += `border-left:none;border-radius:0 4px 4px 0;`
 
   // 手动导入粘贴区（独立 tab，三胶囊改版后原内层折叠头取消）：与暂存通道
   // 互补——粘贴只进正文（标题/摘要/封面是微信独立字段，仍走一键导入）
@@ -305,10 +303,14 @@ export function createSidePanel(): PanelRefs {
   manualInput.placeholder = '粘贴正文 HTML（整份 HTML 文件也可以，自动取 <body>）'
   manualInput.onfocus = () => { manualInput.style.borderColor = '#07c160' }
   manualInput.onblur = () => { manualInput.style.borderColor = '#dcdcdc' }
-  // 按钮行：右 = 连体按钮组〔导入并保存 | 获取源码〕（中间相连共边框，
-  // 只有外侧圆角——2026-10-13 用户定则），左 = 清空编辑器
+  // 按钮行：左 = 连体组〔获取源码 | 清空编辑器〕（两颗次级钮中间相连共
+  // 边框——2026-10-13 用户定则勘误：连体的是这两颗，导入并保存是右下角
+  // 独立绿主钮），右 = 导入并保存
   const manualRow = document.createElement('div')
-  manualRow.style.cssText = `display:flex;justify-content:space-between;gap:10px;align-items:center;`
+  // wrap：三钮在 250px 窄卡放不下（合计 ~271px）——窄卡绿钮换行独占；
+  // flex-end + 组 margin-right:auto（宽卡组左绿右、窄卡换行绿钮也靠右，
+  // space-between 换行会把独钮甩到左边）
+  manualRow.style.cssText = `display:flex;justify-content:flex-end;gap:10px;align-items:center;flex-wrap:wrap;`
   const btnManualGo = document.createElement('button')
   btnManualGo.type = 'button'
   btnManualGo.textContent = '导入并保存'
@@ -318,7 +320,7 @@ export function createSidePanel(): PanelRefs {
   btnManualGo.style.cssText = `
     display:inline-flex;align-items:center;justify-content:center;
     flex-shrink:0;height:34px;padding:0 18px;
-    border:none;border-radius:4px 0 0 4px;
+    border:none;border-radius:4px;
     background:#07c160;color:#fff;font-size:13px;font-weight:500;
     cursor:pointer;font-family:inherit;line-height:1;
     transition:background .2s;
@@ -329,11 +331,11 @@ export function createSidePanel(): PanelRefs {
   // 2026-10-13），右 = 导入并保存
   btnClear.style.marginRight = 'auto'
   const actionGroup = document.createElement('div')
-  actionGroup.style.cssText = `display:flex;`
-  actionGroup.appendChild(btnManualGo)
+  actionGroup.style.cssText = `display:flex;margin-right:auto;`
   actionGroup.appendChild(btnGetSource)
-  manualRow.appendChild(btnClear)
+  actionGroup.appendChild(btnClear)
   manualRow.appendChild(actionGroup)
+  manualRow.appendChild(btnManualGo)
   // 折叠区自己的反馈区：导入 / 导入并 diff 的多步进度文案落这里
   const statusManual = document.createElement('div')
   statusManual.style.cssText = `color:#1976D2;font-size:12px;line-height:1.6;margin-top:0;min-height:0;word-break:break-all;`
