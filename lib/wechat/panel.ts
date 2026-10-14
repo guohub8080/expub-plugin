@@ -348,7 +348,7 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     const rows = []
-    const report = (label, el) => {
+    const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
       const cs = getComputedStyle(el)
