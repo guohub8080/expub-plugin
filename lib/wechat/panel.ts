@@ -309,7 +309,16 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
   // 顶栏本体及其所有祖先包装层
+  [
+  // 隐藏顶栏本体（三层：页面级 header + UEditor 格式工具栏 + 占位符）
   '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
+  // 顶栏消失后布局补偿归零——微信用 padding-top 给固定定位的顶栏让位，
+  // 顶栏藏了但让出的空间不会自动塌回来，必须手动归零
+  '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
+  '.edit_area_container{padding-top:0!important;margin-top:0!important}',
+  '.weui-desktop-page__bd{padding-top:0!important}',
+  '.appmsg_edit_container{padding-top:0!important;margin-top:0!important}',
+].join('\n'),
   // 主内容区可能有固定的 padding-top / margin-top 补偿顶栏高度
   '.weui-desktop-layout__main{padding-top:0!important;margin-top:0!important}',
   '.edit_area_container{padding-top:0!important;margin-top:0!important}',
