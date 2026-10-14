@@ -546,12 +546,9 @@ function renderReportMarkdown(host: HTMLDivElement, md: string): void {
       appendInline(el, text)
       host.appendChild(el)
     }
-    if (line.startsWith('### ')) mk(line.slice(4), 'font-size:11px;font-weight:600;margin:6px 0 2px;color:#333;')
-    else if (line.startsWith('## ')) mk(line.slice(3), 'font-size:12px;font-weight:700;margin:8px 0 3px;color:#333;')
-    else if (line.startsWith('# ')) mk(line.slice(2), 'font-size:13px;font-weight:700;margin:0 0 6px;color:#333;')
-    else if (line.startsWith('> ')) mk(line.slice(2), 'font-size:10px;color:#999;margin:2px 0;')
     // 编号事件行（有序列表）：悬挂缩进，序号顶格——AI/人引用「第 N 条」，
-    // 不再是一排单调的 •（2026-10-13）
+    // 不再是一排单调的 •（2026-10-13）。注：曾因补丁重打残留新旧两条
+    // if/else 链，每行渲染两次（标题双现），已并回一条（2026-10-13）
     if (/^\d+\. /.test(line)) mk(line, 'margin:3px 0;word-break:break-all;text-indent:-18px;padding-left:18px;')
     else if (line.startsWith('### ')) mk(line.slice(4), 'font-size:11px;font-weight:600;margin:7px 0 2px;color:#333;border-left:2px solid #1565C0;padding-left:6px;')
     else if (line.startsWith('## ')) mk(line.slice(3), 'font-size:12px;font-weight:700;margin:9px 0 3px;color:#333;')
