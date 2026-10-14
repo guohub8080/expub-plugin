@@ -371,14 +371,23 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   const finalPost = restPost.filter((e, i) => !pairedPost.has(i) && !ctx.claimedPost.has(e.node))
   // 增删的相邻兄弟描述：「p ↔ h2」/「开头 ↔ h2」/「p ↔ 末尾」——直接回答
   // 「插到哪了/从哪删的」（用户反馈：新增不知道加到了哪里）
-  // 相邻位置人话化（「svg ↔ 末尾」这种机器记号被嫌抽象——2026-10-13）
+  // 相邻位置描述：邻居 = tag[index]「其文字片段」三件套——裸单字标签像
+  // 文言文，被用户实锤（2026-10-13）；文字取邻居全文前 14 字（SVG 探针
+  // 的组标签即其第一段文字，一眼可辨）
+  const siblingDesc = (node: ChildNode, idx: number): string => {
+    if (node.nodeType === 3) return `#text[${idx}]「${clip(normText((node as Text).data), 14)}」`
+    const el = node as Element
+    const tag = el.tagName.toLowerCase()
+    const text = clip(normText(el.textContent ?? ''), 14)
+    return text !== '' ? `${tag}[${idx}]「${text}」` : `${tag}[${idx}]`
+  }
   const betweenOf = (kids: ChildNode[], index: number): string => {
     const prev = index > 0 ? kids[index - 1] : null
     const next = index < kids.length - 1 ? kids[index + 1] : null
-    if (prev == null && next == null) return '是唯一子元素'
-    if (prev == null) return `位于开头、${childTagOf(next as ChildNode)} 之前`
-    if (next == null) return `位于 ${childTagOf(prev)} 之后（行末）`
-    return `位于 ${childTagOf(prev)} 与 ${childTagOf(next)} 之间`
+    if (prev == null && next == null) return '是父元素唯一子元素'
+    if (prev == null) return `位于父元素开头，${siblingDesc(next as ChildNode, index + 1)} 之前`
+    if (next == null) return `位于 ${siblingDesc(prev, index - 1)} 之后（父元素末尾）`
+    return `位于 ${siblingDesc(prev, index - 1)} 与 ${siblingDesc(next as ChildNode, index + 1)} 之间`
   }
   finalBase.forEach(({ node, index }, k) => {
     const childPath = `${path} > ${childTagOf(node)}[${index}]`
