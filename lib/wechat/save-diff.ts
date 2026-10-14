@@ -595,6 +595,11 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   const lines: string[] = []
   lines.push('# 微信导入 + 保存改写报告')
   lines.push('')
+  // 自带语法定义：报告自描述——任何 AI 无需外部文档即可精确解析（精确
+  // 表达定则：每个 token 是有确定语义的断言；值要么精确要么显式截断且
+  // 完整值可从附码回收，全程零模糊量词）
+  lines.push('> 语法：事件行 = `OP TARGET @ path [pos=] [near=] [html=|from=|to=]`，OP ∈ +tag/-tag/tag→/+attr/-attr/attr→/text→；path = 紧凑树坐标（tag[index]>…，基于「导入源」或「保存后」附码树走索引）；near = 事件节点自身直接文字；…= 显式截断，完整原文见「附：完整代码」')
+  lines.push('')
   lines.push(`- meta: source chars=${sourceHtml.length} nodes=${elementCountOf(sourceHtml)}`)
   lines.push(`- meta: after_import chars=${afterImportHtml.length} nodes=${elementCountOf(afterImportHtml)}`)
   if (afterSaveHtml != null) lines.push(`- meta: after_save chars=${afterSaveHtml.length} nodes=${elementCountOf(afterSaveHtml)}`)
