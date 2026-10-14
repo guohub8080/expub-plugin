@@ -356,7 +356,7 @@ export async function writeBody(html: string): Promise<WriteBodyOutcome> {
     const result = await invokeMpEditorApi('mp_editor_set_content', { content: html }, 8000)
     if (result.ok) return { route: 'jsapi' }
     // JSAPI 在位但明确拒绝（≠ 不可用）：记录原文后仍走回退，错误交调用方展示
-    console.warn('[ExPubGo Plugin][import] set_content 被拒，转 DOM+代码锁回退：', result.error)
+    console.warn('[ExPubGo-Plugin][import] set_content 被拒，转 DOM+代码锁回退：', result.error)
     armStrictLock(html)
     return { route: 'lock', jsapiError: defaultTo(result.error, '未知错误') }
   }
@@ -392,15 +392,19 @@ export function logTs(scope: string, ...args: unknown[]): void {
   const now = new Date()
   const pad = (n: number, w: number): string => String(n).padStart(w, '0')
   const t = `${pad(now.getHours(), 2)}:${pad(now.getMinutes(), 2)}:${pad(now.getSeconds(), 2)}.${pad(now.getMilliseconds(), 3)}`
-  console.info(`[ExPubGo Plugin][${t}]${scope !== '' ? `[${scope}]` : ''}`, ...args)
+  console.info(`[ExPubGo-Plugin][${t}]${scope !== '' ? `[${scope}]` : ''}`, ...args)
 }
 
 /** 开发模式（pnpm dev）专属详细痕迹：轮询读数 / toast 扫描候选 / 写入
  *  路线细节——生产构建 import.meta.env.DEV 被 Vite 替换为 false，调用
- *  变空操作整段消失（2026-10-13 dev 模式需求） */
+ *  变空操作整段消失（2026-10-13 dev 模式需求）。前缀带 -Dev 与生产
+ *  区分（同日用户定则） */
 export function logDebug(scope: string, ...args: unknown[]): void {
   if (!import.meta.env.DEV) return
-  logTs(`debug.${scope}`, ...args)
+  const now = new Date()
+  const pad = (n: number, w: number): string => String(n).padStart(w, '0')
+  const t = `${pad(now.getHours(), 2)}:${pad(now.getMinutes(), 2)}:${pad(now.getSeconds(), 2)}.${pad(now.getMilliseconds(), 3)}`
+  console.info(`[ExPubGo-Plugin-Dev][${t}][${scope}]`, ...args)
 }
 
 export interface SaveTriggerResult {
@@ -428,8 +432,8 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerR
     const seen = new Set<string>()
     return [...nodes]
       .filter(isVisible)
-      .map((el) => (el.textContent ?? '').trim().slice(0, 160))
-      .filter((t) => t.length >= 2 && t.length <= 160 && !seen.has(t) && seen.add(t) === undefined)
+      .map((el) => (el.textContent ?? '').trim().slice(0, 300))
+      .filter((t) => t.length >= 2 && t.length <= 300 && !seen.has(t) && seen.add(t) === undefined)
   }
   const existed = new Set(scanToasts())
   // 精确匹配优先；保存刚发生后微信会把按钮短暂置成其他状态/文案，精确
@@ -442,12 +446,12 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerR
       return label.startsWith('保存') && label.length <= 6 && !/发布|发表|素材/.test(label)
     })
   if (btn == null) {
-    console.warn('[ExPubGo Plugin][save] 未找到保存按钮；当前可见按钮：', visibleButtons
+    console.warn('[ExPubGo-Plugin][save] 未找到保存按钮；当前可见按钮：', visibleButtons
       .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
     return { outcome: 'no-button', toast: '' }
   }
   btn.click()
-  console.info('[ExPubGo Plugin][save] 已点击保存控件：', labelOf(btn))
+  console.info('[ExPubGo-Plugin][save] 已点击保存控件：', labelOf(btn))
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     await delay(400)
@@ -457,7 +461,7 @@ export async function triggerWechatSave(timeoutMs = 20000): Promise<SaveTriggerR
     if (fresh != null) {
       await delay(800) // 提示出现后留时间让保存管线收尾
       if (/成功|已保存/.test(fresh)) return { outcome: 'saved', toast: fresh }
-      if (/失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|敏感|违规/.test(fresh)) {
+      if (/失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|太长|过长|过多|敏感|违规/.test(fresh)) {
         return { outcome: 'rejected', toast: fresh }
       }
       return { outcome: 'clicked', toast: fresh }
