@@ -227,7 +227,7 @@ function styleDeltaSummary(before: string, after: string): string {
 }
 
 /** 递归对比一对节点（标签相同才下钻），差异写入 events。textCtx = 上方
- *  最近的直接文字片段（事件的「近文」定位上下文） */
+ *  最近的直接文字片段（事件的「文字」定位上下文） */
 function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events: DiffEvent[], ctx: AlignCtx, textCtx: string): void {
   const baseIsText = baseNode.nodeType === 3
   const postIsText = postNode.nodeType === 3
@@ -266,7 +266,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     })
     return
   }
-  // 本级事件的近文：优先本元素自己的直接文字（属性改在 p 上，「第二段」
+  // 本级事件的定位文字：优先本元素自己的直接文字（属性改在 p 上，「第二段」
   // 就是 p 的字——比父级传下来的更准），空则沿用上级
   const ownTextOf = (el: Element): string => {
     const parts: string[] = []
@@ -300,7 +300,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
   for (const [name, value] of postAttrs) {
     if (!baseAttrs.has(name)) events.push({ kind: 'attrAdded', path, name, value, loc: evLoc })
   }
-  // 下钻事件的近文 = 本级 evLoc
+  // 下钻事件的定位文字 = 本级 evLoc
   const childCtx = evLoc
   // 子节点对齐（两级）：一级 = 子树签名（outerHTML）LCS——配上的完全相同，
   // 整块跳过；二级 = 剩余项按标签 LCS 配对下钻对比（配对 ≠ 相同，必须比）；
