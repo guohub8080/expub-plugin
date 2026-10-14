@@ -345,7 +345,7 @@ export default defineContentScript({
         if (refsNow != null) showDiffLog(refsNow, report.markdown, total)
         const copied = await copyToClipboard(report.markdown)
         logDebug('manual', '剪贴板写入 =', copied, '报告', report.markdown.length, '字符')
-        setFeedback(status, `${extraNote}；导入日志已生成（${total} 处改写）——见下方「导入日志」卡${copied ? '' : '（剪贴板失败，可在卡内复制）'}`, afterSave != null ? '#2E7D32' : '#B26A00')
+        setFeedback(status, `✓ ${total} 处改写${copied ? '' : '（剪贴板失败）'}`, afterSave != null ? '#2E7D32' : '#B26A00')
         logTs('manual', '5/5 日志生成', report.markdown.length, '字符')
         setTimeout(() => { setFeedback(status, '') }, 6000)
       }
