@@ -389,7 +389,7 @@ export default defineContentScript({
         await delay(300) // 写入落定的小缓冲
         const { outcome, toast } = await triggerWechatSave()
         const toastNote = toast !== '' ? `「${toast}」` : ''
-        flowNotes.push(`保存触发：${outcome === 'saved' ? `已捕获成功提示${toastNote}` : outcome === 'rejected' ? `⚠ 微信拒绝保存——${toastNote}` : outcome === 'clicked' ? `已点击保存控件${toast !== '' ? `，提示${toastNote}` : '，未捕获任何提示'}` : '⚠ 未找到保存控件——保存未发生'}`)
+        flowNotes.push(`保存触发：${outcome === 'saved' ? `已捕获成功提示${toastNote}` : outcome === 'rejected' ? `⚠ 微信拒绝保存——${toastNote}` : outcome === 'clicked' ? `已点击保存控件${toast !== '' ? `，提示${toastNote}` : '，未捕获任何提示（成功时微信可能不弹 toast——以保存后内容是否变化为准）'}` : '⚠ 未找到保存控件——保存未发生'}`)
         logTs('manual', '3/5 保存触发', outcome, toast)
         if (outcome === 'no-button') {
           await finishLog(afterImport, null, '⚠ 已导入正文，但没找到「保存为草稿」按钮——保存未发生')
@@ -417,6 +417,9 @@ export default defineContentScript({
           return
         }
         flowNotes.push(`保存后现态：${afterSave.length} 字符`)
+        if (outcome === 'clicked' && afterSave !== afterImport) {
+          flowNotes.push('保存已执行（判定依据：保存后内容相对导入后发生了变化——微信成功保存常不弹 toast，内容变化才是铁证，2026-10-13 实测 20 秒零候选后内容仍被改写）')
+        }
         logTs('manual', '4/5 保存后稳定', `${afterSave.length} 字符`)
         // 5. 报告：导入期 + 保存期 + 流程记录，落导入日志卡 + 剪贴板
         const savePart = outcome === 'saved' ? '已保存' : '保存已触发（未捕获成功提示）'

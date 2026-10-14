@@ -372,7 +372,7 @@ export async function getEditorHtml(): Promise<string> {
   logDebug('read', 'editorJsapiReady =', ready)
   if (ready) {
     const result = await invokeMpEditorApi('mp_editor_get_content', {}, 8000)
-    logDebug('read', 'get_content ok =', result.ok, 'len =', isString(result.value) ? result.value.length : -1)
+    logDebug('read', 'get_content ok =', result.ok, 'value =', isString(result.value) ? `str(${result.value.length})` : JSON.stringify(result.value ?? '').slice(0, 80))
     if (result.ok) {
       const value = result.value
       if (isString(value)) return value
