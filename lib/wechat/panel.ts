@@ -337,11 +337,12 @@ export function createSidePanel(): PanelRefs {
         headerObserver = new MutationObserver(() => hideHeaderChildren(wrp))
         headerObserver.observe(wrp, { childList: true })
       }
-      // 侧栏容器自身也归零——setProperty 带 important：微信样式表若带 !important 会压过普通内联样式
+      // 侧栏容器：只归零 margin/padding（setProperty important 防微信样式表 !important 压内联）。
+      // top 绝不能碰——侧栏是绝对定位悬浮层（原生 top:70px 让开顶部区），归零会把它顶出
+      // 容器贴到视口顶、盖住全局顶栏（2026-10-15 实测冲顶即此因）
       if (sidemenu != null) {
         sidemenu.style.setProperty('margin-top', '0', 'important')
         sidemenu.style.setProperty('padding-top', '0', 'important')
-        sidemenu.style.setProperty('top', '0', 'important')
       }
     } else if (!hide && existing != null) {
       existing.remove()
@@ -355,7 +356,6 @@ export function createSidePanel(): PanelRefs {
       if (sidemenu != null) {
         sidemenu.style.removeProperty('margin-top')
         sidemenu.style.removeProperty('padding-top')
-        sidemenu.style.removeProperty('top')
       }
     }
   }
@@ -406,6 +406,20 @@ export function createSidePanel(): PanelRefs {
     report('menu-pop__wrp', document.querySelector('.menu-pop__wrp'))
     report('编辑器', editor)
     report('主容器', main)
+    report('标题 #title', document.querySelector('#title'))
+    // 侧栏是绝对定位悬浮层（wrp 全靠它撑视觉、自身 h=0）——那 70px 偏移的机制在定位三件套里，
+    // 量出 position/top/offsetParent 才能算出「与编辑器精确平齐」该写的 top 值
+    const sm = document.getElementById('js_mp_sidemenu')
+    if (sm != null) {
+      const csSm = getComputedStyle(sm)
+      const op = sm.offsetParent
+      rows.push(
+        'sidemenu 定位: position=' + csSm.position + ' top=' + csSm.top +
+        ' offsetParent=' + (op == null
+          ? 'null'
+          : op.tagName.toLowerCase() + (op.id ? '#' + op.id : '') + (op.className ? '.' + String(op.className).split(' ')[0] : '') + '@top=' + Math.round(op.getBoundingClientRect().top)),
+      )
+    }
     // 列出 menu-pop__wrp 的全部子元素几何
     const wrp = document.querySelector('.menu-pop__wrp')
     if (wrp != null) {
