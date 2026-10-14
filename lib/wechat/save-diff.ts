@@ -556,7 +556,7 @@ function skeletonLines(html: string): string[] {
   const kids = comparableKids(doc.body)
   kids.forEach((node, i) => {
     if (node.nodeType === 3) {
-      lines.push(`- #text[${i}]「${clip(normText((node as Text).data), 16)}」`)
+      lines.push(`- #text[${i}] text="${clip(normText((node as Text).data), 16)}"`)
       return
     }
     const el = node as Element
@@ -569,7 +569,7 @@ function skeletonLines(html: string): string[] {
     }
     const childSummary = [...counts.entries()].map(([t, c]) => `${t}×${c}`).slice(0, 8).join(' ')
     const text = clip(directText(el), 16)
-    lines.push(`- ${el.tagName.toLowerCase()}[${i}]${childSummary !== '' ? `（子：${childSummary}）` : ''}${text !== '' ? `「${text}」` : ''}`)
+    lines.push(`- ${el.tagName.toLowerCase()}[${i}]${text !== '' ? ` text="${text}"` : ''}${childSummary !== '' ? ` children=(${childSummary})` : ''}`)
   })
   return lines
 }
