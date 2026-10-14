@@ -356,13 +356,13 @@ export default defineContentScript({
         const refsReset = getPanelRefs()
         if (refsReset != null) resetDiffLog(refsReset)
         if (!(await waitForStableDoc())) {
-          flowNotes.push('⚠ 编辑器尚未稳定（初始化或上一轮保存收尾中）——流程中止，未写入')
+          flowNotes.push('error=editor_unstable msg="初始化或上一轮保存收尾中" stage=pre_write')
           await finishLog(sourceHtml, null, '⚠ 编辑器未稳定，本次未导入')
           return
         }
         // 1. 写入正文（JSAPI 被拒如实记录——DOM 回退绕过导入门禁）
         const wOutcome = await writeBody(sourceHtml)
-        flowNotes.push(`写入：${wOutcome.route === 'jsapi' ? 'JSAPI set_content' : 'DOM+代码锁回退'}${wOutcome.jsapiError != null ? `；⚠ 接口拒绝：${wOutcome.jsapiError}` : ''}`)
+        flowNotes.push(`write route=${wOutcome.route}${wOutcome.jsapiError != null ? ` warn=jsapi_rejected msg="${wOutcome.jsapiError}"` : ''}`)
         logTs('manual', '1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
         const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
         if (wOutcome.jsapiError != null) {
@@ -379,13 +379,13 @@ export default defineContentScript({
           if (cur !== '') afterImport = cur
         }
         if (afterImport === '') {
-          flowNotes.push('⚠ 导入后读取正文失败（JSAPI 与 DOM 兜底都拿不到）——内容已写入，导入期对比缺省')
+          flowNotes.push('error=after_import_read_empty msg="JSAPI 与 DOM 兜底都拿不到，内容已写入"')
           await finishLog(sourceHtml, null, '⚠ 导入后读取失败（内容已写入）')
           return
         }
-        flowNotes.push(`导入后现态：${afterImport.length} 字符`)
+        flowNotes.push(`after_import chars=${afterImport.length}`)
         if (sourceHtml.length > 10000 && afterImport.length < sourceHtml.length * 0.3) {
-          flowNotes.push(`⚠ 导入后内容仅为源码的 ${Math.round((afterImport.length / sourceHtml.length) * 100)}%——疑似未完整写入或仍在规范化（写入量金丝雀，2026-10-13）`)
+          flowNotes.push(`warn=write_shrink pct=${Math.round((afterImport.length / sourceHtml.length) * 100)} msg="疑似未完整写入或仍在规范化"`)
         }
         logTs('manual', '2/5 导入后稳定', `${afterImport.length} 字符`)
         // 3. 调微信保存
@@ -394,7 +394,7 @@ export default defineContentScript({
         // 传导入后基线：保存等待走内容早退（成功约 1s 返回，不再傻等 20s 超时）
         const { outcome, toast } = await triggerWechatSave(20000, afterImport)
         const toastNote = toast !== '' ? `「${toast}」` : ''
-        flowNotes.push(`保存触发：${outcome === 'saved' ? `已捕获成功提示${toastNote}` : outcome === 'rejected' ? `⚠ 微信拒绝保存——${toastNote}` : outcome === 'clicked' ? `已点击保存控件${toast !== '' ? `，提示${toastNote}` : '，未捕获任何提示（成功时微信可能不弹 toast——以保存后内容是否变化为准）'}` : '⚠ 未找到保存控件——保存未发生'}`)
+        flowNotes.push(`save trigger=${outcome}${toast !== '' ? ` toast=${toastNote}` : ' toast=none msg="成功时微信常不弹提示，以内容变化为准"'}`)
         logTs('manual', '3/5 保存触发', outcome, toast)
         if (outcome === 'no-button') {
           await finishLog(afterImport, null, '⚠ 已导入正文，但没找到「保存为草稿」按钮——保存未发生')
@@ -417,13 +417,13 @@ export default defineContentScript({
           if (cur !== '') afterSave = cur
         }
         if (afterSave === '') {
-          flowNotes.push('⚠ 保存后读取正文失败——保存期对比缺省')
+          flowNotes.push('error=after_save_read_empty msg="保存期对比缺省"')
           await finishLog(afterImport, null, '⚠ 保存后读取失败')
           return
         }
-        flowNotes.push(`保存后现态：${afterSave.length} 字符`)
+        flowNotes.push(`after_save chars=${afterSave.length}`)
         if (outcome === 'clicked' && afterSave !== afterImport) {
-          flowNotes.push('保存已执行（判定依据：保存后内容相对导入后发生了变化——微信成功保存常不弹 toast，内容变化才是铁证，2026-10-13 实测 20 秒零候选后内容仍被改写）')
+          flowNotes.push('save executed=true evidence=content_changed')
         }
         logTs('manual', '4/5 保存后稳定', `${afterSave.length} 字符`)
         // 5. 报告：导入期 + 保存期 + 流程记录，落导入日志卡 + 剪贴板
@@ -431,7 +431,7 @@ export default defineContentScript({
         await finishLog(afterImport, afterSave, `✓ ${savePart}${rejectNote}`)
       } catch (err) {
         console.error('[ExPubGo-Plugin][manual]', err)
-        flowNotes.push(`⚠ 流程异常中止：${(err as Error).message}`)
+        flowNotes.push(`error=exception msg="${(err as Error).message}"`)
         // 已有导入后内容就能出部分对比；否则只有流程记录
         try {
           const cur = await getEditorHtml()

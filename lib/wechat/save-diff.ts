@@ -595,11 +595,10 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   const lines: string[] = []
   lines.push('# 微信导入 + 保存改写报告')
   lines.push('')
-  lines.push(`- 导入源：手动粘贴的源码（${sourceHtml.length} 字符）`)
-  lines.push(`- 导入后：编辑器现态（${afterImportHtml.length} 字符）`)
-  if (afterSaveHtml != null) lines.push(`- 保存后：编辑器现态（${afterSaveHtml.length} 字符）`)
-  lines.push(`- 结论：导入期 ${importTotal} 处改写、保存期 ${saveTotal} 处改写${saveSuspect ? '；⚠ 疑似保存未执行（保存后与导入后逐字节相同，但文档含 id——真保存必剥 id），本轮保存期结论作废' : ''}`)
-  lines.push(`- 规模：源 ${elementCountOf(sourceHtml)} 节点 → 导入后 ${elementCountOf(afterImportHtml)}${afterSaveHtml != null ? ` → 保存后 ${elementCountOf(afterSaveHtml)}` : ''}`)
+  lines.push(`- meta: source chars=${sourceHtml.length} nodes=${elementCountOf(sourceHtml)}`)
+  lines.push(`- meta: after_import chars=${afterImportHtml.length} nodes=${elementCountOf(afterImportHtml)}`)
+  if (afterSaveHtml != null) lines.push(`- meta: after_save chars=${afterSaveHtml.length} nodes=${elementCountOf(afterSaveHtml)}`)
+  lines.push(`- meta: changes import=${importTotal} save=${saveTotal}${saveSuspect ? ' warn=save_suspect_not_executed evidence="afterSave==afterImport && id_present" msg="保存期结论作废"' : ''}`)
   // 流程记录：写入路线/接口拒绝/保存触发结果/各步报错——失败也留案底
   //（保存未发生时 afterSaveHtml=null：导入期照比，保存期缺省并注明）
   if (flowNotes.length > 0) {
@@ -632,10 +631,10 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   if (afterSaveHtml != null) lines.push(row('保存期', saveStage.counts))
   lines.push('')
   const stageNote = (stage: StageDiff): string =>
-    stage.formatOnly > 0 ? `\n> 注：另有 ${stage.formatOnly} 处 style 仅序列化格式变化（声明等价），未计入明细。\n` : ''
+    stage.formatOnly > 0 ? `\n> note: format_only_style=${stage.formatOnly}（声明等价，未计入明细）\n` : ''
   lines.push('## 导入期明细（源码 → 编辑器现态）')
   lines.push(stageNote(importStage))
-  if (importTotal === 0) lines.push('- 导入未改写内容', '')
+  if (importTotal === 0) lines.push('- result=import_no_changes', '')
   else pushDetails(lines, importStage)
   if (afterSaveHtml == null) {
     lines.push('## 保存期明细（现态 → 保存后）')
@@ -644,8 +643,8 @@ export function twoStageDiffReport(sourceHtml: string, afterImportHtml: string, 
   } else {
     lines.push('## 保存期明细（现态 → 保存后）')
     lines.push(stageNote(saveStage))
-    if (saveSuspect) lines.push('- **⚠ 疑似保存未执行，本轮保存期结论作废**——保存后与导入后逐字节相同，但文档含 id（真保存必剥 id，多轮实测铁律；2026-10-13 金丝雀）', '')
-    else if (saveTotal === 0) lines.push('- 保存未改写内容', '')
+    if (saveSuspect) lines.push('- warn=save_suspect_not_executed evidence="afterSave==afterImport && id_present" msg="真保存必剥 id——本轮保存期结论作废"', '')
+    else if (saveTotal === 0) lines.push('- result=save_no_changes', '')
     else pushDetails(lines, saveStage)
   }
   // 附完整代码：AI 拿报告即可对照定位（事件路径/文字锚在原文里有据可查）。
