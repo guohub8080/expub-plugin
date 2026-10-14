@@ -414,6 +414,10 @@ export interface SaveTriggerResult {
   outcome: 'saved' | 'clicked' | 'no-button' | 'rejected'
   /** 捕获到的提示原文（成功或拒绝类） */
   toast: string
+  /** 保存窗口内捕获的全部提示原文（含非判定项——图片保存失败等资产迁移
+   *  警告。2026-10-13 实测：data:URI 背景图在保存时弹「图片保存失败」，
+   *  不是保存被拒但操作者可见，属于要记录的异常信号） */
+  notes: string[]
 }
 
 /** 触发微信自己的「保存为草稿」：查找可见的保存控件点下去（与代码锁保存
@@ -448,7 +452,7 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
   if (btn == null) {
     console.warn('[ExPubGo-Plugin][save] 未找到保存按钮；当前可见按钮：', visibleButtons
       .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
-    return { outcome: 'no-button', toast: '' }
+    return { outcome: 'no-button', toast: '', notes: [] }
   }
   btn.click()
   console.info('[ExPubGo-Plugin][save] 已点击保存控件：', labelOf(btn))
@@ -457,6 +461,7 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
   // 仍稳定 = 保存完成；连续 8 轮（约 3.2s）无变化也早退（保存无改动或
   // 未执行，交给导入日志的金丝雀判定），不再干等超时
   const useContent = baselineHtml !== undefined && baselineHtml !== ''
+  const allNotes: string[] = []
   let lastChanged = ''
   let unchangedStreak = 0
   const started = Date.now()
@@ -464,31 +469,36 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
     await delay(400)
     const scanned = scanToasts()
     logDebug('save', `poll +${Date.now() - started}ms 候选 ${scanned.length} 条`, ...scanned.slice(0, 3))
-    const fresh = scanned.find((t) => !existed.has(t))
-    if (fresh != null) {
+    const freshList = scanned.filter((t) => !existed.has(t))
+    for (const fresh of freshList) {
+      existed.add(fresh) // 消费掉，下一轮不重复计
+      allNotes.push(fresh)
+      logDebug('save', '提示原文：', fresh)
+    }
+    // 主判定取第一条匹配的（成功/拒绝），不匹配的留在 notes
+    const primary = freshList.find((t) => /成功|已保存/.test(t))
+      ?? freshList.find((t) => /失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|太长|过长|过多|敏感|违规/.test(t))
+    if (primary != null && primary === freshList[0]) {
       await delay(800) // 提示出现后留时间让保存管线收尾
-      if (/成功|已保存/.test(fresh)) return { outcome: 'saved', toast: fresh }
-      if (/失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|太长|过长|过多|敏感|违规/.test(fresh)) {
-        return { outcome: 'rejected', toast: fresh }
-      }
-      return { outcome: 'clicked', toast: fresh }
+      if (/成功|已保存/.test(primary)) return { outcome: 'saved', toast: primary, notes: allNotes }
+      return { outcome: 'rejected', toast: primary, notes: allNotes }
     }
     if (useContent) {
       const cur = await getEditorHtml()
       if (cur !== '' && cur !== baselineHtml) {
         if (cur === lastChanged) {
           logTs('save', `内容早退：+${Date.now() - started}ms 内容已变化且稳定（微信保存成功常无提示）`)
-          return { outcome: 'saved', toast: '（内容变化判定——微信保存成功常无任何提示）' }
+          return { outcome: 'saved', toast: '（内容变化判定——微信保存成功常无任何提示）', notes: allNotes }
         }
         lastChanged = cur
       } else {
         unchangedStreak += 1
         if (unchangedStreak >= 8) {
           logTs('save', `内容早退：+${Date.now() - started}ms 连续 8 轮无变化（保存无改动或未执行，以导入日志判定为准）`)
-          return { outcome: 'clicked', toast: '（约 3 秒无内容变化——保存可能无改动或未执行，以导入日志判定为准）' }
+          return { outcome: 'clicked', toast: '（约 3 秒无内容变化——保存可能无改动或未执行，以导入日志判定为准）', notes: allNotes }
         }
       }
     }
   }
-  return { outcome: 'clicked', toast: '' }
+  return { outcome: 'clicked', toast: '', notes: allNotes }
 }
