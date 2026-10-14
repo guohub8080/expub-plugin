@@ -285,6 +285,36 @@ export function createSidePanel(): PanelRefs {
   // 第三 tab 视图（骨架——内容待定，2026-10-13 用户要求先做框架）
   const thirdView = document.createElement('div')
   thirdView.style.cssText = `display:none;flex-direction:column;gap:10px;`
+  // 顶栏优化开关：隐藏微信编辑器自带的顶部工具栏（图片/视频/音频/超链接等插入按钮 + 账号信息）
+  // ——这些按钮对我们的工作流没用，藏掉省空间；控件是微信自家的，只隐藏不删除（关闭开关即恢复）
+  const mkToggleRow = (label: string, tooltip: string, onToggle: (checked: boolean) => void) => {
+    const row = document.createElement('label')
+    row.style.cssText = `display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer;font-size:12px;color:#333;user-select:none;`
+    const cb = document.createElement('input')
+    cb.type = 'checkbox'
+    cb.style.cssText = `width:16px;height:16px;cursor:pointer;accent-color:#1565C0;`
+    const text = document.createElement('span')
+    text.textContent = label
+    row.title = tooltip
+    row.appendChild(cb)
+    row.appendChild(text)
+    cb.onchange = () => onToggle(cb.checked)
+    return { row, cb }
+  }
+  const STYLE_ID = 'expubgo-hide-header'
+  const toggleHeader = (hide: boolean) => {
+    const existing = document.getElementById(STYLE_ID)
+    if (hide && existing == null) {
+      const st = document.createElement('style')
+      st.id = STYLE_ID
+      st.textContent = '.weui-desktop-head__inner{display:none!important}'
+      document.head.appendChild(st)
+    } else if (!hide && existing != null) {
+      existing.remove()
+    }
+  }
+  const headerToggle = mkToggleRow('顶栏优化', '隐藏微信编辑器自带的顶部工具栏（插入按钮 + 账号信息），扩大编辑区可视面积', toggleHeader)
+  thirdView.appendChild(headerToggle.row)
   // 获取源码 = 反向通道（定位见 AGENTS.md：验证保存后会不会改写 DOM 的检
   // 验器）：刻意无视暂存与导入历史，只读编辑器现态——2026-10-13 与「导
   // 入并保存」组成连体按钮组（中间相连共边框）放其右侧，工具 tab 随之撤销
