@@ -366,6 +366,16 @@ export function createSidePanel(): PanelRefs {
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
   const applyEditorFluid = () => {
+    // ① fixed 侧栏宽度预留（2026-10-15 遮挡根治补完）：文档流从未给 fixed 侧栏让位
+    //（微信原生赌窗口够宽），内容列的居中/收窄参照系含侧栏底下那块——窄窗口时卡片
+    // 左半边滑进侧栏底下。main__area 打 padding-left = 侧栏宽 + 16，真·可用范围起算
+    const area = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
+    const smRes = document.getElementById('js_mp_sidemenu')
+    if (area != null && smRes != null) {
+      const smW = Math.round(smRes.getBoundingClientRect().width)
+      if (smW > 0) area.style.setProperty('padding-left', smW + 16 + 'px', 'important')
+    }
+    // ② 卡片流式：宽屏 768 封顶、窄屏跟随（预留后的）可用宽度，auto margin 居中
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
       pannel.style.setProperty('width', 'auto', 'important')
@@ -382,6 +392,7 @@ export function createSidePanel(): PanelRefs {
     }
   }
   const revertEditorFluid = () => {
+    document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-left')
     for (const sel of ['#editor_pannel', '#appmsg_content']) {
       const el = document.querySelector<HTMLElement>(sel)
       if (el == null) continue
