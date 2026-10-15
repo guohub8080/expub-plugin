@@ -773,9 +773,23 @@ export function createSidePanel(): PanelRefs {
         }
       }
     }
-    // 副标题（摘要）区移出行外（原生在 content_main 内、会卡在两图之间）→ 封面组尾
+    // 副标题（摘要）区移出行外（原生在 content_main 内、会卡在两图之间）→ 封面组尾；
+    // 输入盒与 textarea 行内撑满框宽（原生按 677 卡片定宽，窄框里会不满/溢出）
     const descArea = document.getElementById('js_description_area')
-    if (descArea != null && coverGroup != null) coverGroup.appendChild(descArea)
+    if (descArea != null && coverGroup != null) {
+      coverGroup.appendChild(descArea)
+      descArea.style.setProperty('max-width', '100%', 'important')
+      const descBox = descArea.querySelector<HTMLElement>('.frm_textarea_box')
+      for (const prop of ['width', 'max-width']) {
+        descBox?.style.setProperty(prop, '100%', 'important')
+      }
+      descBox?.style.setProperty('box-sizing', 'border-box', 'important')
+      const descTa = descArea.querySelector<HTMLElement>('#js_description')
+      for (const prop of ['width', 'max-width']) {
+        descTa?.style.setProperty(prop, '100%', 'important')
+      }
+      descTa?.style.setProperty('box-sizing', 'border-box', 'important')
+    }
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -828,7 +842,16 @@ export function createSidePanel(): PanelRefs {
         row.remove()
         const descBack = document.getElementById('js_description_area')
         const coverContentBack = coverGroup?.querySelector('.setting-group__content_main')
-        if (descBack != null && coverContentBack != null) coverContentBack.appendChild(descBack)
+        if (descBack != null) {
+          descBack.style.removeProperty('max-width')
+          descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('width')
+          descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('max-width')
+          descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('box-sizing')
+          descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('width')
+          descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('max-width')
+          descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('box-sizing')
+          if (coverContentBack != null) coverContentBack.appendChild(descBack)
+        }
       }
       if (configHomeEl != null) {
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
