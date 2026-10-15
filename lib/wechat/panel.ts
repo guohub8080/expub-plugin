@@ -1290,13 +1290,20 @@ export function createSidePanel(): PanelRefs {
   const headFold = document.createElement('button')
   headFold.type = 'button'
   headFold.title = '折叠 / 展开面板内容'
+  // 正经按钮形态（2026-10-15 用户定则：箭头要大、要是个按钮）——对齐面板次级钮的
+  // 边框/圆角/hover 语言，26px 方钮内嵌加粗箭头
   headFold.style.cssText = `
-    flex-shrink:0;border:none;background:none;padding:4px 2px;
-    color:#999;font-family:inherit;cursor:pointer;line-height:1;
+    flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;
+    width:26px;height:26px;padding:0;
+    border:1px solid #dcdcdc;border-radius:4px;
+    background:#fff;color:#666;cursor:pointer;font-family:inherit;line-height:1;
+    transition:border-color .2s,color .2s;
   `
+  headFold.onmouseenter = () => { headFold.style.borderColor = '#1565C0'; headFold.style.color = '#1565C0' }
+  headFold.onmouseleave = () => { headFold.style.borderColor = '#dcdcdc'; headFold.style.color = '#666' }
   foldGlyph = document.createElement('span')
   foldGlyph.textContent = '›'
-  foldGlyph.style.cssText = 'display:inline-block;font-size:18px;font-weight:700;transition:transform .2s;transform:rotate(90deg);'
+  foldGlyph.style.cssText = 'display:inline-block;font-size:16px;font-weight:700;transition:transform .2s;transform:rotate(90deg);'
   headFold.appendChild(foldGlyph)
   let panelPadBottomOrig = ''
   const applyHeadFold = (folded: boolean) => {
