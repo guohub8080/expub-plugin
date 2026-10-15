@@ -96,6 +96,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 - 同页对照测量：开关 ON/OFF 各点一次诊断即得原生 vs 优化对照，无需二次刷新。
 - **rect.top 全是视口坐标——跨会话对比数字先确认滚动状态**：00:24 会话 main=30 vs 15:07 main=0 实为 30px 滚动之差，不是结构变化；要跨滚动状态比，用两元素的差值（同帧同滚、差值不变）。
 - **CSS 规则战位次（2026-10-15 实战）**：stylesheet !important > 内联非 important，但 **inline !important 赢一切**——微信 JS 用 setProperty(x,'important') 写内联时，我们任何样式表规则都死。反制示范（侧栏 top 如此守住）：inline important 同位写 + 盯 style 属性重断言。**边界（当日卡死事故划出）**：对手的属性若带过渡动画，读数永远在漂，「写入→observer→再量→再写」会汇成微任务风暴冻结页面——此时别对轰，换一个对手不写的属性一次写赢（编辑区避让从 main padding 改 area margin 即此）。
+- **侧栏 fixed 是微信原生架构，flex 化不可行（2026-10-15 两轮实测塌方后撤销）**：尝试把 js_main_inner 转 flex 行、侧栏静态化为文档流左列——第一轮无差别 flex:1 令 h=0 锚点兄弟壳平分宽度（编辑器挤扁）；第二轮只给编辑器列发 flex 仍塌（编辑器壳是「宽度全靠父级」的块、无内在宽度，flex-basis 内容宽为 0，整链缩到 0 并堆叠到侧栏下方、页高爆表）。**定则：侧栏保持微信原生 fixed（我们只改 top 数值），窄屏问题交给编辑器卡片流式化解决**（`#editor_pannel`/`#appmsg_content` inline `width:auto + max-width:768 + min-width:0 + margin auto`，宽屏视觉不变、窄屏收窄不钻侧栏底下——applyEditorFluid）。
 
 ## 微信图床防盗链：原理与方案谱系（本插件 DNR 的定位）
 
