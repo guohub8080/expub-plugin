@@ -929,7 +929,30 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
-    const rows = ['诊断 v5', 'ProseMirror 数量: ' + editors.length]
+    const rows = ['诊断 v6', 'ProseMirror 数量: ' + editors.length]
+    // 底带白块扫描（2026-10-15「窄屏底部白条」排查）：视口底 60px 条带内、可见、白底、
+    // 宽过半屏的元素全部点名（排除插件自建）——白色条带是谁一目了然
+    {
+      const bandY = window.innerHeight - 60
+      const hits: string[] = []
+      const seenKeys = new Set<string>()
+      for (const el of [...document.querySelectorAll<HTMLElement>('div,section')]) {
+        if (el.id.startsWith('expubgo-')) continue
+        const r = el.getBoundingClientRect()
+        if (r.width < window.innerWidth * 0.5 || r.height < 8) continue
+        if (r.bottom < bandY || r.top > window.innerHeight) continue
+        const csEl = getComputedStyle(el)
+        if (csEl.display === 'none' || csEl.visibility === 'hidden' || csEl.opacity === '0') continue
+        if (csEl.backgroundColor !== 'rgb(255, 255, 255)') continue
+        const key = el.tagName + '#' + el.id + '.' + String(el.className)
+        if (seenKeys.has(key)) continue
+        seenKeys.add(key)
+        hits.push('  <' + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className ? '.' + String(el.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' bottom=' + Math.round(r.bottom) + ' w=' + Math.round(r.width) + ' h=' + Math.round(r.height) + ' pos=' + csEl.position + ' z=' + csEl.zIndex)
+        if (hits.length >= 12) break
+      }
+      rows.push(hits.length === 0 ? '底带白块: 无' : '--- 底带白块（' + hits.length + '）---')
+      for (const h of hits) rows.push(h)
+    }
     // 配置区结构验证：原容器（configHomeEl）剩余子块 + 其父层子块——爬山切片是否抓全的依据
     if (configHomeEl != null) {
       rows.push('--- 配置原容器剩余子元素（' + configHomeEl.children.length + ' 个）---')
