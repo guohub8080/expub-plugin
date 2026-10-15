@@ -68,7 +68,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 - `.menu-pop__wrp` 只有侧栏 + `display:none` 遮罩两个子元素、自身 h=0——「侧栏上方 70px 空隙」**不是兄弟元素占位**（早期推断被子元素清单实测否决），就是 fixed 层自己的原生 top 偏移。
 - 三态实测（视口 797）：top=100 原生（高 681 + 70px 空白带）/ top=0（高 781 但**盖住全局顶栏 0–30**，2026-10-15 冲顶事故）/ top=30（无横条期终版——动态测量 `.weui-desktop-layout__main` 的 rect.top 不硬编码）→ **自绘横条上线后 top=主区顶+横条高+避让间距**（TOPBAR_H=50 + TOPBAR_GAP=10 → 60；横条高度初版 70px 用户定稿 50，左右两列不能紧挨横条底）。
 - 编辑器侧参照锚点：标题 `#title` top≈94、正文 `.ProseMirror` top≈184、主区/白卡顶 = 30。
-- **main 顶距 = 微信 sticky 逻辑与我们的拉锯场（2026-10-15 悬案收口 + 吸顶避让定稿）**：`.weui-desktop-layout__main` 的 padding-top 由微信 JS 动态管理（sticky 顶栏收缩，随滚动 30/50/20 变、用**内联 important** 盖样式表——stylesheet 规则战必输）。**终版打法：内联 important 直接接管 + 盯 main 的 style 属性变更即时重打**——MutationObserver 回调在微任务点执行、先于下一次绘制，微信的中间值用户看不见，静默打赢（applyMainPad）。main 子元素清单实锤：main 只有 `main__area` 一个子元素，所谓「30px 偏移」从来不是常量、就是这个动态量。
+- **main 顶距 = 微信 sticky 拉锯场 + area 恒定 ~30px 原生偏移（2026-10-15 收口）**：`.weui-desktop-layout__main` 的 padding-top 由微信 JS 动态管理（sticky 收缩，随滚动 30/20 变、内联 important 盖样式表）；**另** area 与 main 内容顶之间有恒定 ~30px 偏移（两轮实测均为常量、机制未明）——两者叠加就是「右列比左列低 30px」的错位来源。**终版打法（applyMainPad 自校准）**：读 computed padding 为真相，量 gap=area−main，`padding = 横条高+间距 − (gap−curPad)` 迭代收敛（不猜偏移机制）；盯 main 的 style 属性变更即时重打——MutationObserver 回调先于绘制，微信中间值不可见，静默打赢。main 子元素清单实锤：main 只有 `main__area` 一个子元素。
 - 列表内容 `#js_side_article_list` 高度是**内容自适应**（实测 570、maxH=none）——容器拉高后卡片下方有留白；想让列表撑满整列是下一颗旋钮（未做）。
 
 **实现三层（CSS 不敌重渲染 → DOM 兜底 → observer 防复活）**：
