@@ -739,7 +739,12 @@ export function createSidePanel(): PanelRefs {
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
-      newRail.style.cssText = `position:fixed;top:${TOPBAR_H + TOPBAR_GAP}px;right:0;bottom:16px;width:${CONFIG_RAIL_W}px;background:#fff;border-left:1px solid #ececec;box-shadow:-2px 0 6px rgba(0,0,0,0.04);overflow-y:auto;z-index:901;padding:12px;`
+      newRail.style.cssText = `position:fixed;top:${TOPBAR_H + TOPBAR_GAP}px;right:0;bottom:16px;width:${CONFIG_RAIL_W}px;background:#fff;border-left:1px solid #ececec;box-shadow:-2px 0 6px rgba(0,0,0,0.04);overflow-y:auto;overflow-x:hidden;z-index:901;padding:12px;`
+      // 配置块按卡片 ~677px 设计，进窄栏先归一：直系块宽度自适应、封顶 100%（深层数字
+      // 定宽的子件暂不强改，超宽部分由 overflow-x:hidden 裁切——2026-10-15 挤压事故）
+      const railCss = document.createElement('style')
+      railCss.textContent = `#${CONFIG_RAIL_ID}>*{width:auto!important;max-width:100%!important}`
+      document.head.appendChild(railCss)
       document.body.appendChild(newRail)
       // 编辑区让位：卡片容器右 padding=挂栏宽（与 applyEditorOffset 的 padding-top 同元素
       // 不同 longhand，互不冲突；侧栏 fixed 不受影响）
@@ -765,6 +770,9 @@ export function createSidePanel(): PanelRefs {
         }
       }
       rail.remove()
+      document.querySelectorAll('style').forEach((st) => {
+        if (st.textContent != null && st.textContent.includes(`#${CONFIG_RAIL_ID}>*`)) st.remove()
+      })
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-right')
       configHomeEl = null
       configHomeNext = null
@@ -803,7 +811,24 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
-    const rows = ['诊断 v4', 'ProseMirror 数量: ' + editors.length]
+    const rows = ['诊断 v5', 'ProseMirror 数量: ' + editors.length]
+    // 配置块容器子元素清单——「文章之后的全部内容」切片的依据：封面组父容器的全部子块
+    // （含封面之前的部分），一次点名哪些属于配置、正文包裹层到哪为止
+    const coverProbe = document.querySelector('#js_cover_area')
+    const coverGroupProbe = coverProbe?.closest('.setting-group') || coverProbe?.parentElement
+    if (coverGroupProbe != null && coverGroupProbe.parentElement != null) {
+      const cfgHome = coverGroupProbe.parentElement
+      rows.push('--- 配置块容器子元素（' + cfgHome.children.length + ' 个）---')
+      ;[...cfgHome.children].forEach((child, i) => {
+        const cr = child.getBoundingClientRect()
+        rows.push('  #' + i + ' <' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ').slice(0, 2).join('.') : '') + '> top=' + Math.round(cr.top) + ' w=' + Math.round(cr.width) + ' h=' + Math.round(cr.height) + ' display=' + getComputedStyle(child).display)
+      })
+    }
+    // 挂栏现状（配置右挂生效时）
+    const railProbe = document.getElementById(CONFIG_RAIL_ID)
+    if (railProbe != null) {
+      rows.push('挂栏: w=' + Math.round(railProbe.getBoundingClientRect().width) + ' 块数=' + railProbe.children.length)
+    }
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
