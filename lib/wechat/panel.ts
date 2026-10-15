@@ -708,6 +708,80 @@ export function createSidePanel(): PanelRefs {
       toggleBubbles(true)
     }
   })
+  // ── 配置右挂（2026-10-15 第三颗开关）──把编辑器正文之下的文章配置块（「封面和摘要」
+  // 组起、至卡片底的全部兄弟块）整块节点搬家到编辑区右侧的固定挂栏；编辑区同步让位
+  // （main__area 右 padding=挂栏宽，卡片收窄居中）。原生控件照旧由 Vue 管状态（同底栏
+  // 按钮/Logo 的搬家模式）；「封面和摘要」组内 cover.ts 的方图预览卡随组同行
+  const CONFIG_RAIL_ID = 'expubgo-config-rail'
+  const CONFIG_RAIL_W = 380
+  let configObserver: MutationObserver | null = null
+  let configHomeEl: HTMLElement | null = null
+  let configHomeNext: Node | null = null
+  const applyConfigRail = () => {
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    if (rail == null) return
+    const cover = document.querySelector('#js_cover_area')
+    if (cover == null || rail.contains(cover)) return
+    const group = cover.closest('.setting-group') || cover.parentElement
+    if (group == null || group.parentElement == null) return
+    if (configHomeEl == null) {
+      configHomeEl = group.parentElement
+      configHomeNext = group.parentElement.lastElementChild != null ? group.parentElement.lastElementChild.nextSibling : null
+    }
+    const home = group.parentElement
+    const blocks = [...home.children]
+    const startIdx = blocks.indexOf(group)
+    if (startIdx < 0) return
+    for (const b of blocks.slice(startIdx)) rail.appendChild(b)
+  }
+  const toggleConfigRail = (on: boolean) => {
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    if (on && rail == null) {
+      const newRail = document.createElement('div')
+      newRail.id = CONFIG_RAIL_ID
+      newRail.style.cssText = `position:fixed;top:${TOPBAR_H + TOPBAR_GAP}px;right:0;bottom:16px;width:${CONFIG_RAIL_W}px;background:#fff;border-left:1px solid #ececec;box-shadow:-2px 0 6px rgba(0,0,0,0.04);overflow-y:auto;z-index:901;padding:12px;`
+      document.body.appendChild(newRail)
+      // 编辑区让位：卡片容器右 padding=挂栏宽（与 applyEditorOffset 的 padding-top 同元素
+      // 不同 longhand，互不冲突；侧栏 fixed 不受影响）
+      document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.setProperty('padding-right', CONFIG_RAIL_W + 'px', 'important')
+      applyConfigRail()
+      // Vue 重渲染把配置块造回卡片里时重搬（防抖；自身搬动也触发，contains 幂等短路）
+      const debouncedApplyConfig = debounce(applyConfigRail, 200)
+      configObserver = new MutationObserver(() => { debouncedApplyConfig() })
+      if (configHomeEl != null) configObserver.observe(configHomeEl, { childList: true, subtree: true })
+      else {
+        const cover = document.querySelector('#js_cover_area')
+        const host = defaultTo(cover?.closest('.setting-group'), defaultTo(cover?.parentElement, null))
+        if (host instanceof HTMLElement && host.parentElement instanceof HTMLElement) configObserver.observe(host.parentElement, { childList: true, subtree: true })
+      }
+    } else if (!on && rail != null) {
+      configObserver?.disconnect()
+      configObserver = null
+      if (configHomeEl != null) {
+        const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
+        for (const b of [...rail.children]) {
+          if (anchor != null) configHomeEl.insertBefore(b, anchor)
+          else configHomeEl.appendChild(b)
+        }
+      }
+      rail.remove()
+      document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-right')
+      configHomeEl = null
+      configHomeNext = null
+    }
+  }
+  const configToggle = mkToggleRow('配置右挂', '把封面起的文章配置块搬到编辑区右侧挂栏，编辑区自动让位收窄（原生控件状态不变）', toggleConfigRail)
+  thirdView.appendChild(configToggle.row)
+  const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
+  configToggle.cb.addEventListener('change', () => {
+    void browser.storage.local.set({ [CONFIG_TOGGLE_KEY]: configToggle.cb.checked })
+  })
+  void browser.storage.local.get(CONFIG_TOGGLE_KEY).then((stored) => {
+    if (stored[CONFIG_TOGGLE_KEY] === true) {
+      configToggle.cb.checked = true
+      toggleConfigRail(true)
+    }
+  })
   // 布局诊断：量侧栏与编辑器的实际几何位置，找出谁还在占空间
   const btnDiag = document.createElement('button')
   btnDiag.type = 'button'
