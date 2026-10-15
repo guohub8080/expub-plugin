@@ -317,18 +317,19 @@ export function createSidePanel(): PanelRefs {
   // 高度随 top 自动拉伸）。top=主区顶（.weui-desktop-layout__main 的 top，实测 30）时刚好
   // 落在全局顶栏之下、与编辑器白卡顶平齐，且高度比原生多出 70px——top:0 会盖住全局顶栏
   // （2026-10-15 定位三件套实测定案）；Math.max 防极端滚动态下量出负值
-  // 自绘横条高度：贴顶占位 + 全员避让的基准（toggleHeader 注入 CSS 里的 70px 与此常量手动同步）
-  const TOPBAR_H = 70
+  // 自绘横条高度（2026-10-15 用户定稿 50px，初版 70）：贴顶占位 + 全员避让的基准——
+  // CSS/避让偏移全部经此常量派生（模板字符串同源引用）
+  const TOPBAR_H = 50
   const applySidemenuTop = () => {
     const sm = document.getElementById('js_mp_sidemenu')
     if (sm == null) return
     const mainArea = document.querySelector('.weui-desktop-layout__main')
-    // 避让自绘横条：主区顶 + 横条高（=100，恰好也是侧栏原生位——原生节奏回归）
+    // 避让自绘横条：主区顶（30）+ 横条高（50）= 80
     sm.style.setProperty('top', Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H + 'px', 'important')
   }
-  // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 70px 横条：
-  // 贴顶（主区顶起、铺满主区宽，微信全局条正下方），其余内容避让（侧栏 top=主区顶+70、
-  // 主容器 padding-top=70 把编辑区压到横条之下）。
+  // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
+  // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
+  // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
   // 按钮 = 转调器：点击后代点微信自家（已 display:none 但仍在 DOM）的原生按钮，
   // 弹窗/交互全走微信官方管线，插件只做遥控器——对齐「助力不另起炉灶」。
   const TOPBAR_ID = 'expubgo-top-bar'
@@ -436,7 +437,7 @@ export function createSidePanel(): PanelRefs {
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
         // 横条避让：主容器顶 padding=横条高，把编辑区压到横条之下（其余容器仍归零——
-        // 嵌套容器 padding 会叠加，多容器各加 70 会爆，只动这一个）
+        // 嵌套容器 padding 会叠加，多容器各加横条高会爆，只动这一个）
         `.weui-desktop-layout__main{padding-top:${TOPBAR_H}px!important}`,
         '.weui-desktop-layout__main__area{padding-top:0!important}',
         '.edit_area_container{padding-top:0!important}',
