@@ -734,6 +734,24 @@ export function createSidePanel(): PanelRefs {
     // 防重复：Vue 重渲染把新块造回卡片时，先清挂区旧副本再整体重搬
     for (const old of [...rail.children]) old.remove()
     for (const b of incoming) rail.appendChild(b)
+    // 封面行排版（2026-10-15 用户定则）：真实封面(2.35) 左 + 方图预览(1:1) 右并排，
+    // 间隙 10px（项目栅格）；副标题等后续块自然落在行下（DOM 顺序保持）
+    const coverGroup = document.getElementById('js_cover_description_area')
+    const coverContent = coverGroup?.querySelector('.setting-group__content_main')
+    const preview = document.getElementById('expubgo-square-cover-preview')
+    if (coverGroup != null && coverContent != null && preview != null) {
+      let row = document.getElementById('expubgo-cover-row')
+      if (row == null) {
+        row = document.createElement('div')
+        row.id = 'expubgo-cover-row'
+        row.style.cssText = 'display:flex;gap:10px;align-items:flex-start;width:100%;'
+        coverGroup.insertBefore(row, coverContent)
+      }
+      row.appendChild(coverContent)
+      row.appendChild(preview)
+      preview.style.setProperty('width', '150px', 'important')
+      preview.style.setProperty('margin-top', '0', 'important')
+    }
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -741,9 +759,19 @@ export function createSidePanel(): PanelRefs {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
       newRail.style.cssText = 'width:100%;margin-top:10px;'
-      // 配置块按卡片 ~677px 设计，进侧栏窄列先归一：直系块宽度自适应、封顶 100%
+      // 配置块按卡片 ~677px 设计，进侧栏窄列先归一：直系块宽度自适应、封顶 100%；
+      // 两族配置块横向节奏统一（原创/赞赏系 vs 合集/原文链接系原生 padding/margin 不一致）
       const railCss = document.createElement('style')
-      railCss.textContent = `#${CONFIG_RAIL_ID}>*{width:auto!important;max-width:100%!important}`
+      railCss.textContent = [
+        `#${CONFIG_RAIL_ID}>*{width:auto!important;max-width:100%!important}`,
+        `#${CONFIG_RAIL_ID} .appmsg-editor__setting-group,`,
+        `#${CONFIG_RAIL_ID} .appmsg-editor__setting-group-box,`,
+        `#${CONFIG_RAIL_ID} .appmsg-editor__setting-group-box-list,`,
+        `#${CONFIG_RAIL_ID} .setting-group__content,`,
+        `#${CONFIG_RAIL_ID} .setting-group__checkbox-wrp`,
+        `{padding-left:12px!important;padding-right:12px!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box!important}`,
+        `#${CONFIG_RAIL_ID} .setting-group__content_main{flex:1;min-width:0!important}`,
+      ].join('')
       document.head.appendChild(railCss)
       // 挂区落位：ExPubGo 面板正下方（同容器紧后兄弟），随侧栏列滚动
       const panel = document.getElementById('expubgo-side-panel')
@@ -758,6 +786,19 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
+      // 先拆封面行（还原原始结构：content_main 与预览卡回到封面组内、行容器删除）
+      const row = document.getElementById('expubgo-cover-row')
+      if (row != null) {
+        const coverGroup = document.getElementById('js_cover_description_area')
+        for (const child of [...row.children]) {
+          if (coverGroup != null) coverGroup.appendChild(child)
+          else row.parentElement?.insertBefore(child, row)
+        }
+        row.remove()
+        const previewEl = document.getElementById('expubgo-square-cover-preview')
+        previewEl?.style.removeProperty('width')
+        previewEl?.style.removeProperty('margin-top')
+      }
       if (configHomeEl != null) {
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
         for (const b of [...rail.children]) {
