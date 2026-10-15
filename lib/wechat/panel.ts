@@ -767,6 +767,47 @@ export function createSidePanel(): PanelRefs {
   let configObserver: MutationObserver | null = null
   let configHomeEl: HTMLElement | null = null
   let configHomeNext: Node | null = null
+  // 封面行统一排版（2026-10-16 用户定则）：无论宽屏原生位还是侧栏收纳位，封面组一律
+  // [2.35 原生 | 1:1 预览] 并排——calc 配方宽度无关，两处同观感。常驻生效（与收纳
+  // 开关无关），收纳开启时 applyConfigRail 搬完块也调它一次兜底
+  const applyCoverRow = () => {
+    const coverGroup = document.getElementById('js_cover_description_area')
+    const coverContent = coverGroup?.querySelector<HTMLElement>('.setting-group__content_main')
+    const preview = document.getElementById('expubgo-square-cover-preview')
+    if (coverGroup == null || coverContent == null || preview == null) return
+    let row = document.getElementById('expubgo-cover-row')
+    if (row == null) {
+      row = document.createElement('div')
+      row.id = 'expubgo-cover-row'
+      coverGroup.insertBefore(row, coverContent)
+    }
+    row.style.cssText = 'display:flex;gap:10px;width:100%;'
+    row.appendChild(coverContent)
+    row.appendChild(preview)
+    coverContent.style.setProperty('flex', '1 1 auto', 'important')
+    coverContent.style.setProperty('min-width', '0', 'important')
+    preview.style.setProperty('flex-shrink', '0', 'important')
+    preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
+    preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
+    preview.style.setProperty('display', 'block', 'important')
+    preview.style.setProperty('margin-top', '0', 'important')
+    preview.style.setProperty('padding', '0', 'important')
+    preview.style.setProperty('background', 'transparent', 'important')
+    preview.style.setProperty('border', 'none', 'important')
+    preview.style.setProperty('border-radius', '0', 'important')
+    preview.style.setProperty('gap', '0', 'important')
+    // 卡内两段（标题文字行 / 方图本体）——藏文字行；方图本体撑满
+    const kids = [...preview.children]
+    const headKid = kids[0]
+    if (headKid instanceof HTMLElement) headKid.style.setProperty('display', 'none', 'important')
+    const squareKid = kids[kids.length - 1]
+    if (squareKid instanceof HTMLElement && squareKid !== headKid) {
+      squareKid.style.setProperty('width', '100%', 'important')
+      squareKid.style.setProperty('height', '100%', 'important')
+      squareKid.style.setProperty('flex-shrink', '0', 'important')
+      squareKid.style.setProperty('border-radius', '0', 'important')
+    }
+  }
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
@@ -783,55 +824,14 @@ export function createSidePanel(): PanelRefs {
     // 空壳隐藏：子块搬空后容器自身（.appsmg-editor__after-area 自带盒样式）不再在
     // 编辑区占位；Vue 往 display:none 的容器里重建子块不受影响，observer 照常重搬
     sections.style.setProperty('display', 'none', 'important')
-    // 封面行：[2.35 封面 | gap10 | 1:1 方图] 等高、总宽恒等于框内容宽——算术定尺寸：
-    // h = (W - gap) / 3.35（2.35h + h + gap = W），写死到像素
-    const coverGroup = document.getElementById('js_cover_description_area')
-    const coverContent = coverGroup?.querySelector<HTMLElement>('.setting-group__content_main')
-    const preview = document.getElementById('expubgo-square-cover-preview')
-    if (coverGroup != null && coverContent != null && preview != null) {
-      let row = document.getElementById('expubgo-cover-row')
-      if (row == null) {
-        row = document.createElement('div')
-        row.id = 'expubgo-cover-row'
-        coverGroup.insertBefore(row, coverContent)
-      }
-      row.style.cssText = 'display:flex;gap:10px;width:100%;'
-      row.appendChild(coverContent)
-      row.appendChild(preview)
-      // 2.35 原生原件：flex 吃剩余宽，宽高比由微信自家 CSS 决定（不动它的 padding）
-      coverContent.style.setProperty('flex', '1 1 auto', 'important')
-      coverContent.style.setProperty('min-width', '0', 'important')
-      // 1:1 我方：照抄草稿箱小图配方（本层面板同配方实测可用）——calc 宽 + aspect-ratio
-      // 1/1，卡体即图框（padding/margin/边框/间距全清），内部方图 div 撑满 100%×100%
-      // 承接 cover.ts 的实时刷新；两图加间隙恒等于行宽
-      preview.style.setProperty('flex-shrink', '0', 'important')
-      preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
-      preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
-      preview.style.setProperty('display', 'block', 'important')
-      preview.style.setProperty('margin-top', '0', 'important')
-      preview.style.setProperty('padding', '0', 'important')
-      preview.style.setProperty('background', 'transparent', 'important')
-      preview.style.setProperty('border', 'none', 'important')
-      preview.style.setProperty('border-radius', '0', 'important')
-      preview.style.setProperty('gap', '0', 'important')
-      // 卡内两段（标题文字行 / 方图本体）——藏文字行；方图本体撑满
-      //（note 说明文案已从源头删除，2026-10-16，卡只剩两段）
-      const kids = [...preview.children]
-      const headKid = kids[0]
-      if (headKid instanceof HTMLElement) headKid.style.setProperty('display', 'none', 'important')
-      const squareKid = kids[kids.length - 1]
-      if (squareKid instanceof HTMLElement && squareKid !== headKid) {
-        squareKid.style.setProperty('width', '100%', 'important')
-        squareKid.style.setProperty('height', '100%', 'important')
-        squareKid.style.setProperty('flex-shrink', '0', 'important')
-        squareKid.style.setProperty('border-radius', '0', 'important')
-      }
-    }
+    // 封面行：统一配方（原生位/收纳位同观感），由 applyCoverRow 承载
+    applyCoverRow()
     // 副标题（摘要）区移出行外（原生在 content_main 内、会卡在两图之间）→ 封面组尾；
     // 输入盒与 textarea 行内撑满框宽（原生按 677 卡片定宽，窄框里会不满/溢出）
     const descArea = document.getElementById('js_description_area')
-    if (descArea != null && coverGroup != null) {
-      coverGroup.appendChild(descArea)
+    const descHost = document.getElementById('js_cover_description_area')
+    if (descArea != null && descHost != null) {
+      descHost.appendChild(descArea)
       descArea.style.setProperty('max-width', '100%', 'important')
       descArea.style.setProperty('margin-top', '10px', 'important')
       const descBox = descArea.querySelector<HTMLElement>('.frm_textarea_box')
@@ -882,39 +882,13 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
-      // 先解除空壳隐藏，再搬回子块
+      // 先解除空壳隐藏，再搬回子块；封面行不再拆——统一排版常驻（原生位同样 [2.35|1:1]），
+      // 行随封面组一起回到原生位置，applyCoverRow 的常驻 observer 继续维护它
       configHomeEl?.style.removeProperty('display')
-      // 拆封面行：content_main / 预览卡回封面组、行内定尺寸样式全部还原
-      const row = document.getElementById('expubgo-cover-row')
-      if (row != null) {
-        const coverGroup = document.getElementById('js_cover_description_area')
-        for (const child of [...row.children]) {
-          if (child instanceof HTMLElement) {
-            if (child.id === 'expubgo-square-cover-preview') {
-              for (const prop of ['flex-shrink', 'width', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border', 'border-radius', 'gap']) child.style.removeProperty(prop)
-              // 两段结构（文字行/方图）的还原
-              const pkids = [...child.children]
-              const pkHead = pkids[0]
-              if (pkHead instanceof HTMLElement) pkHead.style.removeProperty('display')
-              const pkSquare = pkids[pkids.length - 1]
-              if (pkSquare instanceof HTMLElement && pkSquare !== pkHead) {
-                pkSquare.style.removeProperty('width')
-                pkSquare.style.removeProperty('height')
-                pkSquare.style.removeProperty('flex-shrink')
-                pkSquare.style.removeProperty('border-radius')
-              }
-            } else {
-              child.style.removeProperty('flex')
-              child.style.removeProperty('width')
-              child.style.removeProperty('min-width')
-            }
-          }
-          if (coverGroup != null) coverGroup.appendChild(child)
-          else row.parentElement?.insertBefore(child, row)
-        }
-        row.remove()
+      {
+        // 副标题区放回 content_main 原生位置
         const descBack = document.getElementById('js_description_area')
-        const coverContentBack = coverGroup?.querySelector('.setting-group__content_main')
+        const coverContentBack = document.getElementById('js_cover_description_area')?.querySelector('.setting-group__content_main')
         if (descBack != null) {
           descBack.style.removeProperty('max-width')
           descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('width')
@@ -949,14 +923,14 @@ export function createSidePanel(): PanelRefs {
   const configToggle = mkToggleRow('配置收纳', '把文章配置块收进面板正下方、与面板同宽的框（内容原生，封面行 2.35+1:1 等高并排），关闭即原样归位', toggleConfigRail)
   thirdView.appendChild(configToggle.row)
   const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
-  // 编辑器宽度滑动条（2026-10-16 用户需求）：调节编辑卡 max-width（560–1100，默认 768
-  // 原生值）——拖动即时生效、松手持久化；仅在「顶栏优化」开启时作用（原生态不碰）。
+  // 编辑器宽度滑动条（2026-10-16 用户需求·范围终版 300–650）：调节编辑卡 max-width——
+  // 拖动即时生效、松手持久化；仅在「顶栏优化」开启时作用（原生态不碰）。
   // editorMaxW 在 applyEditorFluid 里消费（调用时序晚于本初始化，TDZ 安全）
   const EDITOR_MAXW_KEY = 'expubgoEditorMaxW'
   const maxWLabel = document.createElement('span')
-  maxWLabel.textContent = '768px'
+  maxWLabel.textContent = '650px'
   maxWLabel.style.cssText = 'flex:none;min-width:44px;text-align:right;color:#666;font-size:12px;'
-  let editorMaxW = 768
+  let editorMaxW = 650
   const setEditorMaxW = (px: number, persist: boolean) => {
     editorMaxW = px
     maxWLabel.textContent = px + 'px'
@@ -970,10 +944,10 @@ export function createSidePanel(): PanelRefs {
   sliderLabel.style.flex = 'none'
   const maxWSlider = document.createElement('input')
   maxWSlider.type = 'range'
-  maxWSlider.min = '560'
-  maxWSlider.max = '1100'
+  maxWSlider.min = '300'
+  maxWSlider.max = '650'
   maxWSlider.step = '8'
-  maxWSlider.value = '768'
+  maxWSlider.value = '650'
   maxWSlider.style.cssText = 'flex:1;height:16px;cursor:pointer;accent-color:#1565C0;margin:0;'
   maxWSlider.addEventListener('input', () => { setEditorMaxW(Number(maxWSlider.value), false) })
   maxWSlider.addEventListener('change', () => { setEditorMaxW(Number(maxWSlider.value), true) })
@@ -983,7 +957,7 @@ export function createSidePanel(): PanelRefs {
   thirdView.appendChild(sliderRow)
   void browser.storage.local.get(EDITOR_MAXW_KEY).then((stored) => {
     const saved = Number(stored[EDITOR_MAXW_KEY])
-    if (saved >= 560 && saved <= 1100) {
+    if (saved >= 300 && saved <= 650) {
       maxWSlider.value = String(saved)
       setEditorMaxW(saved, false)
     }
@@ -997,6 +971,23 @@ export function createSidePanel(): PanelRefs {
       toggleConfigRail(true)
     }
   })
+  // 封面行常驻生效（2026-10-16 用户定则）：预览卡由 cover.ts 异步挂载——重试至行成型
+  // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]
+  {
+    let coverRowTries = 0
+    const coverRowTimer = setInterval(() => {
+      applyCoverRow()
+      coverRowTries += 1
+      const previewEl = document.getElementById('expubgo-square-cover-preview')
+      if ((previewEl != null && previewEl.parentElement?.id === 'expubgo-cover-row') || coverRowTries >= 60) {
+        clearInterval(coverRowTimer)
+        const grp = document.getElementById('js_cover_description_area')
+        if (grp != null) {
+          new MutationObserver(() => { applyCoverRow() }).observe(grp, { childList: true })
+        }
+      }
+    }, 500)
+  }
   // 布局诊断：量侧栏与编辑器的实际几何位置，找出谁还在占空间
   const btnDiag = document.createElement('button')
   btnDiag.type = 'button'
