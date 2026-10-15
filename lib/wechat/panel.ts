@@ -419,11 +419,12 @@ export function createSidePanel(): PanelRefs {
     divider.style.cssText = 'flex:none;width:1px;height:14px;background:#e5e5e5;margin:0 4px;'
     bar.appendChild(divider)
     // 原生按钮槽位：底部操作条的三颗按钮「节点搬家」到此（moveBottomButtons）——
-    // 带 tool_bar 类让微信自己的按钮样式（.tool_bar .btn 系后代选择器）继续生效
+    // 带 tool_bar 类让微信按钮样式（.tool_bar .btn 系后代选择器）继续生效，但 tool_bar
+    // 自身的盒子样式（高度/padding 等）内联清零防撑破 50px 横条
     const bottomSlot = document.createElement('div')
     bottomSlot.id = 'expubgo-bottom-slot'
     bottomSlot.className = 'tool_bar'
-    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:4px;'
+    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;'
     bar.appendChild(bottomSlot)
     return bar
   }
@@ -482,6 +483,9 @@ export function createSidePanel(): PanelRefs {
       const el = document.querySelector<HTMLElement>(sel)
       if (el == null || el.parentElement === slot) continue
       for (const old of [...slot.querySelectorAll<HTMLElement>(sel)]) old.remove()
+      // 原生 .r/.no_extra 的 margin 参差——清零统一，间距由槽位 gap 拉平；
+      // float 在 flex 容器里本来就被忽略
+      el.style.setProperty('margin', '0', 'important')
       slot.appendChild(el)
     }
     if (!bottomObserved && headerObserver != null) {
@@ -499,7 +503,10 @@ export function createSidePanel(): PanelRefs {
     if (slot == null || home == null) return
     for (const sel of BOTTOM_BTNS) {
       const el = slot.querySelector<HTMLElement>(sel)
-      if (el != null) home.appendChild(el)
+      if (el != null) {
+        el.style.removeProperty('margin')
+        home.appendChild(el)
+      }
     }
   }
   const toggleHeader = (hide: boolean) => {
