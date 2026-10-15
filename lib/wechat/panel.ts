@@ -424,7 +424,7 @@ export function createSidePanel(): PanelRefs {
     const bottomSlot = document.createElement('div')
     bottomSlot.id = 'expubgo-bottom-slot'
     bottomSlot.className = 'tool_bar'
-    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;overflow:visible;'
+    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;overflow:visible;margin:0;'
     bar.appendChild(bottomSlot)
     return bar
   }
