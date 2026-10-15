@@ -388,6 +388,55 @@ export function createSidePanel(): PanelRefs {
       for (const prop of ['width', 'max-width', 'min-width', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
     }
   }
+  // ── 真·两列流式布局（2026-10-15 用户定则：弃 fixed）──侧栏从 position:fixed 转成
+  // 文档流左列：js_main_inner 转 flex 行、wrp（order:-1）为左列、sidemenu 静态化
+  //（高度内容自适应 + 视口封顶内部滚动），编辑器链吃剩余宽——左右同处一个布局上下文，
+  // 互不遮挡、宽度真正联动（此前 fixed 侧栏与文档流互不感知，半窄宽度下卡片与侧栏
+  // 打架即「半窄不窄」难受的根源）
+  const applyFlexColumns = () => {
+    const inner = document.querySelector<HTMLElement>('.js_main_inner')
+    const wrp = document.querySelector<HTMLElement>('.menu-pop__wrp')
+    const sm = document.getElementById('js_mp_sidemenu')
+    if (inner == null || wrp == null || sm == null) return
+    inner.style.setProperty('display', 'flex', 'important')
+    inner.style.setProperty('flex-direction', 'row', 'important')
+    inner.style.setProperty('gap', '16px', 'important')
+    inner.style.setProperty('align-items', 'flex-start', 'important')
+    wrp.style.setProperty('order', '-1', 'important')
+    wrp.style.setProperty('flex', 'none', 'important')
+    sm.style.setProperty('position', 'static', 'important')
+    sm.style.setProperty('top', 'auto', 'important')
+    sm.style.setProperty('bottom', 'auto', 'important')
+    sm.style.setProperty('height', 'auto', 'important')
+    sm.style.setProperty('max-height', 'calc(100vh - 76px)', 'important')
+    sm.style.setProperty('overflow-y', 'auto', 'important')
+    for (const child of [...inner.children]) {
+      if (child === wrp || !(child instanceof HTMLElement)) continue
+      child.style.setProperty('flex', '1 1 auto', 'important')
+      child.style.setProperty('min-width', '0', 'important')
+    }
+  }
+  const revertFlexColumns = () => {
+    const inner = document.querySelector<HTMLElement>('.js_main_inner')
+    const wrp = document.querySelector<HTMLElement>('.menu-pop__wrp')
+    const sm = document.getElementById('js_mp_sidemenu')
+    if (inner != null) {
+      for (const prop of ['display', 'flex-direction', 'gap', 'align-items']) inner.style.removeProperty(prop)
+    }
+    if (wrp != null) {
+      for (const prop of ['order', 'flex']) wrp.style.removeProperty(prop)
+    }
+    if (sm != null) {
+      for (const prop of ['position', 'top', 'bottom', 'height', 'max-height', 'overflow-y']) sm.style.removeProperty(prop)
+    }
+    if (inner != null) {
+      for (const child of [...inner.children]) {
+        if (child === wrp || !(child instanceof HTMLElement)) continue
+        child.style.removeProperty('flex')
+        child.style.removeProperty('min-width')
+      }
+    }
+  }
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -477,6 +526,7 @@ export function createSidePanel(): PanelRefs {
   }
   const applyBarLayout = () => {
     anchorTopBar()
+    applyFlexColumns()
     moveNativeLogo()
     moveBottomButtons()
   }
@@ -621,6 +671,7 @@ export function createSidePanel(): PanelRefs {
       applySidemenuTop()
       applyEditorOffset()
       applyEditorFluid()
+      applyFlexColumns()
       if (wrp != null) {
         hideHeaderChildren(wrp)
         headerObserver = new MutationObserver(() => {
@@ -667,6 +718,7 @@ export function createSidePanel(): PanelRefs {
       restoreNativeLogo()
       restoreBottomButtons()
       bottomObserved = false
+      revertFlexColumns()
       revertEditorFluid()
       hideTopBar()
     }
@@ -1302,8 +1354,10 @@ export function createSidePanel(): PanelRefs {
   headFold.onmouseenter = () => { headFold.style.borderColor = '#1565C0'; headFold.style.color = '#1565C0' }
   headFold.onmouseleave = () => { headFold.style.borderColor = '#dcdcdc'; headFold.style.color = '#666' }
   foldGlyph = document.createElement('span')
-  foldGlyph.textContent = '›'
-  foldGlyph.style.cssText = 'display:inline-block;font-size:16px;font-weight:700;transition:transform .2s;transform:rotate(90deg);'
+  // SVG 箭头（2026-10-15 用户定则：不用字符）——chevron 折线、currentColor 随按钮变色，
+  // 展开态旋转 90° 朝下
+  foldGlyph.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>`
+  foldGlyph.style.cssText = 'display:inline-flex;transition:transform .2s;transform:rotate(90deg);'
   headFold.appendChild(foldGlyph)
   let panelPadBottomOrig = ''
   const applyHeadFold = (folded: boolean) => {
