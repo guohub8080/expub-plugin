@@ -773,25 +773,36 @@ export function createSidePanel(): PanelRefs {
       if (row == null) {
         row = document.createElement('div')
         row.id = 'expubgo-cover-row'
-        row.style.cssText = 'display:flex;gap:10px;align-items:flex-start;width:100%;'
         coverGroup.insertBefore(row, coverContent)
       }
+      // stretch 等高 + 方图 aspect-ratio 1/1（高随行拉伸、宽=高）+ 左格 flex 吃剩余宽：
+      // w(2.35) + gap10 + h(1:1) 恒等于行宽，总宽不超（2026-10-15 用户定则）
+      row.style.cssText = 'display:flex;gap:10px;align-items:stretch;width:100%;'
       row.appendChild(coverContent)
       row.appendChild(preview)
-      coverContent.style.setProperty('flex', '1', 'important')
+      coverContent.style.setProperty('flex', '1 1 auto', 'important')
       coverContent.style.setProperty('min-width', '0', 'important')
       preview.style.setProperty('width', 'auto', 'important')
+      preview.style.setProperty('flex', 'none', 'important')
+      preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
+      preview.style.setProperty('display', 'block', 'important')
       preview.style.setProperty('margin-top', '0', 'important')
       preview.style.setProperty('padding', '0', 'important')
       preview.style.setProperty('background', 'transparent', 'important')
       preview.style.setProperty('border', 'none', 'important')
-      // 卡内三段（头部文字行 / 120px 方图 / 底部说明）——藏首尾、只留方图
+      // 卡内三段（头部文字行 / 方图本体 / 底部说明）——藏首尾；方图本体随卡片撑满
+      //（原 120×120 固定值被行高接管）
       const kids = [...preview.children]
       const headKid = kids[0]
       const tailKid = kids[kids.length - 1]
       if (kids.length >= 3 && headKid instanceof HTMLElement && tailKid instanceof HTMLElement) {
         headKid.style.setProperty('display', 'none', 'important')
         tailKid.style.setProperty('display', 'none', 'important')
+        const squareKid = kids[1]
+        if (squareKid instanceof HTMLElement) {
+          squareKid.style.setProperty('width', '100%', 'important')
+          squareKid.style.setProperty('height', '100%', 'important')
+        }
       }
     }
     // 副标题（摘要）区移出行外：原生住在 content_main 内部（封面行左格里，卡在 2.35
@@ -827,13 +838,18 @@ export function createSidePanel(): PanelRefs {
         for (const child of [...row.children]) {
           if (child instanceof HTMLElement) {
           if (child.id === 'expubgo-square-cover-preview') {
-            for (const prop of ['width', 'margin-top', 'padding', 'background', 'border']) child.style.removeProperty(prop)
+            for (const prop of ['width', 'flex', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border']) child.style.removeProperty(prop)
             const pkids = [...child.children]
             const pkHead = pkids[0]
             const pkTail = pkids[pkids.length - 1]
             if (pkids.length >= 3 && pkHead instanceof HTMLElement && pkTail instanceof HTMLElement) {
               pkHead.style.removeProperty('display')
               pkTail.style.removeProperty('display')
+              const pkSquare = pkids[1]
+              if (pkSquare instanceof HTMLElement) {
+                pkSquare.style.removeProperty('width')
+                pkSquare.style.removeProperty('height')
+              }
             }
           } else {
               child.style.removeProperty('flex')
