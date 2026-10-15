@@ -60,7 +60,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 
 ## 微信编辑器界面优化：顶栏优化 + 侧栏对齐（2026-10-15 定案，随迭代更新）
 
-「界面优化」tab（面板第三胶囊）=「顶栏优化」+「冒泡隐藏」两开关 +「布局诊断」按钮。设计哲学与全项目一致：**只隐藏微信自家控件，不删除不改功能**，开关关闭即完整恢复。全部逻辑在 `lib/wechat/panel.ts`（`toggleHeader` / `applySidemenuTop` / `hideHeaderChildren` / `toggleBubbles` / `findBubbleHosts` / `btnDiag`）。
+「界面优化」tab（面板第三胶囊）=「顶栏优化」+「冒泡隐藏」+「配置右挂」三开关 +「布局诊断」按钮。设计哲学与全项目一致：**只隐藏微信自家控件，不删除不改功能**，开关关闭即完整恢复。全部逻辑在 `lib/wechat/panel.ts`（`toggleHeader` / `applySidemenuTop` / `hideHeaderChildren` / `toggleBubbles` / `findBubbleHosts` / `btnDiag`）。
 
 **侧栏定位机制（定位三件套实测定案，一切布局改动的地基）**：
 
@@ -81,7 +81,9 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 
 **自绘横条（顶栏优化的另一半，2026-10-15）**：顶栏优化的目的就是自家的条——藏掉微信粗顶栏，换成 **50px 自绘横条**（初版 70px，用户定稿 50；`#expubgo-top-bar`，fixed、**吸顶**=视口顶常量 0〔main 的 top 随微信状态漂移、跨态实测 0/30，测量锚定会留陈旧值——「横条不在顶上」事故后改视口常量〕，横向铺满主区宽），**其余内容避让、均留 TOPBAR_GAP=10 呼吸距（不能紧挨）**：侧栏 top=视口常量 60；编辑区避让走 area 的 padding-top 自校准（main 的 padding 不碰，见定位机制节）。按钮 = **转调器**：图片/视频/音频/链接 在 `.edui-editor-toolbarbox` 子树按 文字/title 找**最深命中叶子** `.click()`，保存/预览/发表 用精确选择器直点（见上）；**display:none 不影响 .click()**，弹窗/管线全走微信官方；闪色反馈（绿=命中代点 / 红=没找到，800ms 还原）。锚定随 resize 防抖重锚 + 挂载后 600ms×10 轮重试（编辑器分片异步渲染）。**保存链路配套修复（同日）**：`triggerWechatSave` 的 isVisible 过滤会漏掉被藏的原生保存按钮——加全量按钮回退（排除插件自建 `[id^="expubgo-"]`，防横条「保存」自点回环）。
 
-**开关状态持久化**：`chrome.storage.local` 键 `expubgoHideHeader`，页面刷新（content script 重启）后自动恢复勾选并直接生效——晚于面板挂载才插入的头部子元素由 observer 兜住。
+**开关状态持久化**：`chrome.storage.local` 键 `expubgoHideHeader`（顶栏优化）/ `expubgoHideBubbles`（冒泡隐藏）/ `expubgoSideConfig`（配置右挂），页面刷新（content script 重启）后自动恢复勾选并直接生效——晚于面板挂载才插入的头部子元素由 observer 兜住。
+
+**配置右挂（2026-10-15 第三颗开关）**：把编辑器正文之下的文章配置块（`#js_cover_area` 所在「封面和摘要」`.setting-group` 组起、至卡片底的全部兄弟块）**整组节点搬家**到右侧固定挂栏 `#expubgo-config-rail`（fixed、top=横条底+间距、right=0、bottom=16、宽 380、白底左线、内部滚动）——原生控件照旧由 Vue 管状态（同底栏按钮/Logo 搬家模式；cover.ts 方图预览卡随组同行）。**编辑区让位**：`.weui-desktop-layout__main__area` 内联 `padding-right:380px!important`（与 applyEditorOffset 的 padding-top 同元素不同 longhand、不冲突；侧栏 fixed 不受影响），卡片收窄居中。Vue 重渲染防复活：observer 盯配置块原父容器（childList+subtree、200ms 防抖，contains 幂等短路）重搬。开关关闭 = 块按原序插回（记住原父容器 + 尾锚）+ 拆挂栏 + 撤 padding。storage 键 `expubgoSideConfig`。
 
 **冒泡隐藏（2026-10-15 第二颗开关）**：隐藏编辑器浮动浮层「一键排版 / 文章设置 / 问题反馈」。不猜 class——**文字锚点定位**（`findBubbleHosts`）：`textContent.trim()` 恰为标签的最外层元素（链顶——标签 + 图标的壳整个兜住），内联 `display:none`；Vue 重渲染复活由 body 子树 childList observer 防御（400ms debounce——编辑器打字也触发 subtree 变更，每次突变全文搜标签太贵）；开关状态持久化 storage 键 `expubgoHideBubbles`。布局诊断带「冒泡探测」段逐标签报宿主 tag/class/top/left/w/h/display：命中且 display=none 即生效；`未找到` = 浮层在别处（iframe）或文案不同。风险边界：文字锚点会命中页面上一切同文案元素（如菜单项），多命中时诊断带 `#0/#1` 编号，过杀据此收窄。**问题反馈是例外（2026-10-15 用户贴 DOM 实锤）**：weui-desktop-online-faq 组件是「图标壳常驻 + hover 展开文字」——文字层原生 display:none，文字锚点只够到不可见节点；按 weui 稳定类名 `.weui-desktop-online-faq__wrp` 整根 display:none（诊断带「问题反馈壳」单独探测行）。
 
