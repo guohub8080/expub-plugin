@@ -708,12 +708,11 @@ export function createSidePanel(): PanelRefs {
       toggleBubbles(true)
     }
   })
-  // ── 配置右挂（2026-10-15 第三颗开关）──把编辑器正文之下的文章配置块（「封面和摘要」
-  // 组起、至卡片底的全部兄弟块）整块节点搬家到编辑区右侧的固定挂栏；编辑区同步让位
-  // （main__area 右 padding=挂栏宽，卡片收窄居中）。原生控件照旧由 Vue 管状态（同底栏
-  // 按钮/Logo 的搬家模式）；「封面和摘要」组内 cover.ts 的方图预览卡随组同行
+  // ── 配置下挂（2026-10-15 第三颗开关，方案二定稿）──把文章配置块（#article_setting_area
+  // 全部子块）整块节点搬家到侧栏 ExPubGo 面板正下方、随侧栏列滚动。原生控件照旧由 Vue
+  // 管状态（同底栏按钮/Logo 搬家模式）。⚠ 方案一（右侧固定挂栏 + main__area 让位
+  // padding-right）已废弃——编辑器被挤压变形（2026-10-15 实测），编辑区从此完全不动
   const CONFIG_RAIL_ID = 'expubgo-config-rail'
-  const CONFIG_RAIL_W = 380
   let configObserver: MutationObserver | null = null
   let configHomeEl: HTMLElement | null = null
   let configHomeNext: Node | null = null
@@ -732,7 +731,7 @@ export function createSidePanel(): PanelRefs {
       configHomeEl = sections
       configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
     }
-    // 防重复：Vue 重渲染把新块造回卡片时，先清挂栏旧副本再整体重搬
+    // 防重复：Vue 重渲染把新块造回卡片时，先清挂区旧副本再整体重搬
     for (const old of [...rail.children]) old.remove()
     for (const b of incoming) rail.appendChild(b)
   }
@@ -741,26 +740,21 @@ export function createSidePanel(): PanelRefs {
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
-      newRail.style.cssText = `position:fixed;top:${TOPBAR_H + TOPBAR_GAP}px;right:0;bottom:16px;width:${CONFIG_RAIL_W}px;background:#fff;border-left:1px solid #ececec;box-shadow:-2px 0 6px rgba(0,0,0,0.04);overflow-y:auto;overflow-x:hidden;z-index:901;padding:12px;`
-      // 配置块按卡片 ~677px 设计，进窄栏先归一：直系块宽度自适应、封顶 100%（深层数字
-      // 定宽的子件暂不强改，超宽部分由 overflow-x:hidden 裁切——2026-10-15 挤压事故）
+      newRail.style.cssText = 'width:100%;margin-top:10px;'
+      // 配置块按卡片 ~677px 设计，进侧栏窄列先归一：直系块宽度自适应、封顶 100%
       const railCss = document.createElement('style')
       railCss.textContent = `#${CONFIG_RAIL_ID}>*{width:auto!important;max-width:100%!important}`
       document.head.appendChild(railCss)
-      document.body.appendChild(newRail)
-      // 编辑区让位：卡片容器右 padding=挂栏宽（与 applyEditorOffset 的 padding-top 同元素
-      // 不同 longhand，互不冲突；侧栏 fixed 不受影响）
-      document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.setProperty('padding-right', CONFIG_RAIL_W + 'px', 'important')
+      // 挂区落位：ExPubGo 面板正下方（同容器紧后兄弟），随侧栏列滚动
+      const panel = document.getElementById('expubgo-side-panel')
+      if (panel != null && panel.parentElement != null) panel.parentElement.insertBefore(newRail, panel.nextSibling)
+      else document.getElementById('js_side_article_list')?.appendChild(newRail)
       applyConfigRail()
-      // Vue 重渲染把配置块造回卡片里时重搬（防抖；自身搬动也触发，contains 幂等短路）
+      // Vue 重渲染把配置块造回卡片里时重搬（防抖；children 空判幂等短路）
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
       configObserver = new MutationObserver(() => { debouncedApplyConfig() })
-      if (configHomeEl != null) configObserver.observe(configHomeEl, { childList: true, subtree: true })
-      else {
-        const cover = document.querySelector('#js_cover_area')
-        const host = defaultTo(cover?.closest('.setting-group'), defaultTo(cover?.parentElement, null))
-        if (host instanceof HTMLElement && host.parentElement instanceof HTMLElement) configObserver.observe(host.parentElement, { childList: true, subtree: true })
-      }
+      const sectionsHost = document.getElementById('article_setting_area')
+      if (sectionsHost != null) configObserver.observe(sectionsHost, { childList: true })
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
@@ -775,12 +769,11 @@ export function createSidePanel(): PanelRefs {
       document.querySelectorAll('style').forEach((st) => {
         if (st.textContent != null && st.textContent.includes(`#${CONFIG_RAIL_ID}>*`)) st.remove()
       })
-      document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-right')
       configHomeEl = null
       configHomeNext = null
     }
   }
-  const configToggle = mkToggleRow('配置右挂', '把封面起的文章配置块搬到编辑区右侧挂栏，编辑区自动让位收窄（原生控件状态不变）', toggleConfigRail)
+  const configToggle = mkToggleRow('配置下挂', '把封面起的文章配置块收纳到侧栏 ExPubGo 面板正下方（原生控件状态不变，编辑区不动）', toggleConfigRail)
   thirdView.appendChild(configToggle.row)
   const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
   configToggle.cb.addEventListener('change', () => {
