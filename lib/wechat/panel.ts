@@ -814,19 +814,17 @@ export function createSidePanel(): PanelRefs {
       preview.style.setProperty('border', 'none', 'important')
       preview.style.setProperty('border-radius', '0', 'important')
       preview.style.setProperty('gap', '0', 'important')
+      // 卡内两段（标题文字行 / 方图本体）——藏文字行；方图本体撑满
+      //（note 说明文案已从源头删除，2026-10-16，卡只剩两段）
       const kids = [...preview.children]
       const headKid = kids[0]
-      const tailKid = kids[kids.length - 1]
-      if (kids.length >= 3 && headKid instanceof HTMLElement && tailKid instanceof HTMLElement) {
-        headKid.style.setProperty('display', 'none', 'important')
-        tailKid.style.setProperty('display', 'none', 'important')
-        const squareKid = kids[1]
-        if (squareKid instanceof HTMLElement) {
-          squareKid.style.setProperty('width', '100%', 'important')
-          squareKid.style.setProperty('height', '100%', 'important')
-          squareKid.style.setProperty('flex-shrink', '0', 'important')
-          squareKid.style.setProperty('border-radius', '0', 'important')
-        }
+      if (headKid instanceof HTMLElement) headKid.style.setProperty('display', 'none', 'important')
+      const squareKid = kids[kids.length - 1]
+      if (squareKid instanceof HTMLElement && squareKid !== headKid) {
+        squareKid.style.setProperty('width', '100%', 'important')
+        squareKid.style.setProperty('height', '100%', 'important')
+        squareKid.style.setProperty('flex-shrink', '0', 'important')
+        squareKid.style.setProperty('border-radius', '0', 'important')
       }
     }
     // 副标题（摘要）区移出行外（原生在 content_main 内、会卡在两图之间）→ 封面组尾；
@@ -894,19 +892,16 @@ export function createSidePanel(): PanelRefs {
           if (child instanceof HTMLElement) {
             if (child.id === 'expubgo-square-cover-preview') {
               for (const prop of ['flex-shrink', 'width', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border', 'border-radius', 'gap']) child.style.removeProperty(prop)
+              // 两段结构（文字行/方图）的还原
               const pkids = [...child.children]
               const pkHead = pkids[0]
-              const pkTail = pkids[pkids.length - 1]
-              if (pkids.length >= 3 && pkHead instanceof HTMLElement && pkTail instanceof HTMLElement) {
-                pkHead.style.removeProperty('display')
-                pkTail.style.removeProperty('display')
-                const pkSquare = pkids[1]
-                if (pkSquare instanceof HTMLElement) {
-                  pkSquare.style.removeProperty('width')
-                  pkSquare.style.removeProperty('height')
-                  pkSquare.style.removeProperty('flex-shrink')
-                  pkSquare.style.removeProperty('border-radius')
-                }
+              if (pkHead instanceof HTMLElement) pkHead.style.removeProperty('display')
+              const pkSquare = pkids[pkids.length - 1]
+              if (pkSquare instanceof HTMLElement && pkSquare !== pkHead) {
+                pkSquare.style.removeProperty('width')
+                pkSquare.style.removeProperty('height')
+                pkSquare.style.removeProperty('flex-shrink')
+                pkSquare.style.removeProperty('border-radius')
               }
             } else {
               child.style.removeProperty('flex')

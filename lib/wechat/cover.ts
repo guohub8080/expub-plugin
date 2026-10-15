@@ -226,14 +226,10 @@ function createSquarePreviewCard(): SquarePreviewRefs {
   badge.style.cssText = `font-size:10px; line-height:1; padding:3px 7px; border-radius:999px; background:#e8f5e9; color:#07c160; white-space:nowrap;`
   const shot = document.createElement('div')
   shot.style.cssText = `width:120px; height:120px; flex-shrink:0; background:#eee no-repeat; border-radius:3px;`
-  const note = document.createElement('span')
-  note.style.cssText = `font-size:11px; line-height:1.6; color:#999;`
-  note.textContent = '次条 / 转发等场景展示的小图 · 仅供预览，不修改任何数据'
   titleRow.appendChild(title)
   titleRow.appendChild(badge)
   card.appendChild(titleRow)
   card.appendChild(shot)
-  card.appendChild(note)
   return { card, shot, badge }
 }
 
