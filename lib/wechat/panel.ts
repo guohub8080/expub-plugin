@@ -373,8 +373,8 @@ export function createSidePanel(): PanelRefs {
       pannel.style.setProperty('width', 'auto', 'important')
       pannel.style.setProperty('max-width', '768px', 'important')
       pannel.style.setProperty('min-width', '0', 'important')
-      pannel.style.setProperty('margin-left', '0', 'important')
-      pannel.style.setProperty('margin-right', '0', 'important')
+      pannel.style.setProperty('margin-left', 'auto', 'important')
+      pannel.style.setProperty('margin-right', 'auto', 'important')
     }
     // 工作区右缘贴齐：js_main_inner 的对称 auto 边距（实测 59px）在右侧留空——右移归零，
     // 编辑列吃到视口右缘；左移不动（侧栏预留区保持原生）
@@ -1307,9 +1307,11 @@ export function createSidePanel(): PanelRefs {
   const setTab = (tab: 'stash' | 'import' | 'third') => {
     activeTab = tab
     if (headFolded && foldGlyph != null) {
-      // 点任意胶囊 = 自动展开内容（head 常驻，折叠只收内容区）
+      // 点任意胶囊 = 自动展开内容（head 常驻，折叠只收内容区）——注意 margin 也要
+      // 一并还原（快捷展开分支漏还原会让 head 贴内容，2026-10-16 实测翻车点）
       headFolded = false
       foldGlyph.style.transform = 'rotate(90deg)'
+      header.style.marginBottom = '10px'
     }
     setTabActive(tabStash, tab === 'stash')
     setTabActive(tabImport, tab === 'import')
