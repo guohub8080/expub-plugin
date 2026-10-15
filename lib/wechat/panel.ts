@@ -744,20 +744,21 @@ export function createSidePanel(): PanelRefs {
       row.style.cssText = 'display:flex;gap:10px;width:100%;'
       row.appendChild(coverContent)
       row.appendChild(preview)
-      const gap = 10
-      const rowW = Math.max(120, rail.clientWidth - 24)
-      const h = Math.floor((rowW - gap) / 3.35)
-      coverContent.style.setProperty('flex', 'none', 'important')
-      coverContent.style.setProperty('width', rowW - gap - h + 'px', 'important')
+      // 2.35 原生原件：flex 吃剩余宽，宽高比由微信自家 CSS 决定（不动它的 padding）
+      coverContent.style.setProperty('flex', '1 1 auto', 'important')
       coverContent.style.setProperty('min-width', '0', 'important')
-      preview.style.setProperty('flex', 'none', 'important')
-      preview.style.setProperty('width', h + 'px', 'important')
-      preview.style.setProperty('height', h + 'px', 'important')
+      // 1:1 我方：照抄草稿箱小图配方（本层面板同配方实测可用）——calc 宽 + aspect-ratio
+      // 1/1，卡体即图框（padding/margin/边框/间距全清），内部方图 div 撑满 100%×100%
+      // 承接 cover.ts 的实时刷新；两图加间隙恒等于行宽
+      preview.style.setProperty('flex-shrink', '0', 'important')
+      preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
+      preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
+      preview.style.setProperty('display', 'block', 'important')
       preview.style.setProperty('margin-top', '0', 'important')
       preview.style.setProperty('padding', '0', 'important')
       preview.style.setProperty('background', 'transparent', 'important')
       preview.style.setProperty('border', 'none', 'important')
-      // 卡内三段（头部文字行 / 方图本体 / 底部说明）——藏首尾；方图本体写死 h×h
+      preview.style.setProperty('gap', '0', 'important')
       const kids = [...preview.children]
       const headKid = kids[0]
       const tailKid = kids[kids.length - 1]
@@ -766,8 +767,9 @@ export function createSidePanel(): PanelRefs {
         tailKid.style.setProperty('display', 'none', 'important')
         const squareKid = kids[1]
         if (squareKid instanceof HTMLElement) {
-          squareKid.style.setProperty('width', h + 'px', 'important')
-          squareKid.style.setProperty('height', h + 'px', 'important')
+          squareKid.style.setProperty('width', '100%', 'important')
+          squareKid.style.setProperty('height', '100%', 'important')
+          squareKid.style.setProperty('flex-shrink', '0', 'important')
         }
       }
     }
@@ -800,7 +802,7 @@ export function createSidePanel(): PanelRefs {
         for (const child of [...row.children]) {
           if (child instanceof HTMLElement) {
             if (child.id === 'expubgo-square-cover-preview') {
-              for (const prop of ['flex', 'width', 'height', 'margin-top', 'padding', 'background', 'border']) child.style.removeProperty(prop)
+              for (const prop of ['flex-shrink', 'width', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border', 'gap']) child.style.removeProperty(prop)
               const pkids = [...child.children]
               const pkHead = pkids[0]
               const pkTail = pkids[pkids.length - 1]
@@ -811,6 +813,7 @@ export function createSidePanel(): PanelRefs {
                 if (pkSquare instanceof HTMLElement) {
                   pkSquare.style.removeProperty('width')
                   pkSquare.style.removeProperty('height')
+                  pkSquare.style.removeProperty('flex-shrink')
                 }
               }
             } else {
