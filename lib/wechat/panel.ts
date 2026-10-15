@@ -720,28 +720,21 @@ export function createSidePanel(): PanelRefs {
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
-    const cover = document.querySelector<HTMLElement>('#js_cover_area')
-    if (cover == null || rail.contains(cover)) return
-    // 结构特征爬山找「配置区容器」：包含封面的最小祖先、且包含摘要块（#js_description/#digest）、
-    // 且不含正文编辑器（ProseMirror/UEditor）——它的全部子块就是「文章之后的全部配置」。
-    // （2026-10-15 清单实锤：页面没有 .setting-group 类，按类名切片只抓到封面内芯）
-    // 安全闸：一旦爬到含正文的容器还没遇到摘要，说明结构不符预期，放弃搬运防误伤
-    let sections: HTMLElement | null = null
-    let cursor: HTMLElement | null = cover
-    while (cursor != null && cursor.parentElement != null) {
-      const p: HTMLElement = cursor.parentElement
-      const hasDigest = p.querySelector('#js_description, #digest') != null
-      const hasBody = p.querySelector('.ProseMirror, .edui-body-container') != null
-      if (hasDigest && !hasBody) { sections = p; break }
-      if (hasBody) return
-      cursor = p
-    }
+    // 配置区总容器（用户贴 DOM 实锤）：#article_setting_area（.appsmg-editor__after-area，
+    // 「文章之后区域」）——封面和摘要/视频号封面/位置/原创/赞赏/公益/留言/弹幕/链接/
+    // 合集/原文链接/创作来源/平台推荐/辟谣/私信……全部子块整容器搬运。
+    // （旧爬山逻辑靠 #js_description 认路，而摘要框在该版 DOM 里整段被注释——路标不存在）
+    const sections = document.getElementById('article_setting_area')
     if (sections == null) return
+    const incoming = [...sections.children]
+    if (incoming.length === 0) return
     if (configHomeEl == null) {
       configHomeEl = sections
       configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
     }
-    for (const b of [...sections.children]) rail.appendChild(b)
+    // 防重复：Vue 重渲染把新块造回卡片时，先清挂栏旧副本再整体重搬
+    for (const old of [...rail.children]) old.remove()
+    for (const b of incoming) rail.appendChild(b)
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
