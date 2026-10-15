@@ -708,46 +708,20 @@ export function createSidePanel(): PanelRefs {
       toggleBubbles(true)
     }
   })
-  // ── 配置下挂（2026-10-15 第三颗开关，方案二定稿）──把文章配置块（#article_setting_area
-  // 全部子块）整块节点搬家到侧栏 ExPubGo 面板正下方、随侧栏列滚动。原生控件照旧由 Vue
-  // 管状态（同底栏按钮/Logo 搬家模式）。⚠ 方案一（右侧固定挂栏 + main__area 让位
-  // padding-right）已废弃——编辑器被挤压变形（2026-10-15 实测），编辑区从此完全不动
+  // ── 配置浮框（2026-10-15 第三颗开关，方案三定稿）──把文章配置块（#article_setting_area
+  // 全部子块）整块节点搬进一个**原生编辑区宽度的浮框**：框宽 = 配置区原生宽（量
+  // #article_setting_area 自身），内容零改动零归一——封面/方图/摘要/全部开关按原生
+  // 排版渲染，不再做任何排版手术（方案二窄列收纳连败三轮：阶梯缩进/图挤/aspect-ratio
+  // 塌高；方案一右挂+让位挤压编辑器——均废弃）。浮框 fixed、左缘贴侧栏右侧、盖在
+  // 编辑区上方不挤压任何东西，关闭即原样归位
   const CONFIG_RAIL_ID = 'expubgo-config-rail'
   let configObserver: MutationObserver | null = null
   let configHomeEl: HTMLElement | null = null
   let configHomeNext: Node | null = null
-  // 挂区行内归一（2026-10-15 用户定则：不用 <style> 标签、一律行内 style，防污染页面
-  // 其他 CSS）——直系块宽度自适应；容器层横向 padding/margin 全部清零（嵌套容器每层
-  // 各加 12px 会叠成阶梯缩进——布局乱根因），唯一横向缩进由挂区自身 padding 提供，
-  // 两族配置块（原创/赞赏系 vs 合计/原文链接系）由此对齐同一条边线
-  const RAIL_NORM_SEL = '.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__content,.setting-group__checkbox-wrp'
-  const railInlineNormalize = (block: HTMLElement) => {
-    block.style.setProperty('width', 'auto', 'important')
-    block.style.setProperty('max-width', '100%', 'important')
-    const targets = block.matches(RAIL_NORM_SEL)
-      ? [block, ...block.querySelectorAll<HTMLElement>(RAIL_NORM_SEL)]
-      : [...block.querySelectorAll<HTMLElement>(RAIL_NORM_SEL)]
-    for (const el of targets) {
-      el.style.setProperty('padding-left', '0', 'important')
-      el.style.setProperty('padding-right', '0', 'important')
-      el.style.setProperty('margin-left', '0', 'important')
-      el.style.setProperty('margin-right', '0', 'important')
-    }
-  }
-  const railInlineCleanup = (block: HTMLElement) => {
-    block.style.removeProperty('width')
-    block.style.removeProperty('max-width')
-    for (const el of [block, ...block.querySelectorAll<HTMLElement>(RAIL_NORM_SEL)]) {
-      for (const prop of ['padding-left', 'padding-right', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
-    }
-  }
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
-    // 配置区总容器（用户贴 DOM 实锤）：#article_setting_area（.appsmg-editor__after-area，
-    // 「文章之后区域」）——封面和摘要/视频号封面/位置/原创/赞赏/公益/留言/弹幕/链接/
-    // 合集/原文链接/创作来源/平台推荐/辟谣/私信……全部子块整容器搬运。
-    // （旧爬山逻辑靠 #js_description 认路，而摘要框在该版 DOM 里整段被注释——路标不存在）
+    // 配置区总容器（用户贴 DOM 实锤）：#article_setting_area——全部子块整容器搬运
     const sections = document.getElementById('article_setting_area')
     if (sections == null) return
     const incoming = [...sections.children]
@@ -756,71 +730,28 @@ export function createSidePanel(): PanelRefs {
       configHomeEl = sections
       configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
     }
-    // 防重复：Vue 重渲染把新块造回卡片时，先清挂区旧副本再整体重搬
+    // 框宽 = 配置区原生宽（sections 块级自适应 = 卡片内容宽，搬空了也量得出；
+    // 卡片未渲染时兜底 677）；左缘贴侧栏右缘 +12，越界则右对齐视口
+    const nativeW = Math.round(sections.getBoundingClientRect().width)
+    if (nativeW > 100) rail.style.width = nativeW + 'px'
+    const side = document.getElementById('js_mp_sidemenu')
+    const sideRight = defaultTo(side?.getBoundingClientRect().right, 260)
+    const railW = defaultTo(parseFloat(rail.style.width), 677)
+    const left = Math.min(Math.round(sideRight) + 12, Math.round(window.innerWidth - railW - 12))
+    rail.style.left = Math.max(0, left) + 'px'
+    // 防重复：Vue 重渲染把新块造回卡片时，先清框内旧副本再整体重搬；内容零改动
     for (const old of [...rail.children]) old.remove()
-    for (const b of incoming) {
-      if (!(b instanceof HTMLElement)) continue
-      railInlineNormalize(b)
-      rail.appendChild(b)
-    }
-    // 封面行排版（2026-10-15 用户定则）：真实封面(2.35) 左 + 方图(1:1) 右并排、间隙 10px，
-    // 方图去文字去壳只留图像本体；副标题等后续块自然落在行下（DOM 顺序保持）
-    const coverGroup = document.getElementById('js_cover_description_area')
-    const coverContent = coverGroup?.querySelector<HTMLElement>('.setting-group__content_main')
-    const preview = document.getElementById('expubgo-square-cover-preview')
-    if (coverGroup != null && coverContent != null && preview != null) {
-      let row = document.getElementById('expubgo-cover-row')
-      if (row == null) {
-        row = document.createElement('div')
-        row.id = 'expubgo-cover-row'
-        coverGroup.insertBefore(row, coverContent)
-      }
-      // stretch 等高 + 方图 aspect-ratio 1/1（高随行拉伸、宽=高）+ 左格 flex 吃剩余宽：
-      // w(2.35) + gap10 + h(1:1) 恒等于行宽，总宽不超（2026-10-15 用户定则）
-      row.style.cssText = 'display:flex;gap:10px;align-items:stretch;width:100%;'
-      row.appendChild(coverContent)
-      row.appendChild(preview)
-      coverContent.style.setProperty('flex', '1 1 auto', 'important')
-      coverContent.style.setProperty('min-width', '0', 'important')
-      preview.style.setProperty('width', 'auto', 'important')
-      preview.style.setProperty('flex', 'none', 'important')
-      preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
-      preview.style.setProperty('display', 'block', 'important')
-      preview.style.setProperty('margin-top', '0', 'important')
-      preview.style.setProperty('padding', '0', 'important')
-      preview.style.setProperty('background', 'transparent', 'important')
-      preview.style.setProperty('border', 'none', 'important')
-      // 卡内三段（头部文字行 / 方图本体 / 底部说明）——藏首尾；方图本体随卡片撑满
-      //（原 120×120 固定值被行高接管）
-      const kids = [...preview.children]
-      const headKid = kids[0]
-      const tailKid = kids[kids.length - 1]
-      if (kids.length >= 3 && headKid instanceof HTMLElement && tailKid instanceof HTMLElement) {
-        headKid.style.setProperty('display', 'none', 'important')
-        tailKid.style.setProperty('display', 'none', 'important')
-        const squareKid = kids[1]
-        if (squareKid instanceof HTMLElement) {
-          squareKid.style.setProperty('width', '100%', 'important')
-          squareKid.style.setProperty('height', '100%', 'important')
-        }
-      }
-    }
-    // 副标题（摘要）区移出行外：原生住在 content_main 内部（封面行左格里，卡在 2.35
-    // 封面与方图之间），挪到封面组尾部 = 封面行正下方（2026-10-15 用户定则）
-    const descArea = document.getElementById('js_description_area')
-    if (descArea != null && coverGroup != null) coverGroup.appendChild(descArea)
+    for (const b of incoming) rail.appendChild(b)
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
-      newRail.style.cssText = 'width:100%;margin-top:10px;padding:0 12px;'
-      // 挂区落位：ExPubGo 面板正下方（同容器紧后兄弟），随侧栏列滚动；
-      // 归一全部走行内 style（railInlineNormalize），不用 <style> 标签
-      const panel = document.getElementById('expubgo-side-panel')
-      if (panel != null && panel.parentElement != null) panel.parentElement.insertBefore(newRail, panel.nextSibling)
-      else document.getElementById('js_side_article_list')?.appendChild(newRail)
+      // 原生编辑区宽度的白卡浮框：宽度由 applyConfigRail 量配置区原生宽回填，
+      // 盖在编辑区上方（z-index 低于横条），内部滚动
+      newRail.style.cssText = `position:fixed;top:${TOPBAR_H + TOPBAR_GAP}px;bottom:16px;width:677px;background:#fff;border:1px solid #ececec;border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,0.12);overflow-y:auto;z-index:950;padding:16px;`
+      document.body.appendChild(newRail)
       applyConfigRail()
       // Vue 重渲染把配置块造回卡片里时重搬（防抖；children 空判幂等短路）
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
@@ -830,45 +761,9 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
-      // 先拆封面行（还原原始结构：content_main 与预览卡回到封面组内、行容器删除、
-      // 行内归一与去文字化的样式全部还原）
-      const row = document.getElementById('expubgo-cover-row')
-      if (row != null) {
-        const coverGroup = document.getElementById('js_cover_description_area')
-        for (const child of [...row.children]) {
-          if (child instanceof HTMLElement) {
-          if (child.id === 'expubgo-square-cover-preview') {
-            for (const prop of ['width', 'flex', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border']) child.style.removeProperty(prop)
-            const pkids = [...child.children]
-            const pkHead = pkids[0]
-            const pkTail = pkids[pkids.length - 1]
-            if (pkids.length >= 3 && pkHead instanceof HTMLElement && pkTail instanceof HTMLElement) {
-              pkHead.style.removeProperty('display')
-              pkTail.style.removeProperty('display')
-              const pkSquare = pkids[1]
-              if (pkSquare instanceof HTMLElement) {
-                pkSquare.style.removeProperty('width')
-                pkSquare.style.removeProperty('height')
-              }
-            }
-          } else {
-              child.style.removeProperty('flex')
-              child.style.removeProperty('min-width')
-            }
-          }
-          if (coverGroup != null) coverGroup.appendChild(child)
-          else row.parentElement?.insertBefore(child, row)
-        }
-        row.remove()
-        // 副标题区放回 content_main 原生位置
-        const descBack = document.getElementById('js_description_area')
-        const coverContentBack = coverGroup?.querySelector('.setting-group__content_main')
-        if (descBack != null && coverContentBack != null) coverContentBack.appendChild(descBack)
-      }
       if (configHomeEl != null) {
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
         for (const b of [...rail.children]) {
-          if (b instanceof HTMLElement) railInlineCleanup(b)
           if (anchor != null) configHomeEl.insertBefore(b, anchor)
           else configHomeEl.appendChild(b)
         }
@@ -878,7 +773,7 @@ export function createSidePanel(): PanelRefs {
       configHomeNext = null
     }
   }
-  const configToggle = mkToggleRow('配置下挂', '把封面起的文章配置块收纳到侧栏 ExPubGo 面板正下方（原生控件状态不变，编辑区不动）', toggleConfigRail)
+  const configToggle = mkToggleRow('配置浮框', '把文章配置块整体搬进「原生编辑区宽度」的浮框（内容零改动原生渲染），盖在编辑区上不挤压任何东西，关闭即原样归位', toggleConfigRail)
   thirdView.appendChild(configToggle.row)
   const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
   configToggle.cb.addEventListener('change', () => {
