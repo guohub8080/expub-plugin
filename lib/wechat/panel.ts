@@ -373,13 +373,6 @@ export function createSidePanel(): PanelRefs {
     window.setTimeout(() => { b.style.color = prev }, 800)
   }
   // 在微信原生子树里按 文字/title 找最深的命中叶子并代点——display:none 不影响 .click()
-  // 精确选择器转调：已知按钮 id 时直接点（比文字搜索稳，微信改文案也不怕）
-  const proxyClickSelector = (sel: string): boolean => {
-    const el = document.querySelector<HTMLElement>(sel)
-    if (el == null) return false
-    el.click()
-    return true
-  }
   const proxyClickNative = (scopeSel: string, labels: string[]): boolean => {
     const scope = document.querySelector(scopeSel)
     if (scope == null) return false
@@ -425,17 +418,13 @@ export function createSidePanel(): PanelRefs {
     const divider = document.createElement('span')
     divider.style.cssText = 'flex:none;width:1px;height:14px;background:#e5e5e5;margin:0 4px;'
     bar.appendChild(divider)
-    // 底部操作条（#bottom_main）按钮搬家：原件已随顶栏优化隐藏，display:none 照样可点——
-    // 保存=js_submit、预览=js_preview、发表=js_send（微信自家主操作，绿色加粗对齐其定位）
-    const addProxySel = (label: string, sel: string) => {
-      bar.appendChild(mkTopBtn(label, () => proxyClickSelector(sel)))
-    }
-    addProxySel('保存', '#js_submit button')
-    addProxySel('预览', '#js_preview button')
-    const sendBtn = mkTopBtn('发表', () => proxyClickSelector('#js_send button.mass_send'))
-    sendBtn.style.fontWeight = '700'
-    sendBtn.style.color = '#07c160'
-    bar.appendChild(sendBtn)
+    // 原生按钮槽位：底部操作条的三颗按钮「节点搬家」到此（moveBottomButtons）——
+    // 带 tool_bar 类让微信自己的按钮样式（.tool_bar .btn 系后代选择器）继续生效
+    const bottomSlot = document.createElement('div')
+    bottomSlot.id = 'expubgo-bottom-slot'
+    bottomSlot.className = 'tool_bar'
+    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:4px;'
+    bar.appendChild(bottomSlot)
     return bar
   }
   const anchorTopBar = () => {
@@ -451,6 +440,7 @@ export function createSidePanel(): PanelRefs {
   }
   const applyBarLayout = () => {
     anchorTopBar()
+    moveBottomButtons()
   }
   const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
   let topBarRetry: ReturnType<typeof setInterval> | null = null
@@ -477,6 +467,40 @@ export function createSidePanel(): PanelRefs {
     }
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
+  }
+  // ── 底部操作条搬家（真身搬家版，2026-10-15 用户定稿）──不是代理点击，把微信原生
+  // 按钮节点本身搬进横条的 tool_bar 槽位：保存中/已保存/禁用等一切状态由 Vue 继续
+  // 在同一些节点上更新，「一模一样，只是换了位置」。appendChild 是引用搬移，事件与
+  // 状态全保留；Vue 若重渲染把新副本造回底栏，由 observer 盯住重搬（新副本按 id 查
+  // 永远先命中底栏里的新节点，搬前清掉槽位旧副本）
+  const BOTTOM_BTNS = ['#js_send', '#js_preview', '#js_submit']
+  let bottomObserved = false
+  const moveBottomButtons = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-bottom-slot')
+    if (slot == null) return
+    for (const sel of BOTTOM_BTNS) {
+      const el = document.querySelector<HTMLElement>(sel)
+      if (el == null || el.parentElement === slot) continue
+      for (const old of [...slot.querySelectorAll<HTMLElement>(sel)]) old.remove()
+      slot.appendChild(el)
+    }
+    if (!bottomObserved && headerObserver != null) {
+      const host = document.querySelector('#js_button_area')
+      if (host != null) {
+        headerObserver.observe(host, { childList: true, subtree: true })
+        bottomObserved = true
+      }
+    }
+  }
+  // 开关关闭：把按钮搬回底栏原处（必须先于 hideTopBar——横条删除会连带删掉槽位里的按钮）
+  const restoreBottomButtons = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-bottom-slot')
+    const home = document.querySelector('#js_button_area .tool_bar')
+    if (slot == null || home == null) return
+    for (const sel of BOTTOM_BTNS) {
+      const el = slot.querySelector<HTMLElement>(sel)
+      if (el != null) home.appendChild(el)
+    }
   }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
@@ -527,6 +551,7 @@ export function createSidePanel(): PanelRefs {
       }
       // 顶栏优化的另一半：自绘纤细横条上线（转调微信原生按钮）
       showTopBar()
+      moveBottomButtons()
     } else if (!hide && existing != null) {
       existing.remove()
       document.getElementById(SIDE_TOP_STYLE_ID)?.remove()
@@ -544,10 +569,13 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
+      // 先把原生按钮搬回底栏（横条删除会连带删掉槽位里的按钮），再拆横条
+      restoreBottomButtons()
+      bottomObserved = false
       hideTopBar()
     }
   }
-  const headerToggle = mkToggleRow('顶栏优化', '隐藏微信自带的粗顶栏，换成 ExPubGo 纤细横条（图片/视频/音频/链接/保存 转调微信原生功能）', toggleHeader)
+  const headerToggle = mkToggleRow('顶栏优化', '隐藏微信自带的顶栏和底部操作条，换成 ExPubGo 横条（插入按钮转调；发表/预览/保存为草稿为原生按钮搬家，状态实时同步）', toggleHeader)
   thirdView.appendChild(headerToggle.row)
   // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
   // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
