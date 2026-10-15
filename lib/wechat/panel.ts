@@ -340,13 +340,26 @@ export function createSidePanel(): PanelRefs {
     }
     sideTop.textContent = `#js_mp_sidemenu{top:${topVal}px!important}`
   }
-  // 右侧编辑器避让：main 的 padding 用内联 important 直接接管（微信 sticky 逻辑也在写它——
-  // 滚动态 30/20 变、且用内联 important 盖样式表；inline 对 inline 才有得打）。打赢手段：
-  // 盯 main 的 style 属性变更即时重打——MutationObserver 回调在微任务点执行、先于下一次
-  // 绘制，微信的中间值用户看不见（2026-10-15 吸顶+避让定稿；此前「不碰 main」的撤退已废）
+  // 右侧编辑器避让（自校准）：area 与 main 内容顶之间有恒定原生偏移（实测 ~30px、机制
+  // 未明——position/transform 皆有可能，两轮实测均为常量；叠在避让上就是「右边比左边
+  // 低 30px」的错位）。不猜机制、量差值补偿：staticOffset = 实测 gap − 当前生效 padding
+  // （读 computed 是真相，不论这轮是我们写的还是微信 sticky 改的），padding = 目标 − offset
+  // 迭代收敛。微信 sticky 逻辑也在内联写这块 padding（滚动态 30/20 变）——盯 main 的
+  // style 属性即时重打，MutationObserver 回调在微任务点执行、先于下一次绘制，中间值
+  // 用户看不见（2026-10-15 吸顶+双列平齐定稿）
   const applyMainPad = () => {
     const mainEl = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
-    mainEl?.style.setProperty('padding-top', TOPBAR_H + TOPBAR_GAP + 'px', 'important')
+    const area = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
+    if (mainEl == null) return
+    mainEl.style.setProperty('padding-top', TOPBAR_H + TOPBAR_GAP + 'px', 'important')
+    if (area == null) return
+    for (let i = 0; i < 3; i += 1) {
+      const curPad = Math.round(defaultTo(parseFloat(getComputedStyle(mainEl).paddingTop), 0))
+      const gap = Math.round(area.getBoundingClientRect().top - mainEl.getBoundingClientRect().top)
+      const newPad = Math.max(0, Math.min(TOPBAR_H * 2, TOPBAR_H + TOPBAR_GAP - (gap - curPad)))
+      if (newPad === curPad) break
+      mainEl.style.setProperty('padding-top', newPad + 'px', 'important')
+    }
   }
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
