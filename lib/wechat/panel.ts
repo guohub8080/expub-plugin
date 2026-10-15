@@ -401,10 +401,12 @@ export function createSidePanel(): PanelRefs {
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
     bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;overflow:hidden;`
-    const logo = document.createElement('span')
-    logo.textContent = 'ExPubGo'
-    logo.style.cssText = 'flex:none;font-size:14px;font-weight:700;color:#1565C0;margin-right:10px;'
-    bar.appendChild(logo)
+    // 首位槽位：原生公众号 Logo 搬家到此（moveNativeLogo）——左缘第一项是微信自家
+    // Logo 而非文字标（2026-10-15 用户定则）
+    const logoSlot = document.createElement('span')
+    logoSlot.id = 'expubgo-logo-slot'
+    logoSlot.style.cssText = 'display:flex;align-items:center;flex:none;'
+    bar.appendChild(logoSlot)
     const spacer = document.createElement('span')
     spacer.style.cssText = 'flex:1;'
     bar.appendChild(spacer)
@@ -448,6 +450,7 @@ export function createSidePanel(): PanelRefs {
   }
   const applyBarLayout = () => {
     anchorTopBar()
+    moveNativeLogo()
     moveBottomButtons()
   }
   const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
@@ -502,6 +505,31 @@ export function createSidePanel(): PanelRefs {
         bottomObserved = true
       }
     }
+  }
+  // 原生公众号 Logo 搬家：.weui-desktop-logo 整壳（含 weui-desktop-logo__inner 锚点）从
+  // 被隐藏的页头搬进横条首位；点击回 MP 首页的原生行为原样保留（节点搬家，同底栏按钮）
+  let logoHomeParent: Node | null = null
+  let logoHomeNext: Node | null = null
+  const moveNativeLogo = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-logo-slot')
+    if (slot == null) return
+    const logo = document.querySelector<HTMLElement>('.weui-desktop-logo') || document.querySelector<HTMLElement>('.weui-desktop-logo__inner')
+    if (logo == null || logo.parentElement === slot) return
+    if (logoHomeParent == null) {
+      logoHomeParent = logo.parentElement
+      logoHomeNext = logo.nextSibling
+    }
+    for (const old of [...slot.children]) old.remove()
+    logo.style.setProperty('margin', '0', 'important')
+    slot.appendChild(logo)
+  }
+  const restoreNativeLogo = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-logo-slot')
+    if (slot == null || slot.firstElementChild == null) return
+    const logo = slot.firstElementChild
+    if (logoHomeParent == null) return
+    if (logoHomeNext != null && logoHomeNext.parentElement === logoHomeParent) logoHomeParent.insertBefore(logo, logoHomeNext)
+    else logoHomeParent.appendChild(logo)
   }
   // 开关关闭：把按钮搬回底栏原处（必须先于 hideTopBar——横条删除会连带删掉槽位里的按钮）
   const restoreBottomButtons = () => {
@@ -565,6 +593,7 @@ export function createSidePanel(): PanelRefs {
       }
       // 顶栏优化的另一半：自绘纤细横条上线（转调微信原生按钮）
       showTopBar()
+      moveNativeLogo()
       moveBottomButtons()
     } else if (!hide && existing != null) {
       existing.remove()
@@ -583,7 +612,8 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
-      // 先把原生按钮搬回底栏（横条删除会连带删掉槽位里的按钮），再拆横条
+      // 先把原生 Logo 与按钮搬回原处（横条删除会连带删掉槽位内容），再拆横条
+      restoreNativeLogo()
       restoreBottomButtons()
       bottomObserved = false
       hideTopBar()
