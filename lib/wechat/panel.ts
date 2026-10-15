@@ -1296,16 +1296,24 @@ export function createSidePanel(): PanelRefs {
   `
   foldGlyph = document.createElement('span')
   foldGlyph.textContent = '›'
-  foldGlyph.style.cssText = 'display:inline-block;font-size:14px;transition:transform .2s;transform:rotate(90deg);'
+  foldGlyph.style.cssText = 'display:inline-block;font-size:18px;font-weight:700;transition:transform .2s;transform:rotate(90deg);'
   headFold.appendChild(foldGlyph)
+  let panelPadBottomOrig = ''
   const applyHeadFold = (folded: boolean) => {
     headFolded = folded
     if (foldGlyph != null) foldGlyph.style.transform = folded ? 'rotate(0deg)' : 'rotate(90deg)'
+    // 折叠时把 head 底距与卡片底 padding 一并归零（否则折叠态下方留一段空距不一致），
+    // 展开按内联原值还原
     if (folded) {
+      if (panelPadBottomOrig === '') panelPadBottomOrig = panel.style.paddingBottom
+      panel.style.setProperty('padding-bottom', '0', 'important')
+      header.style.marginBottom = '0'
       stashView.style.display = 'none'
       importView.style.display = 'none'
       thirdView.style.display = 'none'
     } else {
+      if (panelPadBottomOrig !== '') panel.style.paddingBottom = panelPadBottomOrig
+      header.style.marginBottom = '10px'
       setTab(activeTab)
     }
   }
