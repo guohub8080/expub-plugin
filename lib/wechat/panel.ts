@@ -1061,6 +1061,23 @@ export function createSidePanel(): PanelRefs {
         rows.push('左列(侧栏): left=' + Math.round(sideX.left) + ' right=' + Math.round(sideX.right) + ' | 右列(编辑卡): left=' + Math.round(pannelX.left) + ' | 屏宽=' + window.innerWidth + ' | 差值=' + Math.round(pannelX.left - sideX.right) + '（负=遮挡）')
       }
     }
+    // 横向计算链（2026-10-16 用户需求）：main → 编辑卡逐层 left/宽/padding/margin
+    //（auto 会解算成实际像素）——卡片位置怎么算出来的、右侧剩余空间是谁留的，一眼可读
+    rows.push('--- 横向计算链 ---')
+    for (const sel of ['.weui-desktop-layout__main', '.weui-desktop-layout__main__area', '.js_main_inner', '#js_appmsg_editor', '.appmsg_editor', '.appmsg_editor_inner', '#editor_pannel', '#appmsg_content']) {
+      const el = document.querySelector(sel)
+      if (el == null) { rows.push('  ' + sel + ': 未找到'); continue }
+      const hr = el.getBoundingClientRect()
+      const hs = getComputedStyle(el)
+      rows.push('  ' + sel + ': left=' + Math.round(hr.left) + ' w=' + Math.round(hr.width) + ' padL=' + hs.paddingLeft + ' padR=' + hs.paddingRight + ' marL=' + hs.marginLeft + ' marR=' + hs.marginRight)
+    }
+    // 左占/右剩分解：卡片左缘 = 左侧总占用；视口 − 卡片右缘 = 右侧剩余
+    {
+      const pannelR = document.querySelector('#editor_pannel')?.getBoundingClientRect()
+      if (pannelR != null) {
+        rows.push('左占=' + Math.round(pannelR.left) + ' | 卡片right=' + Math.round(pannelR.right) + ' | 右剩=' + Math.round(window.innerWidth - pannelR.right) + '（不对称时：中间层 margin/padding 或侧栏占位所致，见上链）')
+      }
+    }
     // 冒泡探测：文字锚点命中的宿主——确认「冒泡隐藏」藏对元素（命中且 display=none 即生效；
     // 未找到 = 浮层在别处（iframe？）或文案不同；多命中会带 #0/#1 编号，过杀据此收窄）
     for (const label of BUBBLE_LABELS) {
@@ -1112,6 +1129,7 @@ export function createSidePanel(): PanelRefs {
         p = p.parentElement; depth++
       }
     }
+    console.clear()
     console.info('[ExPubGo-Plugin][布局诊断]\n' + rows.join('\n'))
   }
   thirdView.appendChild(btnDiag)
