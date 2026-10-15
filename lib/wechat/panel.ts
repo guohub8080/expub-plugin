@@ -412,6 +412,9 @@ export function createSidePanel(): PanelRefs {
     sm.style.setProperty('overflow-y', 'auto', 'important')
     for (const child of [...inner.children]) {
       if (child === wrp || !(child instanceof HTMLElement)) continue
+      // 只给「编辑器链所在的列」发 flex（js_main_inner 下还有多个 h=0 的锚点兄弟壳，
+      // 无差别 flex:1 会让每份兄弟平分宽度、编辑器被挤扁——2026-10-15 实测翻车）
+      if (child.querySelector('#editor_pannel, .appmsg_editor_wrp') == null) continue
       child.style.setProperty('flex', '1 1 auto', 'important')
       child.style.setProperty('min-width', '0', 'important')
     }
@@ -432,6 +435,7 @@ export function createSidePanel(): PanelRefs {
     if (inner != null) {
       for (const child of [...inner.children]) {
         if (child === wrp || !(child instanceof HTMLElement)) continue
+        if (child.querySelector('#editor_pannel, .appmsg_editor_wrp') == null) continue
         child.style.removeProperty('flex')
         child.style.removeProperty('min-width')
       }
