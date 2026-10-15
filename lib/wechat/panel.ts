@@ -361,6 +361,33 @@ export function createSidePanel(): PanelRefs {
   }
   // 重断言走 150ms 防抖：等微信侧动画播完再一次收敛，不跟动画读数硬碰
   const debouncedApplyEditorOffset = debounce(applyEditorOffset, 150)
+  // 编辑器卡片流式化（2026-10-15「窄屏左侧遮挡」根治）：微信卡片链定宽——#editor_pannel
+  // 固定 768、#appmsg_content 固定 578；窗口窄于 侧栏+768 时居中卡片两侧溢出，左缘钻进
+  // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
+  // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
+  const applyEditorFluid = () => {
+    const pannel = document.querySelector<HTMLElement>('#editor_pannel')
+    if (pannel != null) {
+      pannel.style.setProperty('width', 'auto', 'important')
+      pannel.style.setProperty('max-width', '768px', 'important')
+      pannel.style.setProperty('min-width', '0', 'important')
+      pannel.style.setProperty('margin-left', 'auto', 'important')
+      pannel.style.setProperty('margin-right', 'auto', 'important')
+    }
+    const contentCol = document.querySelector<HTMLElement>('#appmsg_content')
+    if (contentCol != null) {
+      contentCol.style.setProperty('width', 'auto', 'important')
+      contentCol.style.setProperty('max-width', 'none', 'important')
+      contentCol.style.setProperty('min-width', '0', 'important')
+    }
+  }
+  const revertEditorFluid = () => {
+    for (const sel of ['#editor_pannel', '#appmsg_content']) {
+      const el = document.querySelector<HTMLElement>(sel)
+      if (el == null) continue
+      for (const prop of ['width', 'max-width', 'min-width', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
+    }
+  }
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -593,6 +620,7 @@ export function createSidePanel(): PanelRefs {
       // 新节点上重打（内联样式随旧节点一起死）
       applySidemenuTop()
       applyEditorOffset()
+      applyEditorFluid()
       if (wrp != null) {
         hideHeaderChildren(wrp)
         headerObserver = new MutationObserver(() => {
@@ -639,6 +667,7 @@ export function createSidePanel(): PanelRefs {
       restoreNativeLogo()
       restoreBottomButtons()
       bottomObserved = false
+      revertEditorFluid()
       hideTopBar()
     }
   }
@@ -1009,6 +1038,14 @@ export function createSidePanel(): PanelRefs {
       rows.push('侧栏列表高度: inline=' + (side.style.height || '无') + ' computed=' + csSide.height + ' maxH=' + csSide.maxHeight)
     }
     rows.push('window: innerHeight=' + window.innerHeight + ' innerWidth=' + window.innerWidth)
+    // 编辑器卡片链宽度——流式化是否生效、哪层还定着一眼看穿
+    for (const sel of ['#editor_pannel', '.appmsg_editor_wrp', '.appmsg_editor', '#appmsg_content']) {
+      const el = document.querySelector(sel)
+      if (el == null) { rows.push('卡片链 ' + sel + ': 未找到'); continue }
+      const cr = el.getBoundingClientRect()
+      const csC = getComputedStyle(el)
+      rows.push('卡片链 ' + sel + ': w=' + Math.round(cr.width) + ' cssW=' + csC.width + ' minW=' + csC.minWidth + ' maxW=' + csC.maxWidth)
+    }
     // 冒泡探测：文字锚点命中的宿主——确认「冒泡隐藏」藏对元素（命中且 display=none 即生效；
     // 未找到 = 浮层在别处（iframe？）或文案不同；多命中会带 #0/#1 编号，过杀据此收窄）
     for (const label of BUBBLE_LABELS) {
