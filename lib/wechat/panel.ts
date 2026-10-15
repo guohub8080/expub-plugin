@@ -717,7 +717,9 @@ export function createSidePanel(): PanelRefs {
   let configHomeEl: HTMLElement | null = null
   let configHomeNext: Node | null = null
   // 挂区行内归一（2026-10-15 用户定则：不用 <style> 标签、一律行内 style，防污染页面
-  // 其他 CSS）——直系块宽度自适应 + 两族配置块横向节奏统一（12px/0）
+  // 其他 CSS）——直系块宽度自适应；容器层横向 padding/margin 全部清零（嵌套容器每层
+  // 各加 12px 会叠成阶梯缩进——布局乱根因），唯一横向缩进由挂区自身 padding 提供，
+  // 两族配置块（原创/赞赏系 vs 合计/原文链接系）由此对齐同一条边线
   const RAIL_NORM_SEL = '.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__content,.setting-group__checkbox-wrp'
   const railInlineNormalize = (block: HTMLElement) => {
     block.style.setProperty('width', 'auto', 'important')
@@ -726,8 +728,8 @@ export function createSidePanel(): PanelRefs {
       ? [block, ...block.querySelectorAll<HTMLElement>(RAIL_NORM_SEL)]
       : [...block.querySelectorAll<HTMLElement>(RAIL_NORM_SEL)]
     for (const el of targets) {
-      el.style.setProperty('padding-left', '12px', 'important')
-      el.style.setProperty('padding-right', '12px', 'important')
+      el.style.setProperty('padding-left', '0', 'important')
+      el.style.setProperty('padding-right', '0', 'important')
       el.style.setProperty('margin-left', '0', 'important')
       el.style.setProperty('margin-right', '0', 'important')
     }
@@ -757,6 +759,7 @@ export function createSidePanel(): PanelRefs {
     // 防重复：Vue 重渲染把新块造回卡片时，先清挂区旧副本再整体重搬
     for (const old of [...rail.children]) old.remove()
     for (const b of incoming) {
+      if (!(b instanceof HTMLElement)) continue
       railInlineNormalize(b)
       rail.appendChild(b)
     }
@@ -784,18 +787,24 @@ export function createSidePanel(): PanelRefs {
       preview.style.setProperty('border', 'none', 'important')
       // 卡内三段（头部文字行 / 120px 方图 / 底部说明）——藏首尾、只留方图
       const kids = [...preview.children]
-      if (kids.length >= 3) {
-        kids[0].style.setProperty('display', 'none', 'important')
-        kids[kids.length - 1].style.setProperty('display', 'none', 'important')
+      const headKid = kids[0]
+      const tailKid = kids[kids.length - 1]
+      if (kids.length >= 3 && headKid instanceof HTMLElement && tailKid instanceof HTMLElement) {
+        headKid.style.setProperty('display', 'none', 'important')
+        tailKid.style.setProperty('display', 'none', 'important')
       }
     }
+    // 副标题（摘要）区移出行外：原生住在 content_main 内部（封面行左格里，卡在 2.35
+    // 封面与方图之间），挪到封面组尾部 = 封面行正下方（2026-10-15 用户定则）
+    const descArea = document.getElementById('js_description_area')
+    if (descArea != null && coverGroup != null) coverGroup.appendChild(descArea)
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
-      newRail.style.cssText = 'width:100%;margin-top:10px;'
+      newRail.style.cssText = 'width:100%;margin-top:10px;padding:0 12px;'
       // 挂区落位：ExPubGo 面板正下方（同容器紧后兄弟），随侧栏列滚动；
       // 归一全部走行内 style（railInlineNormalize），不用 <style> 标签
       const panel = document.getElementById('expubgo-side-panel')
@@ -817,14 +826,16 @@ export function createSidePanel(): PanelRefs {
         const coverGroup = document.getElementById('js_cover_description_area')
         for (const child of [...row.children]) {
           if (child instanceof HTMLElement) {
-            if (child.id === 'expubgo-square-cover-preview') {
-              for (const prop of ['width', 'margin-top', 'padding', 'background', 'border']) child.style.removeProperty(prop)
-              const pkids = [...child.children]
-              if (pkids.length >= 3) {
-                pkids[0].style.removeProperty('display')
-                pkids[pkids.length - 1].style.removeProperty('display')
-              }
-            } else {
+          if (child.id === 'expubgo-square-cover-preview') {
+            for (const prop of ['width', 'margin-top', 'padding', 'background', 'border']) child.style.removeProperty(prop)
+            const pkids = [...child.children]
+            const pkHead = pkids[0]
+            const pkTail = pkids[pkids.length - 1]
+            if (pkids.length >= 3 && pkHead instanceof HTMLElement && pkTail instanceof HTMLElement) {
+              pkHead.style.removeProperty('display')
+              pkTail.style.removeProperty('display')
+            }
+          } else {
               child.style.removeProperty('flex')
               child.style.removeProperty('min-width')
             }
@@ -833,6 +844,10 @@ export function createSidePanel(): PanelRefs {
           else row.parentElement?.insertBefore(child, row)
         }
         row.remove()
+        // 副标题区放回 content_main 原生位置
+        const descBack = document.getElementById('js_description_area')
+        const coverContentBack = coverGroup?.querySelector('.setting-group__content_main')
+        if (descBack != null && coverContentBack != null) coverContentBack.appendChild(descBack)
       }
       if (configHomeEl != null) {
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
