@@ -37,7 +37,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 5. 重出图标：改 `dev/icon.svg` 后，用 `dev/render-icon.html` 文件头注释里的 headless Chrome 命令把 16/32/48/128 各渲染回 **`public/icons/`**。
 6. file:// 单页 HTML 触发插件的前提：`chrome://extensions` → 扩展详情 → 打开「**允许访问文件网址**」——默认关闭，不开则 file:// 页面**静默不注入**（无任何报错）。file 协议下 origin 可能序列化为 `file://` 或 `null`，`isSelfMessage` 两种都放行（见 expubgo.content.ts）。
 
-**WXT 踩过的坑**：① 入口按**文件名**识别类型——content script 必须叫 `content.ts` 或 `<name>.content.ts`（如 `wechat.content.ts`），起别的名（如 `content-wechat.js`）会被当未知入口**照样打包但不进 manifest**（`content_scripts` 段缺失、注入静默失效）；② 入口文件的 options 提取在构建期执行，**顶层副作用 import 页面脚本会在 Node 里炸**（`window is not defined`），逻辑必须包进 `main()`；③ Chrome 137+ 正式版忽略 `--load-extension` 命令行（自动化验证用 Edge 或手动加载已解压）；④ 入口里 `defineContentScript`/`defineBackground` 是 WXT 自动注入的全局，无需 import。
+**WXT 踩过的坑**：① 入口按**文件名**识别类型——content script 必须叫 `content.ts` 或 `<name>.content.ts`（如 `wechat.content.ts`），起别的名（如 `content-wechat.js`）会被当未知入口**照样打包但不进 manifest**（`content_scripts` 段缺失、注入静默失效）；② 入口文件的 options 提取在构建期执行，**顶层副作用 import 页面脚本会在 Node 里炸**（`window is not defined`），逻辑必须包进 `main()`；③ Chrome 137+ 正式版忽略 `--load-extension` 命令行（自动化验证用 Edge 或手动加载已解压）；④ 入口里 `defineContentScript`/`defineBackground` 是 WXT 自动注入的全局，无需 import；⑤ **WXT 0.21 dev 的 MV3 注入 = SW 动态注册**：dev 构建 manifest **本来就没有 content_scripts 段**（production build 才有——别拿这个当故障，2026-10-17 已实测踩过）；实际由 background 连 dev server 的 WebSocket、收 `wxt:reload-content-script` 事件后用 `scripting.registerContentScripts` 动态注册（id 前缀 `wxt:`），注册持久跨 SW 重启但**扩展 reload 即全清空**。症状：watcher 被重启后「无法注入任何页面」。自愈法：触碰各入口文件（`touch entrypoints/*.content.ts`）触发重注册，WXT 随后自动刷新匹配标签页（2026-10-15 实战：三入口 touch 一次即愈）。
 
 ## 架构关键点（改 wechat.content.ts 前必读）
 
