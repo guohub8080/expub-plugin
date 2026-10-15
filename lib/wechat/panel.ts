@@ -366,17 +366,19 @@ export function createSidePanel(): PanelRefs {
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
   const applyEditorFluid = () => {
-    // ⚠ 侧栏宽度预留方案已撤（2026-10-16 实测否决）：微信原生对内容列已有左侧定位，
-    // 再叠一整条侧栏宽 = 双重预留，编辑区被严重右挤。窄屏遮挡改数据驱动：先量原生
-    // 预留量与卡片左缘 vs 侧栏右缘的差值，再精准补差
+    // ⚠ 定则（2026-10-16 用户定则）：左侧宽度不碰（窄屏自动收缩是它自己的机制）；
+    // 右侧宽度不封顶、有空间就吃满、不留 margin-right
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
       pannel.style.setProperty('width', 'auto', 'important')
-      pannel.style.setProperty('max-width', '768px', 'important')
+      pannel.style.setProperty('max-width', 'none', 'important')
       pannel.style.setProperty('min-width', '0', 'important')
-      pannel.style.setProperty('margin-left', 'auto', 'important')
-      pannel.style.setProperty('margin-right', 'auto', 'important')
+      pannel.style.setProperty('margin-left', '0', 'important')
+      pannel.style.setProperty('margin-right', '0', 'important')
     }
+    // 工作区右缘贴齐：js_main_inner 的对称 auto 边距（实测 59px）在右侧留空——右移归零，
+    // 编辑列吃到视口右缘；左移不动（侧栏预留区保持原生）
+    document.querySelector<HTMLElement>('.js_main_inner')?.style.setProperty('margin-right', '0', 'important')
     const contentCol = document.querySelector<HTMLElement>('#appmsg_content')
     if (contentCol != null) {
       contentCol.style.setProperty('width', 'auto', 'important')
@@ -391,6 +393,7 @@ export function createSidePanel(): PanelRefs {
   }
   const revertEditorFluid = () => {
     document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-left')
+    document.querySelector<HTMLElement>('.js_main_inner')?.style.removeProperty('margin-right')
     const appmsgEdBack = document.querySelector<HTMLElement>('#js_appmsg_editor')
     appmsgEdBack?.style.removeProperty('padding-left')
     appmsgEdBack?.style.removeProperty('padding-right')
