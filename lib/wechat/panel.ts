@@ -1342,17 +1342,16 @@ export function createSidePanel(): PanelRefs {
   const headFold = document.createElement('button')
   headFold.type = 'button'
   headFold.title = '折叠 / 展开面板内容'
-  // 正经按钮形态（2026-10-15 用户定则：箭头要大、要是个按钮）——对齐面板次级钮的
-  // 边框/圆角/hover 语言，26px 方钮内嵌加粗箭头
+  // 无边框幽灵钮（2026-10-15 用户定则：默认无装饰，hover 时给按钮感的底色）
   headFold.style.cssText = `
     flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;
     width:26px;height:26px;padding:0;
-    border:1px solid #dcdcdc;border-radius:4px;
-    background:#fff;color:#666;cursor:pointer;font-family:inherit;line-height:1;
-    transition:border-color .2s,color .2s;
+    border:none;border-radius:4px;
+    background:transparent;color:#666;cursor:pointer;font-family:inherit;line-height:1;
+    transition:background .2s;
   `
-  headFold.onmouseenter = () => { headFold.style.borderColor = '#1565C0'; headFold.style.color = '#1565C0' }
-  headFold.onmouseleave = () => { headFold.style.borderColor = '#dcdcdc'; headFold.style.color = '#666' }
+  headFold.onmouseenter = () => { headFold.style.background = '#f0f2f5' }
+  headFold.onmouseleave = () => { headFold.style.background = 'transparent' }
   foldGlyph = document.createElement('span')
   // SVG 箭头（2026-10-15 用户定则：不用字符）——chevron 折线、currentColor 随按钮变色，
   // 展开态旋转 90° 朝下
