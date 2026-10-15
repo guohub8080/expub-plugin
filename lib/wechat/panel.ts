@@ -168,35 +168,6 @@ export function createSidePanel(): PanelRefs {
   header.appendChild(tabStash)
   header.appendChild(tabImport)
   header.appendChild(tabThird)
-  // head 折叠箭头（2026-10-15 用户需求）：head 最右 ‹‹ 箭头，点击把 logo+三颗胶囊收起
-  //（只剩箭头的窄条，tab 内容不动），再点复原；状态持久化刷新自动恢复
-  const headSpacer = document.createElement('span')
-  headSpacer.style.cssText = 'flex:1;'
-  header.appendChild(headSpacer)
-  const HEAD_FOLD_KEY = 'expubgoHeadFolded'
-  const headFold = document.createElement('button')
-  headFold.type = 'button'
-  headFold.title = '折叠 / 展开面板头部'
-  headFold.style.cssText = `
-    flex-shrink:0;border:none;background:none;padding:4px 2px;
-    font-size:12px;color:#999;font-family:inherit;cursor:pointer;line-height:1;
-  `
-  const applyHeadFold = (folded: boolean) => {
-    headFold.textContent = folded ? '››' : '‹‹'
-    logo.style.display = folded ? 'none' : ''
-    for (const t of [tabStash, tabImport, tabThird]) t.style.display = folded ? 'none' : ''
-    header.style.marginBottom = folded ? '4px' : '10px'
-  }
-  headFold.onclick = () => {
-    const next = headFold.textContent !== '››'
-    applyHeadFold(next)
-    void browser.storage.local.set({ [HEAD_FOLD_KEY]: next })
-  }
-  header.appendChild(headFold)
-  applyHeadFold(false)
-  void browser.storage.local.get(HEAD_FOLD_KEY).then((stored) => {
-    if (stored[HEAD_FOLD_KEY] === true) applyHeadFold(true)
-  })
 
 
   // 草稿箱 tab 的操作反馈区（放本 tab 按钮行下方；小工具 tab 另有
@@ -1248,7 +1219,18 @@ export function createSidePanel(): PanelRefs {
   importView.appendChild(diffLogCard)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
+  let activeTab: 'stash' | 'import' | 'third' = 'stash'
+  // head 折叠态与箭头字形（内容折叠箭头在下方 headFold 区创建，setTab 里只做
+  // 「点胶囊自动展开」的联动——引用晚绑定所以先声明）
+  let headFolded = false
+  let foldGlyph: HTMLElement | null = null
   const setTab = (tab: 'stash' | 'import' | 'third') => {
+    activeTab = tab
+    if (headFolded && foldGlyph != null) {
+      // 点任意胶囊 = 自动展开内容（head 常驻，折叠只收内容区）
+      headFolded = false
+      foldGlyph.style.transform = 'rotate(90deg)'
+    }
     setTabActive(tabStash, tab === 'stash')
     setTabActive(tabImport, tab === 'import')
     setTabActive(tabThird, tab === 'third')
@@ -1260,6 +1242,44 @@ export function createSidePanel(): PanelRefs {
   tabImport.onclick = () => setTab('import')
   tabThird.onclick = () => setTab('third')
   setTab('stash')
+
+  // ── head 右侧内容折叠箭头（2026-10-15 用户需求·二版）──head 常驻不藏；箭头学
+  // 导入日志卡的 > / v 逻辑（rotate 过渡）：折叠的是 head 下方的当前 tab 内容区，
+  // 点任意胶囊自动展开；状态持久化
+  const headSpacer = document.createElement('span')
+  headSpacer.style.cssText = 'flex:1;'
+  header.appendChild(headSpacer)
+  const HEAD_FOLD_KEY = 'expubgoHeadFolded'
+  const headFold = document.createElement('button')
+  headFold.type = 'button'
+  headFold.title = '折叠 / 展开面板内容'
+  headFold.style.cssText = `
+    flex-shrink:0;border:none;background:none;padding:4px 2px;
+    color:#999;font-family:inherit;cursor:pointer;line-height:1;
+  `
+  foldGlyph = document.createElement('span')
+  foldGlyph.textContent = '›'
+  foldGlyph.style.cssText = 'display:inline-block;font-size:14px;transition:transform .2s;transform:rotate(90deg);'
+  headFold.appendChild(foldGlyph)
+  const applyHeadFold = (folded: boolean) => {
+    headFolded = folded
+    if (foldGlyph != null) foldGlyph.style.transform = folded ? 'rotate(0deg)' : 'rotate(90deg)'
+    if (folded) {
+      stashView.style.display = 'none'
+      importView.style.display = 'none'
+      thirdView.style.display = 'none'
+    } else {
+      setTab(activeTab)
+    }
+  }
+  headFold.onclick = () => {
+    applyHeadFold(!headFolded)
+    void browser.storage.local.set({ [HEAD_FOLD_KEY]: headFolded })
+  }
+  header.appendChild(headFold)
+  void browser.storage.local.get(HEAD_FOLD_KEY).then((stored) => {
+    if (stored[HEAD_FOLD_KEY] === true) applyHeadFold(true)
+  })
 
   // 正文装配：头部 tab 栏 → 草稿箱 / 手动导入 两视图
   panel.appendChild(header)
