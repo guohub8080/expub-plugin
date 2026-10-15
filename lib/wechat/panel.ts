@@ -434,10 +434,13 @@ export function createSidePanel(): PanelRefs {
     const mainArea = document.querySelector('.weui-desktop-layout__main')
     const rect = defaultTo(mainArea?.getBoundingClientRect(), null)
     if (rect == null) return
-    // 吸顶 = 视口顶常量 0（main 的 top 随微信状态漂移，不测量）；left/width 仍随主区横向范围
+    // 吸顶 = 视口顶常量 0（main 的 top 随微信状态漂移，不测量）；横向用 left+right 双锚定
+    // （width:auto）——右缘几何上钉在视口-16px，呼吸距不再依赖 padding/负 margin 的样式叠加
+    // （2026-10-15「按钮贴右缘」终修：tool_bar 类的 flex/负 margin 组合靠样式对冲防不住）
     bar.style.top = '0'
     bar.style.left = Math.round(rect.left) + 'px'
-    bar.style.width = Math.round(rect.width) + 'px'
+    bar.style.width = 'auto'
+    bar.style.right = '16px'
   }
   const applyBarLayout = () => {
     anchorTopBar()
