@@ -400,7 +400,7 @@ export function createSidePanel(): PanelRefs {
   const buildTopBar = (): HTMLElement => {
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
-    bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;`
+    bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;overflow:hidden;`
     const logo = document.createElement('span')
     logo.textContent = 'ExPubGo'
     logo.style.cssText = 'flex:none;font-size:14px;font-weight:700;color:#1565C0;margin-right:10px;'
@@ -424,7 +424,7 @@ export function createSidePanel(): PanelRefs {
     const bottomSlot = document.createElement('div')
     bottomSlot.id = 'expubgo-bottom-slot'
     bottomSlot.className = 'tool_bar'
-    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;'
+    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;overflow:visible;'
     bar.appendChild(bottomSlot)
     return bar
   }
