@@ -651,10 +651,20 @@ export function createSidePanel(): PanelRefs {
         rows.push('<' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' display=' + getComputedStyle(child).display)
       }
     }
+    // main 子元素清单——侧栏贴横条底（main顶+50）、编辑器卡片却低 30px 的差值来源
+    // （2026-10-15 实测 main top=0 padT=50 但 main__area top=80，main 内部另有占位）
+    const mainBox = document.querySelector('.weui-desktop-layout__main')
+    if (mainBox != null) {
+      rows.push('--- .weui-desktop-layout__main 子元素 ---')
+      for (const child of mainBox.children) {
+        const r = child.getBoundingClientRect()
+        rows.push('<' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' display=' + getComputedStyle(child).display)
+      }
+    }
     // 找侧栏的父链（向上 5 层）
     if (side != null) {
       let p = side.parentElement, depth = 0
-      while (p && p !== document.body && depth < 5) {
+      while (p && p !== document.body && depth < 7) {
         const r = p.getBoundingClientRect()
         const cs = getComputedStyle(p)
         rows.push('侧栏父' + depth + ' <' + p.tagName.toLowerCase() + (p.id ? '#' + p.id : '') + (p.className ? '.' + String(p.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' padT=' + cs.paddingTop + ' marT=' + cs.marginTop)
