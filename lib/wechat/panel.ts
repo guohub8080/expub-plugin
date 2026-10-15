@@ -1052,12 +1052,13 @@ export function createSidePanel(): PanelRefs {
       const csC = getComputedStyle(el)
       rows.push('卡片链 ' + sel + ': left=' + Math.round(cr.left) + ' w=' + Math.round(cr.width) + ' cssW=' + csC.width + ' minW=' + csC.minWidth + ' maxW=' + csC.maxWidth)
     }
-    // 遮挡测量：卡片左缘 vs 侧栏右缘的差值（负数=卡片钻进侧栏底下）
+    // 遮挡测量（2026-10-16 用户定则：console 输出三要素）：左列（侧栏）计算位置、
+    // 右列（编辑卡）起始位置、屏宽、差值（负=卡片钻进侧栏底下）
     {
       const pannelX = document.querySelector('#editor_pannel')?.getBoundingClientRect()
       const sideX = document.getElementById('js_mp_sidemenu')?.getBoundingClientRect()
       if (pannelX != null && sideX != null) {
-        rows.push('遮挡测量: 卡片left=' + Math.round(pannelX.left) + ' 侧栏right=' + Math.round(sideX.right) + ' 差值=' + Math.round(pannelX.left - sideX.right) + '（负=遮挡）')
+        rows.push('左列(侧栏): left=' + Math.round(sideX.left) + ' right=' + Math.round(sideX.right) + ' | 右列(编辑卡): left=' + Math.round(pannelX.left) + ' | 屏宽=' + window.innerWidth + ' | 差值=' + Math.round(pannelX.left - sideX.right) + '（负=遮挡）')
       }
     }
     // 冒泡探测：文字锚点命中的宿主——确认「冒泡隐藏」藏对元素（命中且 display=none 即生效；
@@ -1112,7 +1113,6 @@ export function createSidePanel(): PanelRefs {
       }
     }
     console.info('[ExPubGo-Plugin][布局诊断]\n' + rows.join('\n'))
-    alert(rows.join('\n'))
   }
   thirdView.appendChild(btnDiag)
   // 获取源码 = 反向通道（定位见 AGENTS.md：验证保存后会不会改写 DOM 的检
