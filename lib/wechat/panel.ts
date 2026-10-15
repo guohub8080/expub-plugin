@@ -317,11 +317,114 @@ export function createSidePanel(): PanelRefs {
   // 高度随 top 自动拉伸）。top=主区顶（.weui-desktop-layout__main 的 top，实测 30）时刚好
   // 落在全局顶栏之下、与编辑器白卡顶平齐，且高度比原生多出 70px——top:0 会盖住全局顶栏
   // （2026-10-15 定位三件套实测定案）；Math.max 防极端滚动态下量出负值
+  // 自绘横条高度：贴顶占位 + 全员避让的基准（toggleHeader 注入 CSS 里的 70px 与此常量手动同步）
+  const TOPBAR_H = 70
   const applySidemenuTop = () => {
     const sm = document.getElementById('js_mp_sidemenu')
     if (sm == null) return
     const mainArea = document.querySelector('.weui-desktop-layout__main')
-    sm.style.setProperty('top', Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + 'px', 'important')
+    // 避让自绘横条：主区顶 + 横条高（=100，恰好也是侧栏原生位——原生节奏回归）
+    sm.style.setProperty('top', Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H + 'px', 'important')
+  }
+  // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 70px 横条：
+  // 贴顶（主区顶起、铺满主区宽，微信全局条正下方），其余内容避让（侧栏 top=主区顶+70、
+  // 主容器 padding-top=70 把编辑区压到横条之下）。
+  // 按钮 = 转调器：点击后代点微信自家（已 display:none 但仍在 DOM）的原生按钮，
+  // 弹窗/交互全走微信官方管线，插件只做遥控器——对齐「助力不另起炉灶」。
+  const TOPBAR_ID = 'expubgo-top-bar'
+  const flashTopBtn = (b: HTMLButtonElement, ok: boolean) => {
+    const prev = b.style.color
+    b.style.color = ok ? '#07c160' : '#e64340'
+    window.setTimeout(() => { b.style.color = prev }, 800)
+  }
+  // 在微信原生子树里按 文字/title 找最深的命中叶子并代点——display:none 不影响 .click()
+  const proxyClickNative = (scopeSel: string, labels: string[]): boolean => {
+    const scope = document.querySelector(scopeSel)
+    if (scope == null) return false
+    const hits = [...scope.querySelectorAll<HTMLElement>('a,button,span,div,li,i')]
+      .filter((el) => {
+        const text = defaultTo(el.textContent?.trim(), '')
+        const title = defaultTo(el.getAttribute('title'), defaultTo(el.getAttribute('data-original-title'), ''))
+        return labels.includes(text) || labels.includes(title)
+      })
+    const leaf = hits.find((el) => !hits.some((other) => other !== el && el.contains(other)))
+    if (leaf == null) return false
+    leaf.click()
+    return true
+  }
+  const mkTopBtn = (label: string, run: () => boolean) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = label
+    b.style.cssText = 'flex:none;height:28px;padding:0 10px;border:none;border-radius:4px;background:transparent;color:#333;font-size:13px;cursor:pointer;font-family:inherit;'
+    b.onmouseenter = () => { b.style.background = '#f0f2f5' }
+    b.onmouseleave = () => { b.style.background = 'transparent' }
+    b.onclick = () => { flashTopBtn(b, run()) }
+    return b
+  }
+  const buildTopBar = (): HTMLElement => {
+    const bar = document.createElement('div')
+    bar.id = TOPBAR_ID
+    bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;`
+    const logo = document.createElement('span')
+    logo.textContent = 'ExPubGo'
+    logo.style.cssText = 'flex:none;font-size:14px;font-weight:700;color:#1565C0;margin-right:10px;'
+    bar.appendChild(logo)
+    const spacer = document.createElement('span')
+    spacer.style.cssText = 'flex:1;'
+    bar.appendChild(spacer)
+    const addProxy = (label: string, labels: string[]) => {
+      bar.appendChild(mkTopBtn(label, () => proxyClickNative('.edui-editor-toolbarbox', labels)))
+    }
+    addProxy('图片', ['图片', '插入图片'])
+    addProxy('视频', ['视频', '插入视频'])
+    addProxy('音频', ['音频', '插入音频'])
+    addProxy('链接', ['超链接', '插入超链接'])
+    const divider = document.createElement('span')
+    divider.style.cssText = 'flex:none;width:1px;height:14px;background:#e5e5e5;margin:0 4px;'
+    bar.appendChild(divider)
+    const saveBtn = mkTopBtn('保存', () => proxyClickNative('#header', ['保存', '保存为草稿']))
+    saveBtn.style.fontWeight = '700'
+    saveBtn.style.color = '#07c160'
+    bar.appendChild(saveBtn)
+    return bar
+  }
+  const anchorTopBar = () => {
+    const bar = document.getElementById(TOPBAR_ID)
+    if (bar == null) return
+    const mainArea = document.querySelector('.weui-desktop-layout__main')
+    const rect = defaultTo(mainArea?.getBoundingClientRect(), null)
+    if (rect == null) return
+    // 贴顶铺满主区：top=主区顶（微信全局条正下方）、left/width=主区横向范围
+    bar.style.top = Math.max(0, Math.round(rect.top)) + 'px'
+    bar.style.left = Math.round(rect.left) + 'px'
+    bar.style.width = Math.round(rect.width) + 'px'
+  }
+  const debouncedAnchorTopBar = debounce(anchorTopBar, 200)
+  let topBarRetry: ReturnType<typeof setInterval> | null = null
+  const showTopBar = () => {
+    if (document.getElementById(TOPBAR_ID) != null) return
+    document.body.appendChild(buildTopBar())
+    anchorTopBar()
+    // 编辑器分片异步渲染——挂载时卡片可能还没出现（锚定落兜底值），重试几轮校准
+    let rounds = 0
+    topBarRetry = setInterval(() => {
+      anchorTopBar()
+      rounds += 1
+      if (rounds >= 10 && topBarRetry != null) {
+        clearInterval(topBarRetry)
+        topBarRetry = null
+      }
+    }, 600)
+    window.addEventListener('resize', debouncedAnchorTopBar)
+  }
+  const hideTopBar = () => {
+    if (topBarRetry != null) {
+      clearInterval(topBarRetry)
+      topBarRetry = null
+    }
+    window.removeEventListener('resize', debouncedAnchorTopBar)
+    document.getElementById(TOPBAR_ID)?.remove()
   }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
@@ -332,7 +435,9 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
-        '.weui-desktop-layout__main{padding-top:0!important}',
+        // 横条避让：主容器顶 padding=横条高，把编辑区压到横条之下（其余容器仍归零——
+        // 嵌套容器 padding 会叠加，多容器各加 70 会爆，只动这一个）
+        `.weui-desktop-layout__main{padding-top:${TOPBAR_H}px!important}`,
         '.weui-desktop-layout__main__area{padding-top:0!important}',
         '.edit_area_container{padding-top:0!important}',
         '.js_main_inner{padding-top:0!important}',
@@ -358,6 +463,8 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.setProperty('margin-top', '0', 'important')
         sidemenu.style.setProperty('padding-top', '0', 'important')
       }
+      // 顶栏优化的另一半：自绘纤细横条上线（转调微信原生按钮）
+      showTopBar()
     } else if (!hide && existing != null) {
       existing.remove()
       headerObserver?.disconnect()
@@ -372,9 +479,10 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.removeProperty('padding-top')
         sidemenu.style.removeProperty('top')
       }
+      hideTopBar()
     }
   }
-  const headerToggle = mkToggleRow('顶栏优化', '隐藏微信编辑器自带的顶部工具栏（插入按钮 + 账号信息），扩大编辑区可视面积', toggleHeader)
+  const headerToggle = mkToggleRow('顶栏优化', '隐藏微信自带的粗顶栏，换成 ExPubGo 纤细横条（图片/视频/音频/链接/保存 转调微信原生功能）', toggleHeader)
   thirdView.appendChild(headerToggle.row)
   // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
   // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
@@ -474,6 +582,7 @@ export function createSidePanel(): PanelRefs {
     report('编辑器', editor)
     report('主容器', main)
     report('标题 #title', document.querySelector('#title'))
+    report('横条', document.getElementById(TOPBAR_ID))
     // 侧栏是绝对定位悬浮层（wrp 全靠它撑视觉、自身 h=0）——那 70px 偏移的机制在定位三件套里，
     // 量出 position/top/offsetParent 才能算出「与编辑器精确平齐」该写的 top 值
     const sm = document.getElementById('js_mp_sidemenu')

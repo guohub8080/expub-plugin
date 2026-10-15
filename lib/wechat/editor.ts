@@ -442,15 +442,25 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
   const existed = new Set(scanToasts())
   // 精确匹配优先；保存刚发生后微信会把按钮短暂置成其他状态/文案，精确
   // 匹配可能落空——回退：以「保存」开头且短文案，排除发布类
+  // 可见的优先；顶栏优化把原生保存按钮 display:none 后 isVisible 会漏掉它——回退到
+  // 全量按钮（.click() 对隐藏元素照样生效），排除插件自建 DOM（自绘横条的「保存」也在
+  // 匹配集里，不排会自点回环；插件 DOM 一律 expubgo- 前缀，2026-10-15）
+  const isPluginOwned = (el: HTMLElement) => el.closest('[id^="expubgo-"]') != null
+  const matchSaveBtn = (btns: HTMLElement[]) =>
+    defaultTo(
+      btns.find((el) => /^(保存为草稿|保存草稿|保存)$/.test(labelOf(el))),
+      btns.find((el) => {
+        const label = labelOf(el)
+        return label.startsWith('保存') && label.length <= 6 && !/发布|发表|素材/.test(label)
+      }),
+    )
   const visibleButtons = [...document.querySelectorAll<HTMLElement>("button, a, [role='button']")]
     .filter((el) => isVisible(el))
-  const btn = visibleButtons.find((el) => /^(保存为草稿|保存草稿|保存)$/.test(labelOf(el)))
-    ?? visibleButtons.find((el) => {
-      const label = labelOf(el)
-      return label.startsWith('保存') && label.length <= 6 && !/发布|发表|素材/.test(label)
-    })
+  const allButtons = [...document.querySelectorAll<HTMLElement>("button, a, [role='button']")]
+    .filter((el) => !isPluginOwned(el))
+  const btn = defaultTo(matchSaveBtn(visibleButtons), matchSaveBtn(allButtons))
   if (btn == null) {
-    console.warn('[ExPubGo-Plugin][save] 未找到保存按钮；当前可见按钮：', visibleButtons
+    console.warn('[ExPubGo-Plugin][save] 未找到保存按钮；当前全量按钮：', allButtons
       .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
     return { outcome: 'no-button', toast: '', notes: [] }
   }
