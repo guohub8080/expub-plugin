@@ -833,7 +833,7 @@ export function createSidePanel(): PanelRefs {
         for (const child of [...row.children]) {
           if (child instanceof HTMLElement) {
             if (child.id === 'expubgo-square-cover-preview') {
-              for (const prop of ['flex-shrink', 'width', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border', 'gap']) child.style.removeProperty(prop)
+              for (const prop of ['flex-shrink', 'width', 'aspect-ratio', 'display', 'margin-top', 'padding', 'background', 'border', 'border-radius', 'gap']) child.style.removeProperty(prop)
               const pkids = [...child.children]
               const pkHead = pkids[0]
               const pkTail = pkids[pkids.length - 1]
@@ -845,6 +845,7 @@ export function createSidePanel(): PanelRefs {
                   pkSquare.style.removeProperty('width')
                   pkSquare.style.removeProperty('height')
                   pkSquare.style.removeProperty('flex-shrink')
+                  pkSquare.style.removeProperty('border-radius')
                 }
               }
             } else {
