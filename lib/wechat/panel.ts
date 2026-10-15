@@ -373,6 +373,13 @@ export function createSidePanel(): PanelRefs {
     window.setTimeout(() => { b.style.color = prev }, 800)
   }
   // 在微信原生子树里按 文字/title 找最深的命中叶子并代点——display:none 不影响 .click()
+  // 精确选择器转调：已知按钮 id 时直接点（比文字搜索稳，微信改文案也不怕）
+  const proxyClickSelector = (sel: string): boolean => {
+    const el = document.querySelector<HTMLElement>(sel)
+    if (el == null) return false
+    el.click()
+    return true
+  }
   const proxyClickNative = (scopeSel: string, labels: string[]): boolean => {
     const scope = document.querySelector(scopeSel)
     if (scope == null) return false
@@ -418,10 +425,17 @@ export function createSidePanel(): PanelRefs {
     const divider = document.createElement('span')
     divider.style.cssText = 'flex:none;width:1px;height:14px;background:#e5e5e5;margin:0 4px;'
     bar.appendChild(divider)
-    const saveBtn = mkTopBtn('保存', () => proxyClickNative('#header', ['保存', '保存为草稿']))
-    saveBtn.style.fontWeight = '700'
-    saveBtn.style.color = '#07c160'
-    bar.appendChild(saveBtn)
+    // 底部操作条（#bottom_main）按钮搬家：原件已随顶栏优化隐藏，display:none 照样可点——
+    // 保存=js_submit、预览=js_preview、发表=js_send（微信自家主操作，绿色加粗对齐其定位）
+    const addProxySel = (label: string, sel: string) => {
+      bar.appendChild(mkTopBtn(label, () => proxyClickSelector(sel)))
+    }
+    addProxySel('保存', '#js_submit button')
+    addProxySel('预览', '#js_preview button')
+    const sendBtn = mkTopBtn('发表', () => proxyClickSelector('#js_send button.mass_send'))
+    sendBtn.style.fontWeight = '700'
+    sendBtn.style.color = '#07c160'
+    bar.appendChild(sendBtn)
     return bar
   }
   const anchorTopBar = () => {
@@ -472,7 +486,9 @@ export function createSidePanel(): PanelRefs {
       const st = document.createElement('style')
       st.id = STYLE_ID
       st.textContent = [
-        '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
+        // #bottom_main = 底部操作条（已保存提示/字数/发表/预览/保存为草稿）——随顶栏优化一并
+        // 隐藏，三颗主按钮已转调到自绘横条（2026-10-15）
+        '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder,#bottom_main{display:none!important}',
         // 其余容器归零（嵌套 padding 会叠加）；main 的 padding 不碰——微信 sticky 动态写它
         // （stylesheet 打不过 inline important），避让走 area 的 padding-top（applyEditorOffset，
         // 由 inline 拥有、此处不再归零）
@@ -618,23 +634,7 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
-    const rows = ['诊断 v5', 'ProseMirror 数量: ' + editors.length]
-    // XPath 解析（2026-10-15：用户贴来要干掉的元素路径在此求值——点名元素与其内部全部按钮）
-    const XPATH_TARGET = '/html/body/div[2]/div/div/div/div/div[4]/div/div/div[2]'
-    const xEl = document.evaluate(XPATH_TARGET, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue
-    if (!(xEl instanceof Element)) {
-      rows.push('XPath[' + XPATH_TARGET + ']: 未命中')
-    } else {
-      const xr = xEl.getBoundingClientRect()
-      const xcs = getComputedStyle(xEl)
-      rows.push('XPath 命中: <' + xEl.tagName.toLowerCase() + (xEl.id ? '#' + xEl.id : '') + (xEl.className ? '.' + String(xEl.className).split(' ').join('.') : '') + '> top=' + Math.round(xr.top) + ' left=' + Math.round(xr.left) + ' w=' + Math.round(xr.width) + ' h=' + Math.round(xr.height) + ' display=' + xcs.display + ' pos=' + xcs.position)
-      const xBtns = [...xEl.querySelectorAll<HTMLElement>('button, a, [role="button"]')].slice(0, 24)
-      if (xBtns.length === 0) rows.push('  内部按钮: 无')
-      xBtns.forEach((b, i) => {
-        const br = b.getBoundingClientRect()
-        rows.push('  按钮#' + i + ' <' + b.tagName.toLowerCase() + (b.id ? '#' + b.id : '') + (b.className ? '.' + String(b.className).split(' ')[0] : '') + '> 文字「' + defaultTo(b.textContent?.trim().slice(0, 12), '') + '」 w=' + Math.round(br.width) + ' h=' + Math.round(br.height))
-      })
-    }
+    const rows = ['诊断 v4', 'ProseMirror 数量: ' + editors.length]
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
