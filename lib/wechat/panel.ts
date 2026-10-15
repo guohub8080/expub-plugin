@@ -340,27 +340,28 @@ export function createSidePanel(): PanelRefs {
     }
     sideTop.textContent = `#js_mp_sidemenu{top:${topVal}px!important}`
   }
-  // 右侧编辑器避让（自校准）：area 与 main 内容顶之间有恒定原生偏移（实测 ~30px、机制
-  // 未明——position/transform 皆有可能，两轮实测均为常量；叠在避让上就是「右边比左边
-  // 低 30px」的错位）。不猜机制、量差值补偿：staticOffset = 实测 gap − 当前生效 padding
-  // （读 computed 是真相，不论这轮是我们写的还是微信 sticky 改的），padding = 目标 − offset
-  // 迭代收敛。微信 sticky 逻辑也在内联写这块 padding（滚动态 30/20 变）——盯 main 的
-  // style 属性即时重打，MutationObserver 回调在微任务点执行、先于下一次绘制，中间值
-  // 用户看不见（2026-10-15 吸顶+双列平齐定稿）
-  const applyMainPad = () => {
+  // 右侧编辑器避让（2026-10-15 卡死事故后的终版）：目标 = area 顶落在 main 顶+横条高+间距。
+  // 打法是把差值一次性折进 area 的 margin-top——微信 sticky 逻辑只动态写 main 的 padding
+  // （滚动态 30/20 变、带过渡动画），不碰 area 的 margin，写一次就赢。
+  // ⚠ 旧打法（反复写 main 的 padding + 盯其 style 属性即时重打）已废——动画期间
+  // getBoundingClientRect 读数不稳定，写-量-写永不收敛，MutationObserver 微任务风暴
+  // 直接冻结整个页面（实测卡死事故）。
+  // 校准仍量差值（gap 与 computed margin 都是真相，微信原生 ~30px 偏移自动包含在内），≤3 轮收敛
+  const applyAreaMargin = () => {
     const mainEl = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
     const area = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
-    if (mainEl == null) return
-    mainEl.style.setProperty('padding-top', TOPBAR_H + TOPBAR_GAP + 'px', 'important')
-    if (area == null) return
+    if (mainEl == null || area == null) return
     for (let i = 0; i < 3; i += 1) {
-      const curPad = Math.round(defaultTo(parseFloat(getComputedStyle(mainEl).paddingTop), 0))
+      const cur = Math.round(defaultTo(parseFloat(getComputedStyle(area).marginTop), 0))
       const gap = Math.round(area.getBoundingClientRect().top - mainEl.getBoundingClientRect().top)
-      const newPad = Math.max(0, Math.min(TOPBAR_H * 2, TOPBAR_H + TOPBAR_GAP - (gap - curPad)))
-      if (newPad === curPad) break
-      mainEl.style.setProperty('padding-top', newPad + 'px', 'important')
+      const next = Math.max(0, Math.min(TOPBAR_H * 2, cur + (TOPBAR_H + TOPBAR_GAP - gap)))
+      if (next === cur) break
+      area.style.setProperty('margin-top', next + 'px', 'important')
     }
   }
+  // 重断言走 150ms 防抖：万一微信将来也写 area 的 margin，等它的过渡动画播完再一次性收敛，
+  // 不跟动画读数硬碰
+  const debouncedApplyAreaMargin = debounce(applyAreaMargin, 150)
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -473,8 +474,8 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
-        // 其余容器归零（嵌套 padding 会叠加）；main 顶距由 applyMainPad 内联接管（微信 sticky
-        // 逻辑动态写它，stylesheet 打不过 inline important——见该函数注释）
+        // 其余容器归零（嵌套 padding 会叠加）；main 的 padding 不碰——微信 sticky 动态写它
+        // （stylesheet 打不过 inline important），避让走 area 的 margin-top（applyAreaMargin）
         '.weui-desktop-layout__main__area{padding-top:0!important}',
         '.edit_area_container{padding-top:0!important}',
         '.js_main_inner{padding-top:0!important}',
@@ -487,22 +488,22 @@ export function createSidePanel(): PanelRefs {
       // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素；侧栏若被整个换节点，top 也要在
       // 新节点上重打（内联样式随旧节点一起死）
       applySidemenuTop()
-      applyMainPad()
+      applyAreaMargin()
       if (wrp != null) {
         hideHeaderChildren(wrp)
         headerObserver = new MutationObserver(() => {
           hideHeaderChildren(wrp)
           applySidemenuTop()
-          applyMainPad()
+          debouncedApplyAreaMargin()
         })
         headerObserver.observe(wrp, { childList: true })
         // 微信 JS 整体重写侧栏 style 属性会带走内联 top——盯 style 属性变更即重打
         // （applySidemenuTop 同值幂等：style 序列化不变不触发 record，不会自激）
         const smWatch = document.getElementById('js_mp_sidemenu')
         if (smWatch != null) headerObserver.observe(smWatch, { attributes: true, attributeFilter: ['style'] })
-        // main 的 padding 同理被微信 sticky 逻辑改写（滚动态变）——盯住、绘制前重打
-        const mainWatch = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
-        if (mainWatch != null) headerObserver.observe(mainWatch, { attributes: true, attributeFilter: ['style'] })
+        // area 的 margin 若将来被微信改写（目前未观察到），防抖后等动画播完再一次性收敛
+        const areaWatch = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
+        if (areaWatch != null) headerObserver.observe(areaWatch, { attributes: true, attributeFilter: ['style'] })
       }
       // 侧栏容器：只归零 margin/padding（setProperty important 防微信样式表 !important 压内联）
       if (sidemenu != null) {
@@ -526,7 +527,7 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.removeProperty('padding-top')
         sidemenu.style.removeProperty('top')
       }
-      document.querySelector<HTMLElement>('.weui-desktop-layout__main')?.style.removeProperty('padding-top')
+      document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
       hideTopBar()
     }
   }
