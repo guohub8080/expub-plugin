@@ -796,19 +796,23 @@ export function createSidePanel(): PanelRefs {
       }
       descTa?.style.setProperty('box-sizing', 'border-box', 'important')
     }
-    // 纵向节奏归一（行内）：容器层垂直 margin/padding 清零；两类行（原创/赞赏系的
-    // origined 行与合集/原文链接系的 checkbox 行）统一 margin-top 10px——原生两族节奏
-    // 差异大（origined 系 margin-top 太大）；封面行的 content_main 被排除不受扰
+    // 横纵节奏归一（行内）：容器层（组/盒/列表/checkbox-wrp）垂直+横向 margin/padding 全清零
+    // （防嵌套叠加）；行级统一节奏——margin-top 10px、横向 padding 左右 12px、margin 0，
+    // 两族（原创/赞赏系 origined 行与合集/原文链接系 checkbox 行）左右边缘对齐同一条线；
+    // 封面行的 content_main 排除不受扰
     const railContainers = rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')
     for (const el of railContainers) {
-      el.style.setProperty('margin-top', '0', 'important')
-      el.style.setProperty('margin-bottom', '0', 'important')
-      el.style.setProperty('padding-top', '0', 'important')
-      el.style.setProperty('padding-bottom', '0', 'important')
+      for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) {
+        el.style.setProperty(prop, '0', 'important')
+      }
     }
     const railRows = rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
     for (const el of railRows) {
       el.style.setProperty('margin-top', '10px', 'important')
+      el.style.setProperty('padding-left', '12px', 'important')
+      el.style.setProperty('padding-right', '12px', 'important')
+      el.style.setProperty('margin-left', '0', 'important')
+      el.style.setProperty('margin-right', '0', 'important')
     }
   }
   const toggleConfigRail = (on: boolean) => {
@@ -879,10 +883,10 @@ export function createSidePanel(): PanelRefs {
       if (configHomeEl != null) {
         // 先还原纵向节奏的行内样式，再按原序搬回
         for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
-          for (const prop of ['margin-top', 'margin-bottom', 'padding-top', 'padding-bottom']) el.style.removeProperty(prop)
+          for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
         }
         for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
-          el.style.removeProperty('margin-top')
+          for (const prop of ['margin-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
         }
         document.getElementById('js_description_area')?.style.removeProperty('margin-top')
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
