@@ -322,10 +322,12 @@ export function createSidePanel(): PanelRefs {
   // 自绘横条高度（2026-10-15 用户定稿 50px，初版 70）：贴顶占位 + 全员避让的基准——
   // CSS/避让偏移全部经此常量派生（模板字符串同源引用）
   const TOPBAR_H = 50
+  // 避让间距：左右两列与横条底之间的呼吸空隙（对齐面板 10px 间距栅格）——不能紧挨着
+  const TOPBAR_GAP = 10
   const applySidemenuTop = () => {
     const sm = document.getElementById('js_mp_sidemenu')
     const mainArea = document.querySelector('.weui-desktop-layout__main')
-    const topVal = Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H
+    const topVal = Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H + TOPBAR_GAP
     // 双保险：内联 important 为主；样式表级 ID 选择器 + important 兜底——微信 JS 若
     // 整体重写侧栏的 style 属性，内联声明跟着死，样式表规则不受影响
     // （2026-10-15「左边避让未生效」加固）
@@ -338,10 +340,14 @@ export function createSidePanel(): PanelRefs {
     }
     sideTop.textContent = `#js_mp_sidemenu{top:${topVal}px!important}`
   }
-  // main 的 padding 不碰（2026-10-15 定则）：微信自己的 JS 动态管理 main 顶距（sticky 顶栏
-  // 收缩逻辑——同一构建下实测我们写的 50!important 被其内联 important 改写成 20、随滚动在
-  // 30/50/20 间变），硬碰是消耗战且规则层必输（inline important > stylesheet important）。
-  // 让微信的间距引擎管编辑区顶距——卡片顶自然藏在横条后探出，对齐由 fixed 横条 + fixed 侧栏保证
+  // 右侧编辑器避让：main 的 padding 用内联 important 直接接管（微信 sticky 逻辑也在写它——
+  // 滚动态 30/20 变、且用内联 important 盖样式表；inline 对 inline 才有得打）。打赢手段：
+  // 盯 main 的 style 属性变更即时重打——MutationObserver 回调在微任务点执行、先于下一次
+  // 绘制，微信的中间值用户看不见（2026-10-15 吸顶+避让定稿；此前「不碰 main」的撤退已废）
+  const applyMainPad = () => {
+    const mainEl = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
+    mainEl?.style.setProperty('padding-top', TOPBAR_H + TOPBAR_GAP + 'px', 'important')
+  }
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -468,17 +474,22 @@ export function createSidePanel(): PanelRefs {
       // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素；侧栏若被整个换节点，top 也要在
       // 新节点上重打（内联样式随旧节点一起死）
       applySidemenuTop()
+      applyMainPad()
       if (wrp != null) {
         hideHeaderChildren(wrp)
         headerObserver = new MutationObserver(() => {
           hideHeaderChildren(wrp)
           applySidemenuTop()
+          applyMainPad()
         })
         headerObserver.observe(wrp, { childList: true })
         // 微信 JS 整体重写侧栏 style 属性会带走内联 top——盯 style 属性变更即重打
         // （applySidemenuTop 同值幂等：style 序列化不变不触发 record，不会自激）
         const smWatch = document.getElementById('js_mp_sidemenu')
         if (smWatch != null) headerObserver.observe(smWatch, { attributes: true, attributeFilter: ['style'] })
+        // main 的 padding 同理被微信 sticky 逻辑改写（滚动态变）——盯住、绘制前重打
+        const mainWatch = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
+        if (mainWatch != null) headerObserver.observe(mainWatch, { attributes: true, attributeFilter: ['style'] })
       }
       // 侧栏容器：只归零 margin/padding（setProperty important 防微信样式表 !important 压内联）
       if (sidemenu != null) {
@@ -502,6 +513,7 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.removeProperty('padding-top')
         sidemenu.style.removeProperty('top')
       }
+      document.querySelector<HTMLElement>('.weui-desktop-layout__main')?.style.removeProperty('padding-top')
       hideTopBar()
     }
   }
