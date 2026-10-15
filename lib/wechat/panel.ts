@@ -618,7 +618,23 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
-    const rows = ['诊断 v4', 'ProseMirror 数量: ' + editors.length]
+    const rows = ['诊断 v5', 'ProseMirror 数量: ' + editors.length]
+    // XPath 解析（2026-10-15：用户贴来要干掉的元素路径在此求值——点名元素与其内部全部按钮）
+    const XPATH_TARGET = '/html/body/div[2]/div/div/div/div/div[4]/div/div/div[2]'
+    const xEl = document.evaluate(XPATH_TARGET, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue
+    if (!(xEl instanceof Element)) {
+      rows.push('XPath[' + XPATH_TARGET + ']: 未命中')
+    } else {
+      const xr = xEl.getBoundingClientRect()
+      const xcs = getComputedStyle(xEl)
+      rows.push('XPath 命中: <' + xEl.tagName.toLowerCase() + (xEl.id ? '#' + xEl.id : '') + (xEl.className ? '.' + String(xEl.className).split(' ').join('.') : '') + '> top=' + Math.round(xr.top) + ' left=' + Math.round(xr.left) + ' w=' + Math.round(xr.width) + ' h=' + Math.round(xr.height) + ' display=' + xcs.display + ' pos=' + xcs.position)
+      const xBtns = [...xEl.querySelectorAll<HTMLElement>('button, a, [role="button"]')].slice(0, 24)
+      if (xBtns.length === 0) rows.push('  内部按钮: 无')
+      xBtns.forEach((b, i) => {
+        const br = b.getBoundingClientRect()
+        rows.push('  按钮#' + i + ' <' + b.tagName.toLowerCase() + (b.id ? '#' + b.id : '') + (b.className ? '.' + String(b.className).split(' ')[0] : '') + '> 文字「' + defaultTo(b.textContent?.trim().slice(0, 12), '') + '」 w=' + Math.round(br.width) + ' h=' + Math.round(br.height))
+      })
+    }
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
