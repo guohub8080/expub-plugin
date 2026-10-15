@@ -68,15 +68,16 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 - `.menu-pop__wrp` 只有侧栏 + `display:none` 遮罩两个子元素、自身 h=0——「侧栏上方 70px 空隙」**不是兄弟元素占位**（早期推断被子元素清单实测否决），就是 fixed 层自己的原生 top 偏移。
 - 三态实测（视口 797）：top=100 原生（高 681 + 70px 空白带）/ top=0（高 781 但**盖住全局顶栏 0–30**，2026-10-15 冲顶事故）/ top=30（无横条期终版——动态测量 `.weui-desktop-layout__main` 的 rect.top 不硬编码）→ **自绘横条上线后 top=主区顶+横条高**（初版 70px→100，2026-10-15 用户定稿 50px→80）——避让横条，横向铺满的横条贴顶占住主区首带。
 - 编辑器侧参照锚点：标题 `#title` top≈94、正文 `.ProseMirror` top≈184、主区/白卡顶 = 30。
+- **main 顶距是微信 JS 动态管理的（2026-10-15 悬案收口）**：`.weui-desktop-layout__main` 的 padding-top 是 sticky 顶栏收缩量——同一构建下实测随滚动 30/50/20 变，且微信会把我们写的 `50!important` 用**内联 important** 改写成 20（inline important > stylesheet important，规则层必输）。**定则：不碰 main 顶距**，让它的间距引擎管——卡片顶自然藏在横条后探出（实测卡片 top≈30 < 横条底 51），对齐由 fixed 横条 + fixed 侧栏保证。main 子元素清单实锤：main 只有 `main__area` 一个子元素，所谓「30px 偏移」从来不是常量、就是这个动态量。
 - 列表内容 `#js_side_article_list` 高度是**内容自适应**（实测 570、maxH=none）——容器拉高后卡片下方有留白；想让列表撑满整列是下一颗旋钮（未做）。
 
 **实现三层（CSS 不敌重渲染 → DOM 兜底 → observer 防复活）**：
 
-1. CSS 注入（`#expubgo-hide-header`）：`#header` / `.edui-editor-toolbarbox` / `.editor-toolbarbox-placeholder` display:none + 容器 `padding-top:0`（`.weui-desktop-layout__main__area` / `.js_main_inner` / `.menu-pop__wrp` / `.weui-desktop-layout__main__hd` / `.edit_area_container` / `.appmsg_edit_container`）——**例外 `.weui-desktop-layout__main` 是 `padding-top:${TOPBAR_H}px`（=50）**：自绘横条的避让（编辑区整体下移横条高）；只动这一个容器，嵌套容器 padding 会叠加、多容器各加横条高会爆。
+1. CSS 注入（`#expubgo-hide-header`）：`#header` / `.edui-editor-toolbarbox` / `.editor-toolbarbox-placeholder` display:none + 容器 `padding-top:0`（`.weui-desktop-layout__main__area` / `.js_main_inner` / `.menu-pop__wrp` / `.weui-desktop-layout__main__hd` / `.edit_area_container` / `.appmsg_edit_container`）——**main 顶距不碰**（微信 JS 动态管理，见定位机制节）；嵌套容器 padding 会叠加，归零清单只列真正需要归零的。
 2. DOM 直接操作兜底：`hideHeaderChildren` 隐藏 `.menu-pop__wrp` 里除侧栏外全部子元素；`applySidemenuTop` 把侧栏 top 设为主区顶（`Math.max(0, round(...))` 防滚动态量出负值）。全部走 `setProperty(..., 'important')`——微信样式表带 `!important` 会压过普通内联样式。
 3. MutationObserver（childList 盯 wrp + attributes 盯侧栏自身 style）开关开着期间持续补：新插子元素补隐藏 + 侧栏节点被整个换掉时在新节点上重打 top（内联样式随旧节点一起死）+ **微信 JS 整体重写侧栏 style 属性时立即重打 top**（同值幂等：style 序列化不变不触发 record，不自激）。**侧栏 top 双保险（2026-10-15「左边避让未生效」加固）**：内联 setProperty important 为主 + 样式表 `#expubgo-side-top`（ID 选择器 + important）兜底——style 属性被整体重写只杀内联，样式表规则幸存。开关关闭 = 移除 style 节点 + removeProperty + 恢复子元素 display + 断 observer + 移除横条。
 
-**自绘横条（顶栏优化的另一半，2026-10-15）**：顶栏优化的目的就是自家的条——藏掉微信粗顶栏，换成 **50px 自绘横条**（初版 70px，用户定稿 50；`#expubgo-top-bar`，fixed、**贴顶**=主区顶起铺满主区宽〔微信全局条正下方，占 30–80 带〕，`TOPBAR_H=50` 常量经模板字符串同源派生 CSS 与避让偏移），**其余内容避让**：侧栏 top=主区顶+50、`.weui-desktop-layout__main` padding-top:50 把编辑区压到横条之下。按钮 = **转调器**：图片/视频/音频/链接 在 `.edui-editor-toolbarbox` 子树按 文字/title 找**最深命中叶子** `.click()`，保存在 `#header` 子树同法——**display:none 不影响 .click()**，弹窗/管线全走微信官方；闪色反馈（绿=命中代点 / 红=没找到，800ms 还原）。锚定随 resize 防抖重锚 + 挂载后 600ms×10 轮重试（编辑器分片异步渲染）。**保存链路配套修复（同日）**：`triggerWechatSave` 的 isVisible 过滤会漏掉被藏的原生保存按钮——加全量按钮回退（排除插件自建 `[id^="expubgo-"]`，防横条「保存」自点回环）。
+**自绘横条（顶栏优化的另一半，2026-10-15）**：顶栏优化的目的就是自家的条——藏掉微信粗顶栏，换成 **50px 自绘横条**（初版 70px，用户定稿 50；`#expubgo-top-bar`，fixed、**贴顶**=主区顶起铺满主区宽〔微信全局条正下方，占 30–80 带〕，`TOPBAR_H=50` 常量经模板字符串同源派生 CSS 与避让偏移），**其余内容避让**：侧栏 top=主区顶+50；编辑区顶距交给微信自己的动态间距引擎（卡片顶藏在横条后探出，不与它打规则战）。按钮 = **转调器**：图片/视频/音频/链接 在 `.edui-editor-toolbarbox` 子树按 文字/title 找**最深命中叶子** `.click()`，保存在 `#header` 子树同法——**display:none 不影响 .click()**，弹窗/管线全走微信官方；闪色反馈（绿=命中代点 / 红=没找到，800ms 还原）。锚定随 resize 防抖重锚 + 挂载后 600ms×10 轮重试（编辑器分片异步渲染）。**保存链路配套修复（同日）**：`triggerWechatSave` 的 isVisible 过滤会漏掉被藏的原生保存按钮——加全量按钮回退（排除插件自建 `[id^="expubgo-"]`，防横条「保存」自点回环）。
 
 **开关状态持久化**：`chrome.storage.local` 键 `expubgoHideHeader`，页面刷新（content script 重启）后自动恢复勾选并直接生效——晚于面板挂载才插入的头部子元素由 observer 兜住。
 
@@ -89,6 +90,8 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 - **WXT dev 重载扩展不重注入已开页面**——watcher 重编 ≠ 页面在跑新构建，**必须 F5**。判断新旧构建的记号：console 里 `panel.ts:NNN` 的行号、新增诊断行（如 `ProseMirror 数量`）是否存在；DevTools 开了 Preserve log 时旧条目残留，认页面加载时间戳（`[mp editor waterfalls timing] start` 那行）。
 - **布局改动先量再改，不推演**：本轮 70px 空隙先后被误判为「容器 padding」→「兄弟元素占位」，最后定位三件套（position=fixed）一锤定音。微信改版/分辨率/缩放变了，先点布局诊断再动手。
 - 同页对照测量：开关 ON/OFF 各点一次诊断即得原生 vs 优化对照，无需二次刷新。
+- **rect.top 全是视口坐标——跨会话对比数字先确认滚动状态**：00:24 会话 main=30 vs 15:07 main=0 实为 30px 滚动之差，不是结构变化；要跨滚动状态比，用两元素的差值（同帧同滚、差值不变）。
+- **CSS 规则战位次（2026-10-15 实战）**：stylesheet !important > 内联非 important，但 **inline !important 赢一切**——微信 JS 用 setProperty(x,'important') 写内联时，我们任何样式表规则都死。别打必输的规则战：要么 inline + observer 重打（如侧栏 top），要么干脆让位（如 main 顶距）。
 
 ## 微信图床防盗链：原理与方案谱系（本插件 DNR 的定位）
 
