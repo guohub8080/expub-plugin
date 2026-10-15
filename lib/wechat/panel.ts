@@ -326,8 +326,9 @@ export function createSidePanel(): PanelRefs {
   const TOPBAR_GAP = 10
   const applySidemenuTop = () => {
     const sm = document.getElementById('js_mp_sidemenu')
-    const mainArea = document.querySelector('.weui-desktop-layout__main')
-    const topVal = Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H + TOPBAR_GAP
+    // 吸顶体系全用视口常量：main 的 top 随微信自身状态漂移（实测跨态 0/30），
+    // 测量锚定会留陈旧值（2026-10-15「横条不在顶上」修正）
+    const topVal = TOPBAR_H + TOPBAR_GAP
     // 双保险：内联 important 为主；样式表级 ID 选择器 + important 兜底——微信 JS 若
     // 整体重写侧栏的 style 属性，内联声明跟着死，样式表规则不受影响
     // （2026-10-15「左边避让未生效」加固）
@@ -351,10 +352,14 @@ export function createSidePanel(): PanelRefs {
     const mainEl = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
     const area = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
     if (mainEl == null || area == null) return
+    // 目标 area 的绝对位置 = 横条底 + 间距（60，与侧栏同一常量）；换算进 gap 目标时用
+    // main 的文档位（rect.top + scrollY，滚动无关），微信全局条在不在都成立
+    const mainDocTop = Math.round(mainEl.getBoundingClientRect().top + window.scrollY)
+    const target = Math.max(0, TOPBAR_H + TOPBAR_GAP - Math.max(0, mainDocTop))
     for (let i = 0; i < 3; i += 1) {
       const cur = Math.round(defaultTo(parseFloat(getComputedStyle(area).marginTop), 0))
       const gap = Math.round(area.getBoundingClientRect().top - mainEl.getBoundingClientRect().top)
-      const next = Math.max(0, Math.min(TOPBAR_H * 2, cur + (TOPBAR_H + TOPBAR_GAP - gap)))
+      const next = Math.max(0, Math.min(TOPBAR_H * 2, cur + (target - gap)))
       if (next === cur) break
       area.style.setProperty('margin-top', next + 'px', 'important')
     }
@@ -431,8 +436,8 @@ export function createSidePanel(): PanelRefs {
     const mainArea = document.querySelector('.weui-desktop-layout__main')
     const rect = defaultTo(mainArea?.getBoundingClientRect(), null)
     if (rect == null) return
-    // 贴顶铺满主区：top=主区顶（微信全局条正下方）、left/width=主区横向范围
-    bar.style.top = Math.max(0, Math.round(rect.top)) + 'px'
+    // 吸顶 = 视口顶常量 0（main 的 top 随微信状态漂移，不测量）；left/width 仍随主区横向范围
+    bar.style.top = '0'
     bar.style.left = Math.round(rect.left) + 'px'
     bar.style.width = Math.round(rect.width) + 'px'
   }
