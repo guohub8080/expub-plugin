@@ -22,7 +22,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 | `entrypoints/wechat.content.ts` | 微信编辑器侧全部逻辑（隔离世界、`document_idle`）：侧栏面板挂载 `#js_side_article_list`、宽度对齐侧栏原生卡片（`all:unset` 块级默认占满容器宽会戳出侧栏）。**面板 = 头部两胶囊 tab（学 expubgo ActionPanel head-as-tab；logo +「草稿箱」/「手动导入」/「界面优化」，激活态 blue800 #1565C0 胶囊加粗白字；2026-10-13 定稿：手动导入独立成 tab、工具 tab 随获取源码并入而撤销；2026-10-15 第三胶囊「界面优化」上线——顶栏优化开关 + 布局诊断，方案见「微信编辑器界面优化」节）**：① 草稿箱 tab = 封面快照（pendingInject 发送那一刻定格：大图 2.35:1 + 小图 1:1 等高并排）+ 标题/副标题两行省略 + 按钮行〔左「扔掉草稿」（次级 34px、hover 泛红、常驻、无暂存点给轻提示）+ 右「一键导入」（宽与 1:1 小封面同总宽、落其正下方——多版对齐方案试错后终版）〕+ 反馈区；② 手动导入 tab = textarea（整份 HTML 文档自动取 `<body>`）→ 按钮行〔左 **连体组**〔获取源码 | 清空编辑器〕（两颗次级钮中间相连共边框——2026-10-13 用户定则勘误：连体的是这两颗）+ 右下角独立「导入并保存」绿主钮（工具 tab 已撤销，回两胶囊；反馈都落本 tab）〕→ 反馈行（空文案 display:none 彻底不占位）→ **导入日志卡**（原「Diff 日志」更名——日志覆盖全流程不只 diff；标题+改写数徽标+复制钮+SVG 箭头，首次出报告才出现、默认折叠；卡内为 Markdown 渲染视图，原文经复制进剪贴板）——「导入并保存」为单按钮全流程且**失败也留痕**：flowNotes 逐步记录（写入路线/接口拒绝原文/读数/保存触发结果/报错在哪一步）进「流程记录」段；保存未发生时 afterSave=null——导入期照比、保存期缺省注明、附码两段；异常 catch 也出部分日志；JSAPI 被拒〔导入门禁〕时 jsapiError 原文如实记录「已走 DOM 直写回退」；（工具 tab 已撤销——获取源码并入手动导入连体组）。粘贴内容保留可反复导入；写入引擎与一键导入同一条（writeBody：JSAPI 优先 / DOM+代码锁回退）。**获取源码 = 反向通道**：无视暂存/导入历史，读编辑器**现态**全部正文 HTML 到剪贴板——「重新取回微信的编辑」，验证保存改写的内容保真度检验器。其余：正文写入双路线 + 保存钩子 + 导入封面域名护栏 + 组合封面图智能默认 + 清空编辑器尽力移除封面 + 方形封面（1:1）只读预览卡（编辑器实时状态镜像，与面板快照语义不同） |
 | `lib/wechat/editor.ts` | 编辑器交互原语（2026-10-12 从 wechat.content.ts 按功能拆出）：DOM 锚点（标题/正文/摘要，新版 ProseMirror + 旧版 UEditor 双兜底）+ 填充原语（受控字段 setter / 源级替换）+ JSAPI 客户端（invokeMpEditorApi / editorJsapiReady，经 page-bridge 主世界中转）+ 代码锁引擎（strictLock 三件套：直写 / 父级 observer / 保存钩子）+ 正文读写（writeBody / clearBody：JSAPI 优先、DOM+锁回退）+ waitForStableDoc。攻防背景与实测坑的完整注释在此文件头 |
 | `lib/wechat/cover.ts` | 封面数学与探测：纯函数区（normalizeCrop / applyCropBackground——微信归一化裁剪模型的校验与同款几何本地渲染；probeImageAspect / combinedCoverCrops——组合图 AR≈3.35 智能默认，契约按载荷陈述）+ 方图预览卡（编辑器实时状态只读镜像：crop-hook 真图 → Vue 坐标还原 → 大图近似三层降级，挂在「封面和摘要」组 content_main 紧后兄弟；syncSquarePreview / watchSquarePreview / initCoverUpdatedListener） |
-| `lib/wechat/panel.ts` | 侧栏面板「ExPubGo草稿箱」UI：createSidePanel（头部行 + 封面快照行 + 标题/副标题 + 按钮行 + 反馈区，全内联样式自绘）+ setFeedback（有文案 10px / 清空连 margin 归零——防空反馈区叠双倍底距）+ refreshStatus（快照刷新，pendingInject 定格语义；组合图异步探测补齐渲染）+ PanelRefs 单例（get/set）+ 界面优化 tab（2026-10-15）：mkToggleRow「顶栏优化」开关（toggleHeader 三层实现——CSS 注入 `#expubgo-hide-header` / DOM 兜底 hideHeaderChildren + applySidemenuTop / MutationObserver 防重渲染复活；开关状态持久化 storage 键 expubgoHideHeader、刷新自动恢复生效）+ 「布局诊断」btnDiag（几何 / 定位三件套 / 高度机制 / wrp 子元素清单 / 父链，机制与坑见「微信编辑器界面优化」节） |
+| `lib/wechat/panel.ts` | 侧栏面板「ExPubGo草稿箱」UI：createSidePanel（头部行 + 封面快照行 + 标题/副标题 + 按钮行 + 反馈区，全内联样式自绘）+ setFeedback（有文案 10px / 清空连 margin 归零——防空反馈区叠双倍底距）+ refreshStatus（快照刷新，pendingInject 定格语义；组合图异步探测补齐渲染）+ PanelRefs 单例（get/set）+ 界面优化 tab（2026-10-15）：mkToggleRow「顶栏优化」开关（toggleHeader 三层实现——CSS 注入 `#expubgo-hide-header` / DOM 兜底 hideHeaderChildren + applySidemenuTop / MutationObserver 防重渲染复活；开关状态持久化 storage 键 expubgoHideHeader、刷新自动恢复生效）+「冒泡隐藏」开关（文字锚点 findBubbleHosts 隐藏 一键排版/文章设置/问题反馈，storage 键 expubgoHideBubbles）+ 「布局诊断」btnDiag（几何 / 定位三件套 / 高度机制 / 冒泡探测 / wrp 子元素清单 / 父链，机制与坑见「微信编辑器界面优化」节） |
 | `public/` | 原样拷贝进产物根：`_locales/`（zh_CN/en 文案，商店语言识别源）+ `icons/`（16/32/48/128 PNG，manifest 引用）+ `no-referrer.js`（no-referrer meta 注入的持久注册版小脚本，由 background 注册、SW 死活无关——删它防盗链就少一层，见防盗链章节开发注意点②） |
 | `dev/` | 开发工具，不打包：`icon.svg` 矢量源、`render-icon.html` 图标栅格化（输出到 `public/icons/`）、`store-assets/` 商店上架素材（见其目录内 README） |
 
@@ -60,7 +60,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 
 ## 微信编辑器界面优化：顶栏优化 + 侧栏对齐（2026-10-15 定案，随迭代更新）
 
-「界面优化」tab（面板第三胶囊）=「顶栏优化」开关 +「布局诊断」按钮。设计哲学与全项目一致：**只隐藏微信自家控件，不删除不改功能**，开关关闭即完整恢复。全部逻辑在 `lib/wechat/panel.ts`（`toggleHeader` / `applySidemenuTop` / `hideHeaderChildren` / `btnDiag`）。
+「界面优化」tab（面板第三胶囊）=「顶栏优化」+「冒泡隐藏」两开关 +「布局诊断」按钮。设计哲学与全项目一致：**只隐藏微信自家控件，不删除不改功能**，开关关闭即完整恢复。全部逻辑在 `lib/wechat/panel.ts`（`toggleHeader` / `applySidemenuTop` / `hideHeaderChildren` / `toggleBubbles` / `findBubbleHosts` / `btnDiag`）。
 
 **侧栏定位机制（定位三件套实测定案，一切布局改动的地基）**：
 
@@ -77,6 +77,8 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 3. MutationObserver（childList 盯 wrp）开关开着期间持续补：新插子元素补隐藏 + 侧栏节点被整个换掉时在新节点上重打 top（内联样式随旧节点一起死）；开关关闭 = 移除 style 节点 + removeProperty + 恢复子元素 display + 断 observer。
 
 **开关状态持久化**：`chrome.storage.local` 键 `expubgoHideHeader`，页面刷新（content script 重启）后自动恢复勾选并直接生效——晚于面板挂载才插入的头部子元素由 observer 兜住。
+
+**冒泡隐藏（2026-10-15 第二颗开关）**：隐藏编辑器浮动浮层「一键排版 / 文章设置 / 问题反馈」。不猜 class——**文字锚点定位**（`findBubbleHosts`）：`textContent.trim()` 恰为标签的最外层元素（链顶——标签 + 图标的壳整个兜住），内联 `display:none`；Vue 重渲染复活由 body 子树 childList observer 防御（400ms debounce——编辑器打字也触发 subtree 变更，每次突变全文搜标签太贵）；开关状态持久化 storage 键 `expubgoHideBubbles`。布局诊断带「冒泡探测」段逐标签报宿主 tag/class/top/left/w/h/display：命中且 display=none 即生效；`未找到` = 浮层在别处（iframe）或文案不同。风险边界：文字锚点会命中页面上一切同文案元素（如菜单项），多命中时诊断带 `#0/#1` 编号，过杀据此收窄。
 
 **布局诊断（btnDiag，改布局前后必点）**：量 header/toolbar/侧栏/`.menu-pop__wrp`/编辑器/`#title` + `sidemenu 定位三件套`（position/top/offsetParent）+ 高度机制（inline/computed/maxH）+ `window.innerHeight` + wrp 子元素清单 + 侧栏父链五层，console.info + alert 双出。**坑：页面上 `.ProseMirror` 有多个（正文 + 摘要迷你款），querySelector 取第一个会量到 30px 的迷你款——按高度排序取最高才是正文**（「编辑器 h=30」乌龙的修正）。
 

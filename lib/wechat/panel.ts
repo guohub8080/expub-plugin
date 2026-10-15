@@ -38,6 +38,7 @@
 import { browser } from 'wxt/browser'
 import { isNotNil } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
+import { debounce } from 'es-toolkit'
 import {
   STORAGE_KEY_PENDING,
   type PendingInject,
@@ -387,6 +388,50 @@ export function createSidePanel(): PanelRefs {
       toggleHeader(true)
     }
   })
+  // 冒泡隐藏：编辑器里的三个浮层（一键排版/文章设置/问题反馈）。不猜 class——文字锚点定位：
+  // textContent 恰为标签的最外层元素（链顶——标签 + 图标的壳整个兜住，只藏文字不藏壳的问题不存在）；
+  // Vue 重渲染复活由 body 子树 observer 防御，400ms 防抖（编辑器打字也触发 subtree 变更，
+  // 每次突变都全文搜标签太贵）
+  const BUBBLE_LABELS = ['一键排版', '文章设置', '问题反馈']
+  const findBubbleHosts = (label: string): HTMLElement[] =>
+    [...document.querySelectorAll<HTMLElement>('div,span,a,button,p,li')]
+      .filter((el) => el.textContent?.trim() === label)
+      .filter((el) => !(el.parentElement instanceof HTMLElement && el.parentElement.textContent?.trim() === label))
+  const hideBubbleHosts = () => {
+    for (const label of BUBBLE_LABELS) {
+      for (const host of findBubbleHosts(label)) {
+        if (host.style.display !== 'none') host.style.display = 'none'
+      }
+    }
+  }
+  let bubbleObserver: MutationObserver | null = null
+  const debouncedHideBubbles = debounce(hideBubbleHosts, 400)
+  const toggleBubbles = (hide: boolean) => {
+    if (hide && bubbleObserver == null) {
+      hideBubbleHosts()
+      bubbleObserver = new MutationObserver(() => { debouncedHideBubbles() })
+      bubbleObserver.observe(document.body, { childList: true, subtree: true })
+    } else if (!hide && bubbleObserver != null) {
+      bubbleObserver.disconnect()
+      bubbleObserver = null
+      debouncedHideBubbles.cancel()
+      for (const label of BUBBLE_LABELS) {
+        for (const host of findBubbleHosts(label)) host.style.display = ''
+      }
+    }
+  }
+  const bubbleToggle = mkToggleRow('冒泡隐藏', '隐藏编辑器浮动的一键排版 / 文章设置 / 问题反馈（按文字锚点定位，微信改版换 class 也不怕）', toggleBubbles)
+  thirdView.appendChild(bubbleToggle.row)
+  const BUBBLE_TOGGLE_KEY = 'expubgoHideBubbles'
+  bubbleToggle.cb.addEventListener('change', () => {
+    void browser.storage.local.set({ [BUBBLE_TOGGLE_KEY]: bubbleToggle.cb.checked })
+  })
+  void browser.storage.local.get(BUBBLE_TOGGLE_KEY).then((stored) => {
+    if (stored[BUBBLE_TOGGLE_KEY] === true) {
+      bubbleToggle.cb.checked = true
+      toggleBubbles(true)
+    }
+  })
   // 布局诊断：量侧栏与编辑器的实际几何位置，找出谁还在占空间
   const btnDiag = document.createElement('button')
   btnDiag.type = 'button'
@@ -442,6 +487,19 @@ export function createSidePanel(): PanelRefs {
       rows.push('侧栏列表高度: inline=' + (side.style.height || '无') + ' computed=' + csSide.height + ' maxH=' + csSide.maxHeight)
     }
     rows.push('window: innerHeight=' + window.innerHeight)
+    // 冒泡探测：文字锚点命中的宿主——确认「冒泡隐藏」藏对元素（命中且 display=none 即生效；
+    // 未找到 = 浮层在别处（iframe？）或文案不同；多命中会带 #0/#1 编号，过杀据此收窄）
+    for (const label of BUBBLE_LABELS) {
+      const hosts = findBubbleHosts(label)
+      if (hosts.length === 0) {
+        rows.push('冒泡[' + label + ']: 未找到')
+        continue
+      }
+      hosts.forEach((host, i) => {
+        const r = host.getBoundingClientRect()
+        rows.push('冒泡[' + label + ']' + (hosts.length > 1 ? '#' + i : '') + ': <' + host.tagName.toLowerCase() + (host.id ? '#' + host.id : '') + (host.className ? '.' + String(host.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' left=' + Math.round(r.left) + ' w=' + Math.round(r.width) + ' h=' + Math.round(r.height) + ' display=' + getComputedStyle(host).display)
+      })
+    }
     // 列出 menu-pop__wrp 的全部子元素几何
     const wrp = document.querySelector('.menu-pop__wrp')
     if (wrp != null) {
