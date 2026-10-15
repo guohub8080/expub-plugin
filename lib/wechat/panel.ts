@@ -397,7 +397,14 @@ export function createSidePanel(): PanelRefs {
     [...document.querySelectorAll<HTMLElement>('div,span,a,button,p,li')]
       .filter((el) => el.textContent?.trim() === label)
       .filter((el) => !(el.parentElement instanceof HTMLElement && el.parentElement.textContent?.trim() === label))
+  // 问题反馈是「图标壳 + hover 展开文字」的 weui-desktop-online-faq 组件：文字层原生
+  // display:none（不可见），文字锚点只够到不可见节点——按 weui 稳定类名整根拔掉
+  // （2026-10-15 用户贴 DOM 实锤）
+  const FAQ_SELECTOR = '.weui-desktop-online-faq__wrp'
   const hideBubbleHosts = () => {
+    for (const el of document.querySelectorAll<HTMLElement>(FAQ_SELECTOR)) {
+      if (el.style.display !== 'none') el.style.display = 'none'
+    }
     for (const label of BUBBLE_LABELS) {
       for (const host of findBubbleHosts(label)) {
         if (host.style.display !== 'none') host.style.display = 'none'
@@ -415,6 +422,7 @@ export function createSidePanel(): PanelRefs {
       bubbleObserver.disconnect()
       bubbleObserver = null
       debouncedHideBubbles.cancel()
+      for (const el of document.querySelectorAll<HTMLElement>(FAQ_SELECTOR)) el.style.display = ''
       for (const label of BUBBLE_LABELS) {
         for (const host of findBubbleHosts(label)) host.style.display = ''
       }
@@ -499,6 +507,14 @@ export function createSidePanel(): PanelRefs {
         const r = host.getBoundingClientRect()
         rows.push('冒泡[' + label + ']' + (hosts.length > 1 ? '#' + i : '') + ': <' + host.tagName.toLowerCase() + (host.id ? '#' + host.id : '') + (host.className ? '.' + String(host.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' left=' + Math.round(r.left) + ' w=' + Math.round(r.width) + ' h=' + Math.round(r.height) + ' display=' + getComputedStyle(host).display)
       })
+    }
+    // 问题反馈壳单独探测（文字锚点够不到的图标壳，按类名锚定）
+    const faq = document.querySelector('.weui-desktop-online-faq__wrp')
+    if (faq == null) {
+      rows.push('冒泡[问题反馈壳]: 未找到')
+    } else {
+      const rf = faq.getBoundingClientRect()
+      rows.push('冒泡[问题反馈壳]: top=' + Math.round(rf.top) + ' left=' + Math.round(rf.left) + ' w=' + Math.round(rf.width) + ' h=' + Math.round(rf.height) + ' display=' + getComputedStyle(faq).display)
     }
     // 列出 menu-pop__wrp 的全部子元素几何
     const wrp = document.querySelector('.menu-pop__wrp')

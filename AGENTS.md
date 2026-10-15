@@ -78,7 +78,7 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 
 **开关状态持久化**：`chrome.storage.local` 键 `expubgoHideHeader`，页面刷新（content script 重启）后自动恢复勾选并直接生效——晚于面板挂载才插入的头部子元素由 observer 兜住。
 
-**冒泡隐藏（2026-10-15 第二颗开关）**：隐藏编辑器浮动浮层「一键排版 / 文章设置 / 问题反馈」。不猜 class——**文字锚点定位**（`findBubbleHosts`）：`textContent.trim()` 恰为标签的最外层元素（链顶——标签 + 图标的壳整个兜住），内联 `display:none`；Vue 重渲染复活由 body 子树 childList observer 防御（400ms debounce——编辑器打字也触发 subtree 变更，每次突变全文搜标签太贵）；开关状态持久化 storage 键 `expubgoHideBubbles`。布局诊断带「冒泡探测」段逐标签报宿主 tag/class/top/left/w/h/display：命中且 display=none 即生效；`未找到` = 浮层在别处（iframe）或文案不同。风险边界：文字锚点会命中页面上一切同文案元素（如菜单项），多命中时诊断带 `#0/#1` 编号，过杀据此收窄。
+**冒泡隐藏（2026-10-15 第二颗开关）**：隐藏编辑器浮动浮层「一键排版 / 文章设置 / 问题反馈」。不猜 class——**文字锚点定位**（`findBubbleHosts`）：`textContent.trim()` 恰为标签的最外层元素（链顶——标签 + 图标的壳整个兜住），内联 `display:none`；Vue 重渲染复活由 body 子树 childList observer 防御（400ms debounce——编辑器打字也触发 subtree 变更，每次突变全文搜标签太贵）；开关状态持久化 storage 键 `expubgoHideBubbles`。布局诊断带「冒泡探测」段逐标签报宿主 tag/class/top/left/w/h/display：命中且 display=none 即生效；`未找到` = 浮层在别处（iframe）或文案不同。风险边界：文字锚点会命中页面上一切同文案元素（如菜单项），多命中时诊断带 `#0/#1` 编号，过杀据此收窄。**问题反馈是例外（2026-10-15 用户贴 DOM 实锤）**：weui-desktop-online-faq 组件是「图标壳常驻 + hover 展开文字」——文字层原生 display:none，文字锚点只够到不可见节点；按 weui 稳定类名 `.weui-desktop-online-faq__wrp` 整根 display:none（诊断带「问题反馈壳」单独探测行）。
 
 **布局诊断（btnDiag，改布局前后必点）**：量 header/toolbar/侧栏/`.menu-pop__wrp`/编辑器/`#title` + `sidemenu 定位三件套`（position/top/offsetParent）+ 高度机制（inline/computed/maxH）+ `window.innerHeight` + wrp 子元素清单 + 侧栏父链五层，console.info + alert 双出。**坑：页面上 `.ProseMirror` 有多个（正文 + 摘要迷你款），querySelector 取第一个会量到 30px 的迷你款——按高度排序取最高才是正文**（「编辑器 h=30」乌龙的修正）。
 
