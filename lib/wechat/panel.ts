@@ -1316,15 +1316,12 @@ export function createSidePanel(): PanelRefs {
   foldGlyph.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>`
   foldGlyph.style.cssText = 'display:inline-flex;transition:transform .2s;transform:rotate(90deg);'
   headFold.appendChild(foldGlyph)
-  let panelPadBottomOrig = ''
   const applyHeadFold = (folded: boolean) => {
     headFolded = folded
     if (foldGlyph != null) foldGlyph.style.transform = folded ? 'rotate(0deg)' : 'rotate(90deg)'
-    // 底距条件化（2026-10-15 用户定则·字面版）：折叠 = 保留原 padding-bottom（head 行
-    // 封底、不贴边）；打开 = padding-bottom 0（内容区自己管底距）。head 底距同理：折叠 0
-    //（padding 已封底）、展开 10
-    if (panelPadBottomOrig === '') panelPadBottomOrig = panel.style.paddingBottom
-    panel.style.setProperty('padding-bottom', folded ? panelPadBottomOrig : '0', 'important')
+    // 底距终版（2026-10-16）：面板 padding-bottom 永远保持原生不动（展开态清零会令
+    // 内容贴底覆盖——实测否决）；折叠时只把 head 自身的 margin-bottom 归零（head 成为
+    // 最后一行，10px margin + 卡片底衬叠出双份空隙，即最初「不一致」的真身），展开恢复
     header.style.marginBottom = folded ? '0' : '10px'
     if (folded) {
       stashView.style.display = 'none'
