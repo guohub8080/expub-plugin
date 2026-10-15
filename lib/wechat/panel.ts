@@ -729,6 +729,9 @@ export function createSidePanel(): PanelRefs {
     }
     for (const old of [...rail.children]) old.remove()
     for (const b of incoming) rail.appendChild(b)
+    // 空壳隐藏：子块搬空后容器自身（.appsmg-editor__after-area 自带盒样式）不再在
+    // 编辑区占位；Vue 往 display:none 的容器里重建子块不受影响，observer 照常重搬
+    sections.style.setProperty('display', 'none', 'important')
     // 封面行：[2.35 封面 | gap10 | 1:1 方图] 等高、总宽恒等于框内容宽——算术定尺寸：
     // h = (W - gap) / 3.35（2.35h + h + gap = W），写死到像素
     const coverGroup = document.getElementById('js_cover_description_area')
@@ -826,6 +829,8 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
+      // 先解除空壳隐藏，再搬回子块
+      configHomeEl?.style.removeProperty('display')
       // 拆封面行：content_main / 预览卡回封面组、行内定尺寸样式全部还原
       const row = document.getElementById('expubgo-cover-row')
       if (row != null) {
