@@ -366,16 +366,9 @@ export function createSidePanel(): PanelRefs {
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
   const applyEditorFluid = () => {
-    // ① fixed 侧栏宽度预留（2026-10-15 遮挡根治补完）：文档流从未给 fixed 侧栏让位
-    //（微信原生赌窗口够宽），内容列的居中/收窄参照系含侧栏底下那块——窄窗口时卡片
-    // 左半边滑进侧栏底下。main__area 打 padding-left = 侧栏宽 + 16，真·可用范围起算
-    const area = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
-    const smRes = document.getElementById('js_mp_sidemenu')
-    if (area != null && smRes != null) {
-      const smW = Math.round(smRes.getBoundingClientRect().width)
-      if (smW > 0) area.style.setProperty('padding-left', smW + 16 + 'px', 'important')
-    }
-    // ② 卡片流式：宽屏 768 封顶、窄屏跟随（预留后的）可用宽度，auto margin 居中
+    // ⚠ 侧栏宽度预留方案已撤（2026-10-16 实测否决）：微信原生对内容列已有左侧定位，
+    // 再叠一整条侧栏宽 = 双重预留，编辑区被严重右挤。窄屏遮挡改数据驱动：先量原生
+    // 预留量与卡片左缘 vs 侧栏右缘的差值，再精准补差
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
       pannel.style.setProperty('width', 'auto', 'important')
@@ -399,6 +392,8 @@ export function createSidePanel(): PanelRefs {
       for (const prop of ['width', 'max-width', 'min-width', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
     }
   }
+  // 窄屏遮挡测量（2026-10-16）：诊断输出卡片左缘 vs 侧栏右缘的差值——原生预留量、
+  // 还差多少一目了然，补差值而不是整条侧栏宽
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -1055,7 +1050,15 @@ export function createSidePanel(): PanelRefs {
       if (el == null) { rows.push('卡片链 ' + sel + ': 未找到'); continue }
       const cr = el.getBoundingClientRect()
       const csC = getComputedStyle(el)
-      rows.push('卡片链 ' + sel + ': w=' + Math.round(cr.width) + ' cssW=' + csC.width + ' minW=' + csC.minWidth + ' maxW=' + csC.maxWidth)
+      rows.push('卡片链 ' + sel + ': left=' + Math.round(cr.left) + ' w=' + Math.round(cr.width) + ' cssW=' + csC.width + ' minW=' + csC.minWidth + ' maxW=' + csC.maxWidth)
+    }
+    // 遮挡测量：卡片左缘 vs 侧栏右缘的差值（负数=卡片钻进侧栏底下）
+    {
+      const pannelX = document.querySelector('#editor_pannel')?.getBoundingClientRect()
+      const sideX = document.getElementById('js_mp_sidemenu')?.getBoundingClientRect()
+      if (pannelX != null && sideX != null) {
+        rows.push('遮挡测量: 卡片left=' + Math.round(pannelX.left) + ' 侧栏right=' + Math.round(sideX.right) + ' 差值=' + Math.round(pannelX.left - sideX.right) + '（负=遮挡）')
+      }
     }
     // 冒泡探测：文字锚点命中的宿主——确认「冒泡隐藏」藏对元素（命中且 display=none 即生效；
     // 未找到 = 浮层在别处（iframe？）或文案不同；多命中会带 #0/#1 编号，过杀据此收窄）
