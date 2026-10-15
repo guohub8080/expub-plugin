@@ -383,9 +383,17 @@ export function createSidePanel(): PanelRefs {
       contentCol.style.setProperty('max-width', 'none', 'important')
       contentCol.style.setProperty('min-width', '0', 'important')
     }
+    // 编辑器自带 paddingX 95→24（2026-10-16 横向计算链实锤：#js_appmsg_editor padL/R=95
+    // 是 768 宽卡的设计衬距，卡片收窄后内容区被衬得过瘦）
+    const appmsgEd = document.querySelector<HTMLElement>('#js_appmsg_editor')
+    appmsgEd?.style.setProperty('padding-left', '24px', 'important')
+    appmsgEd?.style.setProperty('padding-right', '24px', 'important')
   }
   const revertEditorFluid = () => {
     document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-left')
+    const appmsgEdBack = document.querySelector<HTMLElement>('#js_appmsg_editor')
+    appmsgEdBack?.style.removeProperty('padding-left')
+    appmsgEdBack?.style.removeProperty('padding-right')
     for (const sel of ['#editor_pannel', '#appmsg_content']) {
       const el = document.querySelector<HTMLElement>(sel)
       if (el == null) continue
