@@ -520,18 +520,31 @@ export function createSidePanel(): PanelRefs {
       logoHomeNext = logo.nextSibling
     }
     for (const old of [...slot.children]) old.remove()
-    // 限高 + 上下居中：Logo 壳自带页头级高度（~48px）会撑高横条观感——钳到 20px（用户定稿）
-    // 并让内部 svg/img 等比跟随（height:100%），壳自身转 flex 垂直居中
-    logo.style.setProperty('margin', '0', 'important')
-    logo.style.setProperty('height', '20px', 'important')
-    logo.style.setProperty('display', 'flex', 'important')
-    logo.style.setProperty('align-items', 'center', 'important')
-    const innerLogo = logo.querySelector('svg, img')
-    if (innerLogo instanceof HTMLElement) {
-      innerLogo.style.setProperty('height', '100%', 'important')
-      innerLogo.style.setProperty('width', 'auto', 'important')
+    // 原生壳是 h1，锚点为空元素、Logo 是其 CSS 背景图（weui-desktop-logo__inner 固定
+    // 240×40 背景盒）——钳外层无效。h1 换同 class 的 div（2026-10-15 用户定则）；锚点
+    // 等比缩到高 20（240×40 是 6:1 → 宽 120）+ background-size:contain
+    let host: HTMLElement = logo
+    if (logo.tagName.toLowerCase() === 'h1') {
+      const div = document.createElement('div')
+      div.className = logo.className
+      logo.replaceWith(div)
+      while (logo.firstChild != null) div.appendChild(logo.firstChild)
+      host = div
     }
-    slot.appendChild(logo)
+    host.style.setProperty('margin', '0', 'important')
+    host.style.setProperty('height', '20px', 'important')
+    host.style.setProperty('display', 'flex', 'important')
+    host.style.setProperty('align-items', 'center', 'important')
+    const anchor = host.querySelector<HTMLElement>('.weui-desktop-logo__inner')
+    if (anchor != null) {
+      anchor.style.setProperty('display', 'block', 'important')
+      anchor.style.setProperty('width', '120px', 'important')
+      anchor.style.setProperty('height', '20px', 'important')
+      anchor.style.setProperty('background-size', 'contain', 'important')
+      anchor.style.setProperty('background-repeat', 'no-repeat', 'important')
+      anchor.style.setProperty('background-position', 'center center', 'important')
+    }
+    slot.appendChild(host)
   }
   const restoreNativeLogo = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-logo-slot')
