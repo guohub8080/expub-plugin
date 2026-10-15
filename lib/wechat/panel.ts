@@ -447,6 +447,9 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
+        // 30px 悬案首杀猜测：main 直接子级里的 main__hd 存根行（侧栏虽也叫 main__hd 但不是
+        // main 的直接子级，子选择器 + :not 双保险）——若真凶另有其人，由 main 子元素清单点名后再补
+        '.weui-desktop-layout__main > .weui-desktop-layout__main__hd:not(#js_mp_sidemenu){display:none!important}',
         // 横条避让：主容器顶 padding=横条高，把编辑区压到横条之下（其余容器仍归零——
         // 嵌套容器 padding 会叠加，多容器各加横条高会爆，只动这一个）
         `.weui-desktop-layout__main{padding-top:${TOPBAR_H}px!important}`,
@@ -585,7 +588,8 @@ export function createSidePanel(): PanelRefs {
     const toolbar = document.querySelector('.edui-editor-toolbarbox')
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
-    const rows = ['ProseMirror 数量: ' + editors.length]
+    // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
+    const rows = ['诊断 v3', 'ProseMirror 数量: ' + editors.length]
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
