@@ -338,6 +338,10 @@ export function createSidePanel(): PanelRefs {
     }
     sideTop.textContent = `#js_mp_sidemenu{top:${topVal}px!important}`
   }
+  // main 的 padding 不碰（2026-10-15 定则）：微信自己的 JS 动态管理 main 顶距（sticky 顶栏
+  // 收缩逻辑——同一构建下实测我们写的 50!important 被其内联 important 改写成 20、随滚动在
+  // 30/50/20 间变），硬碰是消耗战且规则层必输（inline important > stylesheet important）。
+  // 让微信的间距引擎管编辑区顶距——卡片顶自然藏在横条后探出，对齐由 fixed 横条 + fixed 侧栏保证
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -412,7 +416,10 @@ export function createSidePanel(): PanelRefs {
     bar.style.left = Math.round(rect.left) + 'px'
     bar.style.width = Math.round(rect.width) + 'px'
   }
-  const debouncedAnchorTopBar = debounce(anchorTopBar, 200)
+  const applyBarLayout = () => {
+    anchorTopBar()
+  }
+  const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
   let topBarRetry: ReturnType<typeof setInterval> | null = null
   const showTopBar = () => {
     if (document.getElementById(TOPBAR_ID) != null) return
@@ -421,7 +428,7 @@ export function createSidePanel(): PanelRefs {
     // 编辑器分片异步渲染——挂载时卡片可能还没出现（锚定落兜底值），重试几轮校准
     let rounds = 0
     topBarRetry = setInterval(() => {
-      anchorTopBar()
+      applyBarLayout()
       rounds += 1
       if (rounds >= 10 && topBarRetry != null) {
         clearInterval(topBarRetry)
@@ -447,12 +454,8 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
-        // 30px 悬案首杀猜测：main 直接子级里的 main__hd 存根行（侧栏虽也叫 main__hd 但不是
-        // main 的直接子级，子选择器 + :not 双保险）——若真凶另有其人，由 main 子元素清单点名后再补
-        '.weui-desktop-layout__main > .weui-desktop-layout__main__hd:not(#js_mp_sidemenu){display:none!important}',
-        // 横条避让：主容器顶 padding=横条高，把编辑区压到横条之下（其余容器仍归零——
-        // 嵌套容器 padding 会叠加，多容器各加横条高会爆，只动这一个）
-        `.weui-desktop-layout__main{padding-top:${TOPBAR_H}px!important}`,
+        // 其余容器归零（嵌套 padding 会叠加）；main 顶距不碰——微信 JS 动态管理（sticky
+        // 收缩，实测随滚动 30/50/20 变、还会改写我们的值），让它的间距引擎管（2026-10-15 定则）
         '.weui-desktop-layout__main__area{padding-top:0!important}',
         '.edit_area_container{padding-top:0!important}',
         '.js_main_inner{padding-top:0!important}',
@@ -589,7 +592,7 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
-    const rows = ['诊断 v3', 'ProseMirror 数量: ' + editors.length]
+    const rows = ['诊断 v4', 'ProseMirror 数量: ' + editors.length]
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
@@ -662,7 +665,8 @@ export function createSidePanel(): PanelRefs {
       rows.push('--- .weui-desktop-layout__main 子元素 ---')
       for (const child of mainBox.children) {
         const r = child.getBoundingClientRect()
-        rows.push('<' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' display=' + getComputedStyle(child).display)
+        const csC = getComputedStyle(child)
+        rows.push('<' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ')[0] : '') + '> top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' display=' + csC.display + ' pos=' + csC.position + ' csTop=' + csC.top)
       }
     }
     // 找侧栏的父链（向上 5 层）
