@@ -341,32 +341,26 @@ export function createSidePanel(): PanelRefs {
     }
     sideTop.textContent = `#js_mp_sidemenu{top:${topVal}px!important}`
   }
-  // 右侧编辑器避让（2026-10-15 卡死事故后的终版）：目标 = area 顶落在 main 顶+横条高+间距。
-  // 打法是把差值一次性折进 area 的 margin-top——微信 sticky 逻辑只动态写 main 的 padding
-  // （滚动态 30/20 变、带过渡动画），不碰 area 的 margin，写一次就赢。
-  // ⚠ 旧打法（反复写 main 的 padding + 盯其 style 属性即时重打）已废——动画期间
-  // getBoundingClientRect 读数不稳定，写-量-写永不收敛，MutationObserver 微任务风暴
-  // 直接冻结整个页面（实测卡死事故）。
-  // 校准仍量差值（gap 与 computed margin 都是真相，微信原生 ~30px 偏移自动包含在内），≤3 轮收敛
-  const applyAreaMargin = () => {
-    const mainEl = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
+  // 右侧编辑器避让（2026-10-15 二度修正）：目标 = 卡片容器 .js_main_inner 的文档位
+  // 落在 60（横条底+间距，与侧栏同一常量）。偏移载体用 **area 的 padding-top**——
+  // ⚠ margin 方案已废（实测 marT=90 时 margin 折叠穿透无 padding 的 main 一路顶到
+  // body，整页被推下 90、校准循环越加越深）；transform 也不能用（会让内部 fixed
+  // 侧栏改锚）。padding 不折叠、写多少动多少，≤3 轮必收敛；微信 sticky 只写 main
+  // 的 padding 不碰 area 的（重断言 150ms 防抖兜底）
+  const applyEditorOffset = () => {
     const area = document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')
-    if (mainEl == null || area == null) return
-    // 目标 area 的绝对位置 = 横条底 + 间距（60，与侧栏同一常量）；换算进 gap 目标时用
-    // main 的文档位（rect.top + scrollY，滚动无关），微信全局条在不在都成立
-    const mainDocTop = Math.round(mainEl.getBoundingClientRect().top + window.scrollY)
-    const target = Math.max(0, TOPBAR_H + TOPBAR_GAP - Math.max(0, mainDocTop))
+    const inner = document.querySelector<HTMLElement>('.js_main_inner')
+    if (area == null || inner == null) return
     for (let i = 0; i < 3; i += 1) {
-      const cur = Math.round(defaultTo(parseFloat(getComputedStyle(area).marginTop), 0))
-      const gap = Math.round(area.getBoundingClientRect().top - mainEl.getBoundingClientRect().top)
-      const next = Math.max(0, Math.min(TOPBAR_H * 2, cur + (target - gap)))
+      const innerDoc = Math.round(inner.getBoundingClientRect().top + window.scrollY)
+      const cur = Math.round(defaultTo(parseFloat(getComputedStyle(area).paddingTop), 0))
+      const next = Math.max(0, Math.min(TOPBAR_H * 2, cur + (TOPBAR_H + TOPBAR_GAP - innerDoc)))
       if (next === cur) break
-      area.style.setProperty('margin-top', next + 'px', 'important')
+      area.style.setProperty('padding-top', next + 'px', 'important')
     }
   }
-  // 重断言走 150ms 防抖：万一微信将来也写 area 的 margin，等它的过渡动画播完再一次性收敛，
-  // 不跟动画读数硬碰
-  const debouncedApplyAreaMargin = debounce(applyAreaMargin, 150)
+  // 重断言走 150ms 防抖：等微信侧动画播完再一次收敛，不跟动画读数硬碰
+  const debouncedApplyEditorOffset = debounce(applyEditorOffset, 150)
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
@@ -480,8 +474,8 @@ export function createSidePanel(): PanelRefs {
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
         // 其余容器归零（嵌套 padding 会叠加）；main 的 padding 不碰——微信 sticky 动态写它
-        // （stylesheet 打不过 inline important），避让走 area 的 margin-top（applyAreaMargin）
-        '.weui-desktop-layout__main__area{padding-top:0!important}',
+        // （stylesheet 打不过 inline important），避让走 area 的 padding-top（applyEditorOffset，
+        // 由 inline 拥有、此处不再归零）
         '.edit_area_container{padding-top:0!important}',
         '.js_main_inner{padding-top:0!important}',
         '.menu-pop__wrp{padding-top:0!important}',
@@ -493,13 +487,13 @@ export function createSidePanel(): PanelRefs {
       // 隐藏 menu-pop__wrp 里除了侧栏以外的所有子元素；侧栏若被整个换节点，top 也要在
       // 新节点上重打（内联样式随旧节点一起死）
       applySidemenuTop()
-      applyAreaMargin()
+      applyEditorOffset()
       if (wrp != null) {
         hideHeaderChildren(wrp)
         headerObserver = new MutationObserver(() => {
           hideHeaderChildren(wrp)
           applySidemenuTop()
-          debouncedApplyAreaMargin()
+          debouncedApplyEditorOffset()
         })
         headerObserver.observe(wrp, { childList: true })
         // 微信 JS 整体重写侧栏 style 属性会带走内联 top——盯 style 属性变更即重打
@@ -532,6 +526,7 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.removeProperty('padding-top')
         sidemenu.style.removeProperty('top')
       }
+      document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
       hideTopBar()
     }
