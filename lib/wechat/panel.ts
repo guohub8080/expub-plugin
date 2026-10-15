@@ -424,7 +424,10 @@ export function createSidePanel(): PanelRefs {
     const bottomSlot = document.createElement('div')
     bottomSlot.id = 'expubgo-bottom-slot'
     bottomSlot.className = 'tool_bar'
-    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;overflow:visible;margin:0;'
+    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;overflow:visible;'
+    // 负 margin 必须 important 级封杀——tool_bar 类的负 margin 若带 !important，
+    // 普通内联压不过，槽位会被顶出横条的 padding（按钮贴右缘事故的根因）
+    bottomSlot.style.setProperty('margin', '0', 'important')
     bar.appendChild(bottomSlot)
     return bar
   }
@@ -434,13 +437,14 @@ export function createSidePanel(): PanelRefs {
     const mainArea = document.querySelector('.weui-desktop-layout__main')
     const rect = defaultTo(mainArea?.getBoundingClientRect(), null)
     if (rect == null) return
-    // 吸顶 = 视口顶常量 0（main 的 top 随微信状态漂移，不测量）；横向用 left+right 双锚定
-    // （width:auto）——右缘几何上钉在视口-16px，呼吸距不再依赖 padding/负 margin 的样式叠加
-    // （2026-10-15「按钮贴右缘」终修：tool_bar 类的 flex/负 margin 组合靠样式对冲防不住）
+    // 吸顶 = 视口顶常量 0（main 的 top 随微信状态漂移，不测量）；横向 left+right 双锚定、
+    // right=0 贯穿到屏幕右缘（2026-10-15 定则：横条整体贯穿，按钮的右缘留白由槽位的
+    // important 级 margin 归零 + 横条自身 padding 提供——之前贴边真凶是 tool_bar 类的
+    // 负 margin 带 !important，普通内联样式压不过）
     bar.style.top = '0'
     bar.style.left = Math.round(rect.left) + 'px'
     bar.style.width = 'auto'
-    bar.style.right = '16px'
+    bar.style.right = '0'
   }
   const applyBarLayout = () => {
     anchorTopBar()
