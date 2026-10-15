@@ -860,6 +860,10 @@ export function createSidePanel(): PanelRefs {
       const panel = document.getElementById('expubgo-side-panel')
       if (panel != null && panel.parentElement != null) panel.parentElement.insertBefore(newRail, panel.nextSibling)
       else document.getElementById('js_side_article_list')?.appendChild(newRail)
+      // 侧栏钉列宽（2026-10-16 遮挡真凶收口）：fixed 侧栏宽度按内容收缩，收纳的配置块
+      // 长文本不换行把列撑到 449px、压过原生定在 399 的编辑卡（差值 -50）。钉死 260px
+      //（原生文章卡列量级）逼文本换行，列回原形；关闭还原
+      document.getElementById('js_mp_sidemenu')?.style.setProperty('width', '260px', 'important')
       applyConfigRail()
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
       configObserver = new MutationObserver(() => { debouncedApplyConfig() })
@@ -868,6 +872,7 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
+      document.getElementById('js_mp_sidemenu')?.style.removeProperty('width')
       // 先解除空壳隐藏，再搬回子块
       configHomeEl?.style.removeProperty('display')
       // 拆封面行：content_main / 预览卡回封面组、行内定尺寸样式全部还原
