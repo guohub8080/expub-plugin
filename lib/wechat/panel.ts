@@ -303,6 +303,8 @@ export function createSidePanel(): PanelRefs {
     return { row, cb }
   }
   const STYLE_ID = 'expubgo-hide-header'
+  // 侧栏 top 的样式表级兜底规则（双保险之二）
+  const SIDE_TOP_STYLE_ID = 'expubgo-side-top'
   // 盯 wrp 子元素增删的观察器——微信 Vue 重渲染会把已隐藏的头部子元素重新插回来，
   // 开关开着期间持续补隐藏，关掉即断开
   let headerObserver: MutationObserver | null = null
@@ -322,10 +324,19 @@ export function createSidePanel(): PanelRefs {
   const TOPBAR_H = 50
   const applySidemenuTop = () => {
     const sm = document.getElementById('js_mp_sidemenu')
-    if (sm == null) return
     const mainArea = document.querySelector('.weui-desktop-layout__main')
-    // 避让自绘横条：主区顶（30）+ 横条高（50）= 80
-    sm.style.setProperty('top', Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H + 'px', 'important')
+    const topVal = Math.max(0, Math.round(defaultTo(mainArea?.getBoundingClientRect().top, 30))) + TOPBAR_H
+    // 双保险：内联 important 为主；样式表级 ID 选择器 + important 兜底——微信 JS 若
+    // 整体重写侧栏的 style 属性，内联声明跟着死，样式表规则不受影响
+    // （2026-10-15「左边避让未生效」加固）
+    if (sm != null) sm.style.setProperty('top', topVal + 'px', 'important')
+    let sideTop = document.getElementById(SIDE_TOP_STYLE_ID)
+    if (sideTop == null) {
+      sideTop = document.createElement('style')
+      sideTop.id = SIDE_TOP_STYLE_ID
+      document.head.appendChild(sideTop)
+    }
+    sideTop.textContent = `#js_mp_sidemenu{top:${topVal}px!important}`
   }
   // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
@@ -458,6 +469,10 @@ export function createSidePanel(): PanelRefs {
           applySidemenuTop()
         })
         headerObserver.observe(wrp, { childList: true })
+        // 微信 JS 整体重写侧栏 style 属性会带走内联 top——盯 style 属性变更即重打
+        // （applySidemenuTop 同值幂等：style 序列化不变不触发 record，不会自激）
+        const smWatch = document.getElementById('js_mp_sidemenu')
+        if (smWatch != null) headerObserver.observe(smWatch, { attributes: true, attributeFilter: ['style'] })
       }
       // 侧栏容器：只归零 margin/padding（setProperty important 防微信样式表 !important 压内联）
       if (sidemenu != null) {
@@ -468,6 +483,7 @@ export function createSidePanel(): PanelRefs {
       showTopBar()
     } else if (!hide && existing != null) {
       existing.remove()
+      document.getElementById(SIDE_TOP_STYLE_ID)?.remove()
       headerObserver?.disconnect()
       headerObserver = null
       if (wrp != null) {
