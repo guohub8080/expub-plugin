@@ -366,12 +366,12 @@ export function createSidePanel(): PanelRefs {
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
   const applyEditorFluid = () => {
-    // ⚠ 定则（2026-10-16 用户定则）：左侧宽度不碰（窄屏自动收缩是它自己的机制）；
-    // 右侧宽度不封顶、有空间就吃满、不留 margin-right
+    // ⚠ 定则（2026-10-16 用户定则·终版）：左侧宽度不碰；右侧**有空间就吃满但保留
+    // max-width 封顶**（768 原生量级——超宽屏不至于把文字行拉得没边），margin 不留
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
       pannel.style.setProperty('width', 'auto', 'important')
-      pannel.style.setProperty('max-width', 'none', 'important')
+      pannel.style.setProperty('max-width', '768px', 'important')
       pannel.style.setProperty('min-width', '0', 'important')
       pannel.style.setProperty('margin-left', '0', 'important')
       pannel.style.setProperty('margin-right', '0', 'important')
