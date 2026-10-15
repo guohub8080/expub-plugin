@@ -720,7 +720,7 @@ export function createSidePanel(): PanelRefs {
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
-    const cover = document.querySelector('#js_cover_area')
+    const cover = document.querySelector<HTMLElement>('#js_cover_area')
     if (cover == null || rail.contains(cover)) return
     // 结构特征爬山找「配置区容器」：包含封面的最小祖先、且包含摘要块（#js_description/#digest）、
     // 且不含正文编辑器（ProseMirror/UEditor）——它的全部子块就是「文章之后的全部配置」。
