@@ -520,7 +520,17 @@ export function createSidePanel(): PanelRefs {
       logoHomeNext = logo.nextSibling
     }
     for (const old of [...slot.children]) old.remove()
+    // 限高 + 上下居中：Logo 壳自带页头级高度（~48px）会撑高横条观感——钳到 30px 并让
+    // 内部 svg/img 等比跟随（height:100%），壳自身转 flex 垂直居中
     logo.style.setProperty('margin', '0', 'important')
+    logo.style.setProperty('height', '30px', 'important')
+    logo.style.setProperty('display', 'flex', 'important')
+    logo.style.setProperty('align-items', 'center', 'important')
+    const innerLogo = logo.querySelector('svg, img')
+    if (innerLogo instanceof HTMLElement) {
+      innerLogo.style.setProperty('height', '100%', 'important')
+      innerLogo.style.setProperty('width', 'auto', 'important')
+    }
     slot.appendChild(logo)
   }
   const restoreNativeLogo = () => {
