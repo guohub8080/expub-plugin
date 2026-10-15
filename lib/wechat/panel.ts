@@ -376,7 +376,7 @@ export function createSidePanel(): PanelRefs {
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
       pannel.style.setProperty('width', 'auto', 'important')
-      pannel.style.setProperty('max-width', '768px', 'important')
+      pannel.style.setProperty('max-width', editorMaxW + 'px', 'important')
       pannel.style.setProperty('min-width', '0', 'important')
       pannel.style.setProperty('margin-left', 'auto', 'important')
       pannel.style.setProperty('margin-right', 'auto', 'important')
@@ -949,6 +949,45 @@ export function createSidePanel(): PanelRefs {
   const configToggle = mkToggleRow('配置收纳', '把文章配置块收进面板正下方、与面板同宽的框（内容原生，封面行 2.35+1:1 等高并排），关闭即原样归位', toggleConfigRail)
   thirdView.appendChild(configToggle.row)
   const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
+  // 编辑器宽度滑动条（2026-10-16 用户需求）：调节编辑卡 max-width（560–1100，默认 768
+  // 原生值）——拖动即时生效、松手持久化；仅在「顶栏优化」开启时作用（原生态不碰）。
+  // editorMaxW 在 applyEditorFluid 里消费（调用时序晚于本初始化，TDZ 安全）
+  const EDITOR_MAXW_KEY = 'expubgoEditorMaxW'
+  const maxWLabel = document.createElement('span')
+  maxWLabel.textContent = '768px'
+  maxWLabel.style.cssText = 'flex:none;min-width:44px;text-align:right;color:#666;font-size:12px;'
+  let editorMaxW = 768
+  const setEditorMaxW = (px: number, persist: boolean) => {
+    editorMaxW = px
+    maxWLabel.textContent = px + 'px'
+    document.querySelector<HTMLElement>('#editor_pannel')?.style.setProperty('max-width', px + 'px', 'important')
+    if (persist) void browser.storage.local.set({ [EDITOR_MAXW_KEY]: px })
+  }
+  const sliderRow = document.createElement('div')
+  sliderRow.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12px;color:#333;'
+  const sliderLabel = document.createElement('span')
+  sliderLabel.textContent = '编辑器宽度'
+  sliderLabel.style.flex = 'none'
+  const maxWSlider = document.createElement('input')
+  maxWSlider.type = 'range'
+  maxWSlider.min = '560'
+  maxWSlider.max = '1100'
+  maxWSlider.step = '8'
+  maxWSlider.value = '768'
+  maxWSlider.style.cssText = 'flex:1;height:16px;cursor:pointer;accent-color:#1565C0;margin:0;'
+  maxWSlider.addEventListener('input', () => { setEditorMaxW(Number(maxWSlider.value), false) })
+  maxWSlider.addEventListener('change', () => { setEditorMaxW(Number(maxWSlider.value), true) })
+  sliderRow.appendChild(sliderLabel)
+  sliderRow.appendChild(maxWSlider)
+  sliderRow.appendChild(maxWLabel)
+  thirdView.appendChild(sliderRow)
+  void browser.storage.local.get(EDITOR_MAXW_KEY).then((stored) => {
+    const saved = Number(stored[EDITOR_MAXW_KEY])
+    if (saved >= 560 && saved <= 1100) {
+      maxWSlider.value = String(saved)
+      setEditorMaxW(saved, false)
+    }
+  })
   configToggle.cb.addEventListener('change', () => {
     void browser.storage.local.set({ [CONFIG_TOGGLE_KEY]: configToggle.cb.checked })
   })
