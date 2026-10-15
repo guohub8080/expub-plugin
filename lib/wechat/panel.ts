@@ -327,12 +327,17 @@ export function createSidePanel(): PanelRefs {
   const applySidemenuTop = () => {
     const sm = document.getElementById('js_mp_sidemenu')
     // 吸顶体系全用视口常量：main 的 top 随微信自身状态漂移（实测跨态 0/30），
-    // 测量锚定会留陈旧值（2026-10-15「横条不在顶上」修正）
-    const topVal = TOPBAR_H + TOPBAR_GAP
+    // 测量锚定会留陈旧值（2026-10-15「横条不在顶上」修正）。
+    // 顶缝用 padding 不用 top 位差（2026-10-16 用户定则）：元素顶直接贴横条底
+    //（top=TOPBAR_H），缝隙以 padding-top 呈现——列滚动条从横条底起笔，不再悬空
+    const topVal = TOPBAR_H
     // 双保险：内联 important 为主；样式表级 ID 选择器 + important 兜底——微信 JS 若
     // 整体重写侧栏的 style 属性，内联声明跟着死，样式表规则不受影响
     // （2026-10-15「左边避让未生效」加固）
-    if (sm != null) sm.style.setProperty('top', topVal + 'px', 'important')
+    if (sm != null) {
+      sm.style.setProperty('top', topVal + 'px', 'important')
+      sm.style.setProperty('padding-top', TOPBAR_GAP + 'px', 'important')
+    }
     let sideTop = document.getElementById(SIDE_TOP_STYLE_ID)
     if (sideTop == null) {
       sideTop = document.createElement('style')
