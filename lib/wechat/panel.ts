@@ -168,6 +168,35 @@ export function createSidePanel(): PanelRefs {
   header.appendChild(tabStash)
   header.appendChild(tabImport)
   header.appendChild(tabThird)
+  // head 折叠箭头（2026-10-15 用户需求）：head 最右 ‹‹ 箭头，点击把 logo+三颗胶囊收起
+  //（只剩箭头的窄条，tab 内容不动），再点复原；状态持久化刷新自动恢复
+  const headSpacer = document.createElement('span')
+  headSpacer.style.cssText = 'flex:1;'
+  header.appendChild(headSpacer)
+  const HEAD_FOLD_KEY = 'expubgoHeadFolded'
+  const headFold = document.createElement('button')
+  headFold.type = 'button'
+  headFold.title = '折叠 / 展开面板头部'
+  headFold.style.cssText = `
+    flex-shrink:0;border:none;background:none;padding:4px 2px;
+    font-size:12px;color:#999;font-family:inherit;cursor:pointer;line-height:1;
+  `
+  const applyHeadFold = (folded: boolean) => {
+    headFold.textContent = folded ? '››' : '‹‹'
+    logo.style.display = folded ? 'none' : ''
+    for (const t of [tabStash, tabImport, tabThird]) t.style.display = folded ? 'none' : ''
+    header.style.marginBottom = folded ? '4px' : '10px'
+  }
+  headFold.onclick = () => {
+    const next = headFold.textContent !== '››'
+    applyHeadFold(next)
+    void browser.storage.local.set({ [HEAD_FOLD_KEY]: next })
+  }
+  header.appendChild(headFold)
+  applyHeadFold(false)
+  void browser.storage.local.get(HEAD_FOLD_KEY).then((stored) => {
+    if (stored[HEAD_FOLD_KEY] === true) applyHeadFold(true)
+  })
 
 
   // 草稿箱 tab 的操作反馈区（放本 tab 按钮行下方；小工具 tab 另有
