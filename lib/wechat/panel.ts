@@ -532,14 +532,14 @@ export function createSidePanel(): PanelRefs {
       host = div
     }
     host.style.setProperty('margin', '0', 'important')
-    host.style.setProperty('height', '20px', 'important')
+    host.style.setProperty('height', '25px', 'important')
     host.style.setProperty('display', 'flex', 'important')
     host.style.setProperty('align-items', 'center', 'important')
     const anchor = host.querySelector<HTMLElement>('.weui-desktop-logo__inner')
     if (anchor != null) {
       anchor.style.setProperty('display', 'block', 'important')
-      anchor.style.setProperty('width', '120px', 'important')
-      anchor.style.setProperty('height', '20px', 'important')
+      anchor.style.setProperty('width', '150px', 'important')
+      anchor.style.setProperty('height', '25px', 'important')
       anchor.style.setProperty('background-size', 'contain', 'important')
       anchor.style.setProperty('background-repeat', 'no-repeat', 'important')
       anchor.style.setProperty('background-position', 'center center', 'important')
