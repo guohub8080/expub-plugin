@@ -722,17 +722,26 @@ export function createSidePanel(): PanelRefs {
     if (rail == null) return
     const cover = document.querySelector('#js_cover_area')
     if (cover == null || rail.contains(cover)) return
-    const group = cover.closest('.setting-group') || cover.parentElement
-    if (group == null || group.parentElement == null) return
-    if (configHomeEl == null) {
-      configHomeEl = group.parentElement
-      configHomeNext = group.parentElement.lastElementChild != null ? group.parentElement.lastElementChild.nextSibling : null
+    // 结构特征爬山找「配置区容器」：包含封面的最小祖先、且包含摘要块（#js_description/#digest）、
+    // 且不含正文编辑器（ProseMirror/UEditor）——它的全部子块就是「文章之后的全部配置」。
+    // （2026-10-15 清单实锤：页面没有 .setting-group 类，按类名切片只抓到封面内芯）
+    // 安全闸：一旦爬到含正文的容器还没遇到摘要，说明结构不符预期，放弃搬运防误伤
+    let sections: HTMLElement | null = null
+    let cursor: HTMLElement | null = cover
+    while (cursor != null && cursor.parentElement != null) {
+      const p: HTMLElement = cursor.parentElement
+      const hasDigest = p.querySelector('#js_description, #digest') != null
+      const hasBody = p.querySelector('.ProseMirror, .edui-body-container') != null
+      if (hasDigest && !hasBody) { sections = p; break }
+      if (hasBody) return
+      cursor = p
     }
-    const home = group.parentElement
-    const blocks = [...home.children]
-    const startIdx = blocks.indexOf(group)
-    if (startIdx < 0) return
-    for (const b of blocks.slice(startIdx)) rail.appendChild(b)
+    if (sections == null) return
+    if (configHomeEl == null) {
+      configHomeEl = sections
+      configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
+    }
+    for (const b of [...sections.children]) rail.appendChild(b)
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -812,17 +821,19 @@ export function createSidePanel(): PanelRefs {
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
     const rows = ['诊断 v5', 'ProseMirror 数量: ' + editors.length]
-    // 配置块容器子元素清单——「文章之后的全部内容」切片的依据：封面组父容器的全部子块
-    // （含封面之前的部分），一次点名哪些属于配置、正文包裹层到哪为止
-    const coverProbe = document.querySelector('#js_cover_area')
-    const coverGroupProbe = coverProbe?.closest('.setting-group') || coverProbe?.parentElement
-    if (coverGroupProbe != null && coverGroupProbe.parentElement != null) {
-      const cfgHome = coverGroupProbe.parentElement
-      rows.push('--- 配置块容器子元素（' + cfgHome.children.length + ' 个）---')
-      ;[...cfgHome.children].forEach((child, i) => {
-        const cr = child.getBoundingClientRect()
-        rows.push('  #' + i + ' <' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ').slice(0, 2).join('.') : '') + '> top=' + Math.round(cr.top) + ' w=' + Math.round(cr.width) + ' h=' + Math.round(cr.height) + ' display=' + getComputedStyle(child).display)
+    // 配置区结构验证：原容器（configHomeEl）剩余子块 + 其父层子块——爬山切片是否抓全的依据
+    if (configHomeEl != null) {
+      rows.push('--- 配置原容器剩余子元素（' + configHomeEl.children.length + ' 个）---')
+      ;[...configHomeEl.children].forEach((child, i) => {
+        rows.push('  #' + i + ' <' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ').slice(0, 2).join('.') : '') + '> w=' + Math.round(child.getBoundingClientRect().width) + ' display=' + getComputedStyle(child).display)
       })
+      const up = configHomeEl.parentElement
+      if (up != null) {
+        rows.push('--- 原容器父层子元素（' + up.children.length + ' 个）---')
+        ;[...up.children].forEach((child, i) => {
+          rows.push('  #' + i + ' <' + child.tagName.toLowerCase() + (child.id ? '#' + child.id : '') + (child.className ? '.' + String(child.className).split(' ').slice(0, 2).join('.') : '') + '> w=' + Math.round(child.getBoundingClientRect().width) + ' display=' + getComputedStyle(child).display)
+        })
+      }
     }
     // 挂栏现状（配置右挂生效时）
     const railProbe = document.getElementById(CONFIG_RAIL_ID)
@@ -863,7 +874,7 @@ export function createSidePanel(): PanelRefs {
       const csSide = getComputedStyle(side)
       rows.push('侧栏列表高度: inline=' + (side.style.height || '无') + ' computed=' + csSide.height + ' maxH=' + csSide.maxHeight)
     }
-    rows.push('window: innerHeight=' + window.innerHeight)
+    rows.push('window: innerHeight=' + window.innerHeight + ' innerWidth=' + window.innerWidth)
     // 冒泡探测：文字锚点命中的宿主——确认「冒泡隐藏」藏对元素（命中且 display=none 即生效；
     // 未找到 = 浮层在别处（iframe？）或文案不同；多命中会带 #0/#1 编号，过杀据此收窄）
     for (const label of BUBBLE_LABELS) {
