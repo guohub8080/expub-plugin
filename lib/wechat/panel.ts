@@ -460,8 +460,8 @@ export function createSidePanel(): PanelRefs {
       st.id = STYLE_ID
       st.textContent = [
         '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder{display:none!important}',
-        // 其余容器归零（嵌套 padding 会叠加）；main 顶距不碰——微信 JS 动态管理（sticky
-        // 收缩，实测随滚动 30/50/20 变、还会改写我们的值），让它的间距引擎管（2026-10-15 定则）
+        // 其余容器归零（嵌套 padding 会叠加）；main 顶距由 applyMainPad 内联接管（微信 sticky
+        // 逻辑动态写它，stylesheet 打不过 inline important——见该函数注释）
         '.weui-desktop-layout__main__area{padding-top:0!important}',
         '.edit_area_container{padding-top:0!important}',
         '.js_main_inner{padding-top:0!important}',
