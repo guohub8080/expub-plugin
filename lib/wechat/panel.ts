@@ -758,6 +758,7 @@ export function createSidePanel(): PanelRefs {
       preview.style.setProperty('padding', '0', 'important')
       preview.style.setProperty('background', 'transparent', 'important')
       preview.style.setProperty('border', 'none', 'important')
+      preview.style.setProperty('border-radius', '0', 'important')
       preview.style.setProperty('gap', '0', 'important')
       const kids = [...preview.children]
       const headKid = kids[0]
@@ -770,6 +771,7 @@ export function createSidePanel(): PanelRefs {
           squareKid.style.setProperty('width', '100%', 'important')
           squareKid.style.setProperty('height', '100%', 'important')
           squareKid.style.setProperty('flex-shrink', '0', 'important')
+          squareKid.style.setProperty('border-radius', '0', 'important')
         }
       }
     }
@@ -779,6 +781,7 @@ export function createSidePanel(): PanelRefs {
     if (descArea != null && coverGroup != null) {
       coverGroup.appendChild(descArea)
       descArea.style.setProperty('max-width', '100%', 'important')
+      descArea.style.setProperty('margin-top', '10px', 'important')
       const descBox = descArea.querySelector<HTMLElement>('.frm_textarea_box')
       for (const prop of ['width', 'max-width']) {
         descBox?.style.setProperty(prop, '100%', 'important')
@@ -789,6 +792,20 @@ export function createSidePanel(): PanelRefs {
         descTa?.style.setProperty(prop, '100%', 'important')
       }
       descTa?.style.setProperty('box-sizing', 'border-box', 'important')
+    }
+    // 纵向节奏归一（行内）：容器层垂直 margin/padding 清零；两类行（原创/赞赏系的
+    // origined 行与合集/原文链接系的 checkbox 行）统一 margin-top 10px——原生两族节奏
+    // 差异大（origined 系 margin-top 太大）；封面行的 content_main 被排除不受扰
+    const railContainers = rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')
+    for (const el of railContainers) {
+      el.style.setProperty('margin-top', '0', 'important')
+      el.style.setProperty('margin-bottom', '0', 'important')
+      el.style.setProperty('padding-top', '0', 'important')
+      el.style.setProperty('padding-bottom', '0', 'important')
+    }
+    const railRows = rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
+    for (const el of railRows) {
+      el.style.setProperty('margin-top', '10px', 'important')
     }
   }
   const toggleConfigRail = (on: boolean) => {
@@ -854,6 +871,14 @@ export function createSidePanel(): PanelRefs {
         }
       }
       if (configHomeEl != null) {
+        // 先还原纵向节奏的行内样式，再按原序搬回
+        for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
+          for (const prop of ['margin-top', 'margin-bottom', 'padding-top', 'padding-bottom']) el.style.removeProperty(prop)
+        }
+        for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
+          el.style.removeProperty('margin-top')
+        }
+        document.getElementById('js_description_area')?.style.removeProperty('margin-top')
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
         for (const b of [...rail.children]) {
           if (anchor != null) configHomeEl.insertBefore(b, anchor)
