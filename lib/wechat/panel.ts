@@ -856,16 +856,18 @@ export function createSidePanel(): PanelRefs {
   }
   // 批次弹窗流程信号（page-bridge 嗅探 console 广播，生产也生效）。display：
   // 弹窗现身，**先于 onOk 渲染 70-200ms**（16:10 实测），同步链路个位数毫秒
-  // ——竞速可胜，崩塌应在事前被拦下；保持延长 8s（弹窗内发呆时诚实等待）。
-  // settle（setHistory）：切换渲染**落定**——剩余保持砍到 1.2s，确认后约 2s
-  // 内容即回（2026-10-16 用户嫌 8s 干等太久）；安全性不变：后续若有渲染，
-  // 其 display 信号仍会提前还原
+  // ——竞速可胜，崩塌应在事前被拦下；保持延长 2.5s。settle（setHistory）：
+  // 切换渲染**落定**——流程已结束的铁证，静默保持砍到 800ms 且静默窗视为
+  // 已过（16:56 实测点击后 167ms 即 settle，但静默窗 2.5s 重复叠加把总时长
+  // 拖到 3.4s——砍掉后确认切换约 1~1.5s 恢复）；后续若有新渲染，其 display
+  // 信号仍会提前还原兜底
   document.addEventListener(BATCH_FLOW_EVENT, (event) => {
     let payload: { kind?: string } | undefined
     try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
     if (payload?.kind === 'settle') {
       if (nativeHoldUntil > Date.now()) logRail('流程落定信号（setHistory）→ 提前解除保持')
-      nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 1200)
+      nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 800)
+      lastNativeRestoreAt = Date.now() - NATIVE_QUIET_MS
       return
     }
     logRail('批次弹窗信号（display）→ 先还原 + 保持 2.5s')
@@ -1421,7 +1423,9 @@ export function createSidePanel(): PanelRefs {
       ensureConfigObserver()
     }
   }
-  setInterval(reconcileConfigRail, 1000)
+  // 500ms 节拍（2026-10-16 从 1s 收紧）：settle 后保持只剩 800ms，1s 节拍
+  // 会平白多等半拍；每跳只是几次 getElementById/querySelector，开销可忽略
+  setInterval(reconcileConfigRail, 500)
   // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]。
   // 换文章/新建时 Vue 会整个替换封面组——观察挂栏容器的子树（而非封面组本身），
   // 节点被换时也能触发重排行
