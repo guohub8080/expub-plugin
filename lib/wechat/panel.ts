@@ -560,6 +560,53 @@ export function createSidePanel(): PanelRefs {
     b.onclick = () => { flashTopBtn(b, run()) }
     return b
   }
+  // ── 三颗动作钮定义（图标转调版，2026-10-16）──顺序随原生底栏：发表/预览/保存为草稿。
+  // svg 用 feather 系线性图标（stroke=currentColor，随按钮色），图标钮无文字——
+  // triggerWechatSave 的文案匹配永远命不中它们（自点回环免疫）
+  const ACTION_BTNS: Array<{ sel: string; title: string; svg: string }> = [
+    { sel: '#js_send', title: '发表', svg: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>' },
+    { sel: '#js_preview', title: '预览', svg: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' },
+    { sel: '#js_submit', title: '保存为草稿', svg: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>' },
+  ]
+  // 真钮的点击宿主：span 壳（#js_submit 等）内层才是 <button> 事件宿主——点壳
+  // 不一定触发微信 handler，优先点内层 button，没有再点壳本身
+  const nativeActionBtn = (sel: string): HTMLElement | null => {
+    const wrap = document.querySelector<HTMLElement>(sel)
+    if (wrap == null) return null
+    return wrap.querySelector<HTMLElement>('button') ?? wrap
+  }
+  // 图标态随原生真钮同步：真钮壳 display:none（微信状态机会换钮/藏钮）→ 图标
+  // 整个隐藏；内层 button disabled → 图标置灰；文案（send_wording）→ tooltip
+  const syncActionIcons = () => {
+    const bar = document.getElementById(TOPBAR_ID)
+    if (bar == null) return
+    for (const def of ACTION_BTNS) {
+      const icon = bar.querySelector<HTMLElement>('[data-action="' + def.sel + '"]')
+      if (icon == null) continue
+      const wrap = document.querySelector<HTMLElement>(def.sel)
+      const hidden = wrap == null || wrap.style.display === 'none'
+      const disabled = (nativeActionBtn(def.sel) as HTMLButtonElement | null)?.disabled === true
+      const wording = wrap?.querySelector('.send_wording')?.textContent?.trim()
+      icon.style.display = hidden ? 'none' : ''
+      icon.style.opacity = disabled ? '0.4' : '1'
+      icon.style.cursor = disabled ? 'not-allowed' : 'pointer'
+      icon.title = wording !== '' && wording != null ? wording : def.title
+    }
+  }
+  let actionIconObs: MutationObserver | null = null
+  const watchActionIcons = () => {
+    if (actionIconObs != null) return
+    const host = document.querySelector('#js_button_area')
+    if (host == null) return
+    const debouncedSync = debounce(syncActionIcons, 150)
+    actionIconObs = new MutationObserver(() => { debouncedSync() })
+    actionIconObs.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'disabled'] })
+    syncActionIcons()
+  }
+  const unwatchActionIcons = () => {
+    actionIconObs?.disconnect()
+    actionIconObs = null
+  }
   const buildTopBar = (): HTMLElement => {
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
@@ -583,17 +630,36 @@ export function createSidePanel(): PanelRefs {
     const divider = document.createElement('span')
     divider.style.cssText = 'flex:none;width:1px;height:14px;background:#e5e5e5;margin:0 4px;'
     bar.appendChild(divider)
-    // 原生按钮槽位：底部操作条的三颗按钮「节点搬家」到此（moveBottomButtons）——
-    // 带 tool_bar 类让微信按钮样式（.tool_bar .btn 系后代选择器）继续生效，但 tool_bar
-    // 自身的盒子样式（高度/padding 等）内联清零防撑破 50px 横条
-    const bottomSlot = document.createElement('div')
-    bottomSlot.id = 'expubgo-bottom-slot'
-    bottomSlot.className = 'tool_bar'
-    bottomSlot.style.cssText = 'display:flex;align-items:center;gap:8px;height:auto;padding:0;background:transparent;box-shadow:none;overflow:visible;'
-    // 负 margin 必须 important 级封杀——tool_bar 类的负 margin 若带 !important，
-    // 普通内联压不过，槽位会被顶出横条的 padding（按钮贴右缘事故的根因）
-    bottomSlot.style.setProperty('margin', '0', 'important')
-    bar.appendChild(bottomSlot)
+    // 三颗动作钮 = 自绘图标 + 转调原生（2026-10-16 用户定则：图标化自绘、
+    // 不影响原生功能）——真钮留在 #js_button_area（随 #bottom_main 整体隐藏），
+    // 图标点击 .click() 真钮（span 壳内层 button 才是事件宿主，优先点它），
+    // 弹窗/保存管线全走微信官方管线。观察器盯真钮 display/disabled/文案 →
+    // 图标隐藏/置灰/tooltip 跟随——「状态实时同步」定则的延续；比旧版
+    // 「节点搬家」少一套生命周期（不再搬走/搬回，Vue 重渲染零拉锯）
+    const actionSlot = document.createElement('div')
+    actionSlot.id = 'expubgo-action-slot'
+    actionSlot.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin:0;'
+    for (const def of ACTION_BTNS) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.title = def.title
+      b.dataset.action = def.sel
+      b.style.cssText = 'flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:28px;border:none;border-radius:4px;background:transparent;color:#333;cursor:pointer;padding:0;font-family:inherit;'
+      b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;">' + def.svg + '</svg>'
+      b.onmouseenter = () => { b.style.background = '#f0f2f5' }
+      b.onmouseleave = () => { b.style.background = 'transparent' }
+      b.onclick = () => {
+        const native = nativeActionBtn(def.sel)
+        if (native == null) {
+          flashTopBtn(b, false)
+          return
+        }
+        native.click()
+        flashTopBtn(b, true)
+      }
+      actionSlot.appendChild(b)
+    }
+    bar.appendChild(actionSlot)
     return bar
   }
   const anchorTopBar = () => {
@@ -614,7 +680,7 @@ export function createSidePanel(): PanelRefs {
   const applyBarLayout = () => {
     anchorTopBar()
     moveNativeLogo()
-    moveBottomButtons()
+    syncActionIcons()
   }
   const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
   let topBarRetry: ReturnType<typeof setInterval> | null = null
@@ -633,41 +699,16 @@ export function createSidePanel(): PanelRefs {
       }
     }, 600)
     window.addEventListener('resize', debouncedAnchorTopBar)
+    watchActionIcons()
   }
   const hideTopBar = () => {
     if (topBarRetry != null) {
       clearInterval(topBarRetry)
       topBarRetry = null
     }
+    unwatchActionIcons()
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
-  }
-  // ── 底部操作条搬家（真身搬家版，2026-10-15 用户定稿）──不是代理点击，把微信原生
-  // 按钮节点本身搬进横条的 tool_bar 槽位：保存中/已保存/禁用等一切状态由 Vue 继续
-  // 在同一些节点上更新，「一模一样，只是换了位置」。appendChild 是引用搬移，事件与
-  // 状态全保留；Vue 若重渲染把新副本造回底栏，由 observer 盯住重搬（新副本按 id 查
-  // 永远先命中底栏里的新节点，搬前清掉槽位旧副本）
-  const BOTTOM_BTNS = ['#js_send', '#js_preview', '#js_submit']
-  let bottomObserved = false
-  const moveBottomButtons = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-bottom-slot')
-    if (slot == null) return
-    for (const sel of BOTTOM_BTNS) {
-      const el = document.querySelector<HTMLElement>(sel)
-      if (el == null || el.parentElement === slot) continue
-      for (const old of [...slot.querySelectorAll<HTMLElement>(sel)]) old.remove()
-      // 原生 .r/.no_extra 的 margin 参差——清零统一，间距由槽位 gap 拉平；
-      // float 在 flex 容器里本来就被忽略
-      el.style.setProperty('margin', '0', 'important')
-      slot.appendChild(el)
-    }
-    if (!bottomObserved && headerObserver != null) {
-      const host = document.querySelector('#js_button_area')
-      if (host != null) {
-        headerObserver.observe(host, { childList: true, subtree: true })
-        bottomObserved = true
-      }
-    }
   }
   // 原生公众号 Logo 搬家：.weui-desktop-logo 整壳（含 weui-desktop-logo__inner 锚点）从
   // 被隐藏的页头搬进横条首位；点击回 MP 首页的原生行为原样保留（节点搬家，同底栏按钮）
@@ -717,19 +758,6 @@ export function createSidePanel(): PanelRefs {
     if (logoHomeNext != null && logoHomeNext.parentElement === logoHomeParent) logoHomeParent.insertBefore(logo, logoHomeNext)
     else logoHomeParent.appendChild(logo)
   }
-  // 开关关闭：把按钮搬回底栏原处（必须先于 hideTopBar——横条删除会连带删掉槽位里的按钮）
-  const restoreBottomButtons = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-bottom-slot')
-    const home = document.querySelector('#js_button_area .tool_bar')
-    if (slot == null || home == null) return
-    for (const sel of BOTTOM_BTNS) {
-      const el = slot.querySelector<HTMLElement>(sel)
-      if (el != null) {
-        el.style.removeProperty('margin')
-        home.appendChild(el)
-      }
-    }
-  }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
     const wrp = document.querySelector('.menu-pop__wrp')
@@ -778,10 +806,9 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.setProperty('margin-top', '0', 'important')
         sidemenu.style.setProperty('padding-top', '0', 'important')
       }
-      // 顶栏优化的另一半：自绘纤细横条上线（转调微信原生按钮）
+      // 顶栏优化的另一半：自绘纤细横条上线（插入钮/三颗动作图标钮转调微信原生）
       showTopBar()
       moveNativeLogo()
-      moveBottomButtons()
     } else if (!hide && existing != null) {
       existing.remove()
       document.getElementById(SIDE_TOP_STYLE_ID)?.remove()
@@ -799,17 +826,16 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
-      // 先把原生 Logo 与按钮搬回原处（横条删除会连带删掉槽位内容），再拆横条
+      // 原生 Logo 搬回原处（横条删除会连带删掉槽位内容）；三颗动作图标钮是
+      // 自绘转调、真钮从未离开底栏，无需还原
       restoreNativeLogo()
-      restoreBottomButtons()
-      bottomObserved = false
       // 新版顶栏关闭后宽度是否保留由「编辑器可变宽度」决定（晚绑定引用，
       // 定义在滑动条区——运行期调用，TDZ 安全）
       syncEditorWidth()
       hideTopBar()
     }
   }
-  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubGo 横条（插入按钮转调；发表/预览/保存为草稿为原生按钮搬家，状态实时同步）', toggleHeader)
+  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubGo 横条（插入按钮与发表/预览/保存为草稿图标钮均转调微信原生功能，状态实时同步）', toggleHeader)
   thirdView.appendChild(headerToggle.row)
   // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
   // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
