@@ -402,13 +402,23 @@ export function createSidePanel(): PanelRefs {
     el.style.setProperty('margin-left', ml + 'px', 'important')
     el.style.setProperty('margin-right', 'auto', 'important')
     const after = el.getBoundingClientRect().left
+    let compensated = 0
     if (Math.abs(after - desiredLeft) > 1) {
-      el.style.setProperty('margin-left', Math.max(0, ml + Math.round(desiredLeft - after)) + 'px', 'important')
+      compensated = Math.round(desiredLeft - after)
+      el.style.setProperty('margin-left', Math.max(0, ml + compensated) + 'px', 'important')
     }
+    // 埋点（2026-10-16 用户需求：开关两种状态机理对照）：区间→目标宽→基准
+    // →margin→落点→补偿，一次居中的全部数字
+    logDebug('宽度', (el.id || el.className.split(' ')[0] || el.tagName)
+      + ' 区间[' + Math.round(leftBound) + ',' + Math.round(rightBound) + '] 区间宽=' + Math.round(zoneW)
+      + ' 目标宽=' + w + '（max=' + maxW + '）'
+      + ' 期望左=' + desiredLeft + ' base=' + Math.round(base)
+      + ' ml=' + ml + ' 落点=' + Math.round(after) + (compensated !== 0 ? ' 补偿=' + compensated : ''))
   }
   const applyEditorFluid = () => {
     // ⚠ 定则（2026-10-16 用户新定则·终版）：卡片在**除去左侧侧栏后的区间**
     // 内左右居中（侧栏收起时全宽居中）；宽度 = min(滑动条 max-width, 区间宽)
+    logDebug('宽度', 'applyEditorFluid 生效：编辑卡 maxW=' + editorMaxW)
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) centerInPostSideZone(pannel, editorMaxW)
     // 底部操作条（保存为草稿等三钮所在——未被收进自绘横条时可见）同规则
@@ -430,6 +440,14 @@ export function createSidePanel(): PanelRefs {
     appmsgEd?.style.setProperty('padding-right', '24px', 'important')
   }
   const revertEditorFluid = () => {
+    // 埋点：还原前量一下现场（左缘/宽/margin），还原后微信接管成什么样由
+    // 下一次诊断对读——开关两种状态的机理差异就在这两条日志的对照里
+    const before = document.querySelector<HTMLElement>('#editor_pannel')
+    if (before != null) {
+      logDebug('宽度', 'revertEditorFluid 还原前现场: left=' + Math.round(before.getBoundingClientRect().left)
+        + ' w=' + Math.round(before.getBoundingClientRect().width)
+        + ' inline.ml=' + defaultTo(before.style.marginLeft, '无'))
+    }
     document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-left')
     document.querySelector<HTMLElement>('.js_main_inner')?.style.removeProperty('margin-right')
     const appmsgEdBack = document.querySelector<HTMLElement>('#js_appmsg_editor')
@@ -1284,6 +1302,9 @@ export function createSidePanel(): PanelRefs {
   const editorWidthActive = () => headerToggle.cb.checked || fluidToggle.cb.checked
   const syncEditorWidth = () => {
     const active = editorWidthActive()
+    // 埋点：生效判定结果（新版顶栏/可变宽度两开关的勾选态 → 走哪条分支）
+    logDebug('宽度', 'syncEditorWidth: active=' + active
+      + '（新版顶栏=' + headerToggle.cb.checked + ' 可变宽度=' + fluidToggle.cb.checked + '）')
     // 滑条可用性跟随生效态（打勾之后才能调整）
     maxWSlider.disabled = !active
     maxWSlider.style.opacity = active ? '1' : '0.45'
@@ -1297,6 +1318,8 @@ export function createSidePanel(): PanelRefs {
       bottom?.style.removeProperty('max-width')
       bottom?.style.removeProperty('margin-left')
       bottom?.style.removeProperty('margin-right')
+      bottom?.style.removeProperty('width')
+      bottom?.style.removeProperty('min-width')
     }
   }
   const setEditorMaxW = (px: number, persist: boolean) => {
