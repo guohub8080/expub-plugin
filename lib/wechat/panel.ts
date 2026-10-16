@@ -805,6 +805,22 @@ export function createSidePanel(): PanelRefs {
   let configObserver: MutationObserver | null = null
   let configHomeEl: HTMLElement | null = null
   let configHomeNext: Node | null = null
+  // 文章切换检测（2026-10-16 定案：完整重搬——只改样式不动逻辑，但 Vue 换文章时
+  // 会造全新节点，搬走的旧快照不会跟着新文章更新。检测 URL 的 appmsgid 变化，
+  // 触发「关-开」完整循环：还原旧节点到原位 → 搬新节点进挂栏 → 重调封面探测）
+  let lastAppmsgId = ''
+  const detectArticleSwitch = () => {
+    const m = /[?&]appmsgid=(\d+)/.exec(window.location.search)
+    const currentId = defaultTo(m?.[1], '')
+    if (lastAppmsgId !== '' && currentId !== '' && currentId !== lastAppmsgId) {
+      // 文章 ID 变了 → 完整关-开循环（开关本身保持 ON，用户不感知）
+      if (document.getElementById(CONFIG_RAIL_ID) != null) {
+        toggleConfigRail(false)
+        toggleConfigRail(true)
+      }
+    }
+    lastAppmsgId = currentId
+  }
   // 封面行统一排版（2026-10-16 用户定则）：无论宽屏原生位还是侧栏收纳位，封面组一律
   // [2.35 原生 | 1:1 预览] 并排——calc 配方宽度无关，两处同观感。常驻生效（与收纳
   // 开关无关），收纳开启时 applyConfigRail 搬完块也调它一次兜底
@@ -970,8 +986,14 @@ export function createSidePanel(): PanelRefs {
       if (panel != null && panel.parentElement != null) panel.parentElement.insertBefore(newRail, panel.nextSibling)
       else document.getElementById('js_side_article_list')?.appendChild(newRail)
       applyConfigRail()
+      // 基线记录当前文章 ID，后续 observer 检测变化触发重搬
+      const m0 = /[?&]appmsgid=(\d+)/.exec(window.location.search)
+      lastAppmsgId = defaultTo(m0?.[1], '')
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
-      configObserver = new MutationObserver(() => { debouncedApplyConfig() })
+      configObserver = new MutationObserver(() => {
+        debouncedApplyConfig()
+        detectArticleSwitch()
+      })
       // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点 AND 会剥掉我们的
       // inline display:none（虚拟 DOM 补丁认为该节点不该有此样式）——观察父容器子树
       // 的 childList（节点增删）+ attributes/style（Vue 剥样式时也能触发重隐藏）
@@ -1071,6 +1093,13 @@ export function createSidePanel(): PanelRefs {
       toggleConfigRail(true)
     }
   })
+  // URL 变化也检测（pushState 换文章不触发 DOM observer 的场景）
+  window.addEventListener('popstate', () => { detectArticleSwitch() })
+  const origPushState = history.pushState.bind(history)
+  history.pushState = (...args: Parameters<typeof history.pushState>) => {
+    origPushState(...args)
+    setTimeout(() => { detectArticleSwitch() }, 100)
+  }
   // 封面行常驻生效（2026-10-16 用户定则）：预览卡由 cover.ts 异步挂载——重试至行成型
   // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]。
   // 换文章/新建时 Vue 会整个替换封面组——观察挂栏容器的子树（而非封面组本身），
