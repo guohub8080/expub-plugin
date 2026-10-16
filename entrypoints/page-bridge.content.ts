@@ -35,7 +35,8 @@ import {
   COVER_RESULT_EVENT,
   COVER_UPDATED_EVENT,
   RENDER_ERROR_EVENT,
-  CONSOLE_TAP_EVENT,
+  CONSOLE_PULL_EVENT,
+  CONSOLE_PULL_RESULT_EVENT,
   BATCH_FLOW_EVENT,
   type MpInvokeRequest,
   type MpResult,
@@ -298,6 +299,25 @@ export default defineContentScript({
     // 崩）——嗅探命中即广播 BATCH_FLOW_EVENT，隔离世界先软还原，竞速可胜。
     // dev：另发 CONSOLE_TAP 采集（面板「复制全部 console」）。包装必须透传
     // 原始调用且自身绝不过载页面（try 兜底 + 限长）
+    // dev 主世界权威缓冲：从 document_start（先于页面脚本）逐条记录，面板
+    // 复制按钮按需拉取（CONSOLE_PULL_EVENT → CONSOLE_PULL_RESULT_EVENT）——
+    // 面板侧缓冲起点晚（document_idle 挂载），加载期日志只有这里才有
+    const devTapBuf: string[] = []
+    const DEV_TAP_MAX = 1500
+    const pushTap = (level: string, text: string) => {
+      devTapBuf.push(new Date().toISOString().slice(11, 23) + ' [' + level + '] ' + text)
+      if (devTapBuf.length > DEV_TAP_MAX) devTapBuf.shift()
+    }
+    document.addEventListener(CONSOLE_PULL_EVENT, (event) => {
+      let query: { requestId?: string } | undefined
+      try { query = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+      if (query?.requestId == null) return
+      try {
+        document.dispatchEvent(new CustomEvent(CONSOLE_PULL_RESULT_EVENT, {
+          detail: JSON.stringify({ requestId: query.requestId, lines: devTapBuf }),
+        }))
+      } catch { /* 卸载期尽力而为 */ }
+    })
     const fmtArg = (a: unknown): string => {
       if (isString(a)) return a
       if (a instanceof Error) return defaultTo(a.stack, String(a))
@@ -313,9 +333,7 @@ export default defineContentScript({
         if (import.meta.env.DEV) {
           try {
             const text = args.slice(0, 6).map(fmtArg).join(' ').slice(0, 500)
-            document.dispatchEvent(new CustomEvent(CONSOLE_TAP_EVENT, {
-              detail: JSON.stringify({ level, text }),
-            }))
+            pushTap(level, text)
           } catch { /* 采集失败不影响页面 */ }
         }
         orig(...args)
@@ -334,9 +352,7 @@ export default defineContentScript({
         try {
           const stack = defaultTo(new Error().stack, '')
           const tail = stack.split('\n').slice(2, 9).join(' <- ')
-          document.dispatchEvent(new CustomEvent(CONSOLE_TAP_EVENT, {
-            detail: JSON.stringify({ level: 'warn', text: label + ' 调用链: ' + tail.slice(0, 400) }),
-          }))
+          pushTap('探针', label + ' 调用链: ' + tail.slice(0, 400))
         } catch { /* 尽力而为 */ }
       }
       const RELEVANT = /icon|tip|claim|source|origined/i

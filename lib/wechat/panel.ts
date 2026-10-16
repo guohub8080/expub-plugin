@@ -42,7 +42,8 @@ import { debounce } from 'es-toolkit'
 import {
   STORAGE_KEY_PENDING,
   RENDER_ERROR_EVENT,
-  CONSOLE_TAP_EVENT,
+  CONSOLE_PULL_EVENT,
+  CONSOLE_PULL_RESULT_EVENT,
   BATCH_FLOW_EVENT,
   type PendingInject,
 } from '@lib/messages'
@@ -1941,19 +1942,45 @@ export function createSidePanel(): PanelRefs {
       devBuf.push(new Date().toISOString().slice(11, 23) + ' ' + line)
       if (devBuf.length > DEV_BUF_MAX) devBuf.shift()
     }
-    // 源一：主世界 console（微信的日志，经 page-bridge 转发）
-    document.addEventListener(CONSOLE_TAP_EVENT, (event) => {
-      let payload: { level?: string; text?: string } | undefined
-      try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
-      pushDevBuf('[页.' + defaultTo(payload?.level, '?') + '] ' + defaultTo(payload?.text, ''))
-    })
-    // 源二：本世界 console（插件自身的日志）
+    // 本世界 console（插件自身的日志）入缓冲。微信主世界的日志在 page-bridge
+    // 的**权威缓冲**里（document_start 起、含加载期），复制时按需拉取合并——
+    // 面板从 document_idle 才挂载，直播事件方案会丢加载期日志（实锤：DevTools
+    // 两千行、按钮只有五十行，缺的正是面板挂载前的部分）
     for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
       const orig = console[level].bind(console)
       console[level] = (...args: unknown[]) => {
         pushDevBuf('[插.' + level + '] ' + args.slice(0, 6).map((a) => (a instanceof Error ? defaultTo(a.stack, String(a)) : String(a))).join(' ').slice(0, 500))
         orig(...args)
       }
+    }
+    // 拉取主世界缓冲（requestId 配对 + 400ms 超时兜底，协议同学封面查询）
+    const pullMainBuf = (): Promise<string[]> => new Promise((resolve) => {
+      const requestId = 'pull-' + Date.now()
+      const cleanup = () => {
+        clearTimeout(timer)
+        document.removeEventListener(CONSOLE_PULL_RESULT_EVENT, onResult)
+      }
+      const onResult = (event: Event) => {
+        let payload: { requestId?: string; lines?: string[] } | undefined
+        try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+        if (payload?.requestId !== requestId) return
+        cleanup()
+        resolve(defaultTo(payload?.lines, []))
+      }
+      const timer = setTimeout(() => { cleanup(); resolve([]) }, 400)
+      document.addEventListener(CONSOLE_PULL_RESULT_EVENT, onResult)
+      document.dispatchEvent(new CustomEvent(CONSOLE_PULL_EVENT, { detail: JSON.stringify({ requestId }) }))
+    })
+    // 双源归并：两侧行都以 HH:MM:SS.mmm 开头，按时间戳排序（stable sort
+    // 保同时刻的相对顺序）；主世界行加 [页.*] 前缀与 [插.*] 区分
+    const mergedLines = async (): Promise<string[]> => {
+      const main = await pullMainBuf()
+      const all = [
+        ...main.map((l) => l.replace(/^(\S+) \[(\w+)\]/, '$1 [页.$2]')),
+        ...devBuf,
+      ]
+      all.sort((a, b) => a.slice(0, 12).localeCompare(b.slice(0, 12)))
+      return all
     }
     // dev = 第四颗 tab 胶囊（2026-10-16 用户定则：与其他胶囊同款、紧随
     // 「界面优化」排布共享同一 gap；点它切 tab，下方切到 dev 视图）
@@ -1982,9 +2009,10 @@ export function createSidePanel(): PanelRefs {
     // 布局诊断按钮也在 dev 视图（2026-10-16 用户定则：诊断属 dev 工具）
     devView.appendChild(btnDiag)
     panel.appendChild(devView)
-    const syncCopyLabel = () => { btnCopy.textContent = '复制全部 console（' + devBuf.length + '）' }
+    const syncCopyLabel = () => { btnCopy.textContent = '复制全部 console' }
     btnCopy.onclick = async () => {
-      const text = devBuf.length === 0 ? '（缓冲为空）' : devBuf.join('\n')
+      const lines = await mergedLines()
+      const text = lines.length === 0 ? '（缓冲为空）' : lines.join('\n')
       try {
         await navigator.clipboard.writeText(text)
       } catch {
@@ -1997,7 +2025,7 @@ export function createSidePanel(): PanelRefs {
         document.execCommand('copy')
         ta.remove()
       }
-      btnCopy.textContent = '已复制 ' + devBuf.length + ' 条 ✓'
+      btnCopy.textContent = '已复制 ' + lines.length + ' 条 ✓'
       setTimeout(syncCopyLabel, 1500)
     }
     btnClear.onclick = () => {

@@ -151,6 +151,13 @@ export const CONSOLE_TAP_EVENT = 'expubgo-console-tap'
     **先于 onOk 渲染 70-200ms**（16:10 日志实测）。page-bridge 嗅探 console
     命中即广播本事件（无载荷），隔离世界据此先软还原 + 延长静默保持 */
 export const BATCH_FLOW_EVENT = 'expubgo-batch-flow'
+/** dev 专属 console 缓冲拉取（2026-10-16）：面板「复制全部 console」按需向
+    page-bridge 拉主世界权威缓冲——主世界从 document_start（先于页面脚本）
+    就在记录，面板侧缓冲起点晚（document_idle 挂载）会丢加载期日志；请求带
+    requestId，应答 CONSOLE_PULL_RESULT_EVENT，detail JSON
+    {requestId, lines: string[]}（行已带时间戳前缀） */
+export const CONSOLE_PULL_EVENT = 'expubgo-console-pull'
+export const CONSOLE_PULL_RESULT_EVENT = 'expubgo-console-pull-result'
 
 export interface CoverQuery {
   requestId: string
