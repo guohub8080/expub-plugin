@@ -852,7 +852,7 @@ export function createSidePanel(): PanelRefs {
       + ' 块数=' + defaultTo(area?.children.length, -1)
       + ' 标题「' + defaultTo(title?.value, '').slice(0, 16) + '」'
       + ' 编辑器面板=' + (document.querySelector('#editor_pannel') != null ? '在' : '无'))
-    unstowForNativeFlow('渲染报错抢救', 4000)
+    unstowForNativeFlow('渲染报错抢救', 3000)
   }
   // 批次弹窗流程信号（page-bridge 嗅探 console 广播，生产也生效）。display：
   // 弹窗现身，**先于 onOk 渲染 70-200ms**（16:10 实测），同步链路个位数毫秒
@@ -868,9 +868,9 @@ export function createSidePanel(): PanelRefs {
       nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 1200)
       return
     }
-    logRail('批次弹窗信号（display）→ 先还原 + 保持 8s')
-    nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 8000)
-    unstowForNativeFlow('批次弹窗信号', 8000)
+    logRail('批次弹窗信号（display）→ 先还原 + 保持 2.5s')
+    nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 2500)
+    unstowForNativeFlow('批次弹窗信号', 2500)
   })
   window.addEventListener('error', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
@@ -1134,10 +1134,11 @@ export function createSidePanel(): PanelRefs {
   // 框钉住原高度（minHeight 快照，块走后框不塌）+ 框内一行灰字提示；收纳
   // 恢复时 applyConfigRail 清 minHeight（提示行被既有清场循环顺带删）。
   // 观察器照旧断开——微信流程中途的容器突变不能经观察器抢收回块。
-  // holdMs：还原后的**静默保持**（批次弹窗不可探测，纯静默窗防中途抢收的
-  // 保底加长版——普通流程/崩塌抢救 4s；display 信号可延长、settle 信号可
-  // 提前解除，2026-10-16 用户嫌干等太久定则：宁可多一次先还原竞速，不久等）
-  const unstowForNativeFlow = (reason: string, holdMs = 4000) => {
+  // holdMs：还原后的**静默保持**。安全性已不靠它——display 信号先于每次
+  // 会崩的渲染 70-200ms（先还原竞速兜底），保持只是防「无信号的渲染」的
+  // 保险层：2026-10-16 用户连续嫌久，全面砍短（2.5s/抢救 3s）——弹窗内浏览
+  // 时内容先回栏，下一次 display 信号再送回原生位，框驻留无布局跳动
+  const unstowForNativeFlow = (reason: string, holdMs = 2500) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
     if (document.getElementById(RAIL_HINT_ID) != null) return // 已是软还原态
@@ -1153,9 +1154,21 @@ export function createSidePanel(): PanelRefs {
     debouncedApplyConfig.cancel()
     const hint = document.createElement('div')
     hint.id = RAIL_HINT_ID
-    hint.textContent = '微信流程进行中，稍后自动恢复'
+    // 提示带开始时间戳 + 实时已等秒数（2026-10-16 用户需求：看得见卡了
+    // 多久，调参有据）；计时器自清——提示行被 applyConfigRail/硬关移除后
+    // 下一跳自杀
+    const hintStartAt = Date.now()
+    const hintBase = '微信流程进行中，稍后自动恢复 · ' + new Date().toTimeString().slice(0, 8)
+    hint.textContent = hintBase
     hint.style.cssText = 'padding:18px 0;text-align:center;color:#bbb;font-size:12px;'
     rail.appendChild(hint)
+    const hintTimer = setInterval(() => {
+      if (document.getElementById(RAIL_HINT_ID) == null) {
+        clearInterval(hintTimer)
+        return
+      }
+      hint.textContent = hintBase + ' · 已 ' + Math.round((Date.now() - hintStartAt) / 1000) + 's'
+    }, 1000)
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
