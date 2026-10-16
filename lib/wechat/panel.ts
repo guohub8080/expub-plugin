@@ -1925,10 +1925,11 @@ export function createSidePanel(): PanelRefs {
         orig(...args)
       }
     }
-    const devBtn = document.createElement('button')
-    devBtn.type = 'button'
-    devBtn.textContent = 'dev'
-    devBtn.style.cssText = `margin-left:auto;flex:none;border:1px dashed #bbb;background:none;padding:2px 8px;font-size:11px;color:#999;font-family:inherit;cursor:pointer;border-radius:999px;line-height:1.4;`
+    // dev 胶囊与 tab 胶囊同款样式（2026-10-16 用户定则：不要虚线幽灵款，
+    // 「像正常的胶囊一样」），未激活态灰字
+    const devBtn = mkTabBtn('dev')
+    devBtn.style.flex = 'none'
+    devBtn.style.marginLeft = 'auto'
     header.appendChild(devBtn)
     const devBar = document.createElement('div')
     devBar.style.cssText = `display:none;gap:6px;margin:0 0 10px;`
