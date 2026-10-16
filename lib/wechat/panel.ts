@@ -822,17 +822,34 @@ export function createSidePanel(): PanelRefs {
   // window 错误环形缓冲区（捕获微信 JS 因 DOM 搬家而炸的报错）；dev 下同样
   // 实时直达——微信渲染崩没崩是「新建遗留旧封面」这类问题的第一现场
   const recentErrors: string[] = []
+  // 渲染崩塌抢救（2026-10-16）：微信切换渲染在块收纳时崩（renderIconTips
+  // getComputedStyle(null)）——报错形态是 "Uncaught (in promise)"，走
+  // unhandledrejection 而非 onerror，**两处都要钩**。事前防线（点击捕获/
+  // 弹窗守卫）对「点击面未知」的流程失守时（15:22 日志实锤：三次切换零
+  // 捕获日志、批次弹窗无可视 DOM——疑似无头弹窗链），崩后立即软还原：
+  // 微信自身的重试 / 用户下一次操作即在原生 DOM 上跑通，封面不再遗留。
+  // 焦点元素随日志带出（iframe = 点击面在 iframe 内、主文档捕获盲区的实证）
+  const rescueUnstowOnRenderError = (desc: string) => {
+    if (document.getElementById(CONFIG_RAIL_ID) == null) return
+    if (document.getElementById(RAIL_HINT_ID) != null) return // 已软还原
+    logRail('微信渲染报错，软还原抢救: ' + desc)
+    const focus = document.activeElement
+    logRail('焦点面: ' + defaultTo(focus?.tagName, '?') + (focus instanceof HTMLIFrameElement ? '（iframe——点击面在 iframe 内，主文档捕获盲区实锤）' : ''))
+    unstowForNativeFlow('渲染报错抢救')
+  }
   window.addEventListener('error', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
     recentErrors.push(line)
     if (recentErrors.length > 10) recentErrors.shift()
     logDebug('window', line)
+    rescueUnstowOnRenderError(String(ev.message).slice(0, 60))
   })
   window.addEventListener('unhandledrejection', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [reject] ' + String(ev.reason).slice(0, 120)
     recentErrors.push(line)
     if (recentErrors.length > 10) recentErrors.shift()
     logDebug('window', line)
+    rescueUnstowOnRenderError(String(ev.reason).slice(0, 60))
   })
   void browser.storage.local.get('expubgoRailLog').then(() => void 0) // noop 占位防 tree-shake
   // ── 换文章/新建的自愈机制（2026-10-16 二版）──
