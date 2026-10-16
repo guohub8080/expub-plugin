@@ -654,6 +654,12 @@ export function createSidePanel(): PanelRefs {
           flashTopBtn(b, false)
           return
         }
+        // 动作钮流程同样必须在原生位跑（2026-10-16 实锤：挂栏态点预览 →
+        // 渲染管线 renderIconTips 崩〔脏补丁〕→ 序列化参数损坏 → 服务端
+        // ret=200002「参数错误」）——先软还原再转调。预览/发表会弹**真**
+        // 弹窗（hasOpenDialog 可见），对账在弹窗期间不抢收、关闭后自动
+        // 收回；保存无弹窗，走默认 2.5s 保持
+        unstowForNativeFlow('动作钮转调 ' + def.title)
         native.click()
         flashTopBtn(b, true)
       }
