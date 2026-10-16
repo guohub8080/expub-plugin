@@ -870,10 +870,10 @@ export function createSidePanel(): PanelRefs {
       el.style.setProperty('padding-right', '12px', 'important')
       el.style.setProperty('margin-left', '0', 'important')
       el.style.setProperty('margin-right', '0', 'important')
-      // 行底也归零：checkbox 系原生 margin-bottom ~16px（实测 top 差 49-50 vs origined 系
-      // 33-35，两族行距不一致的根因）
+      // 行底也归零 margin（checkbox 系原生 ~16px），但 padding-bottom 保持 10 与
+      // padding-top 对称——dTop=1+10=11 / dBot=10，视觉居中（2026-10-16 偏心实测）
       el.style.setProperty('margin-bottom', '0', 'important')
-      el.style.setProperty('padding-bottom', '0', 'important')
+      el.style.setProperty('padding-bottom', '10px', 'important')
     })
   }
   const toggleConfigRail = (on: boolean) => {
@@ -1089,9 +1089,9 @@ export function createSidePanel(): PanelRefs {
         const padTop = Number.parseFloat(cs4.paddingTop)
         const dTop = Math.round(borderTop + padTop)
         const label = defaultTo(el.textContent?.trim().slice(0, 6), '')
-        // 下一可见行的线位置 − 本行底 = dBot
+        // 下一行线位置（= next.top，border 已含在内）− 本行底 = dBot
         const next = visibleRows[vi + 1]
-        const dBot = next != null ? Math.round(next.getBoundingClientRect().top - r.bottom - Number.parseFloat(getComputedStyle(next).borderTopWidth)) : -1
+        const dBot = next != null ? Math.round(next.getBoundingClientRect().top - r.bottom) : -1
         rows.push('  「' + label + '」 h=' + Math.round(r.height) + ' dTop=' + dTop + ' dBot=' + dBot + (dTop === dBot ? ' ✓' : ' ✗'))
       })
       // checkbox 系右对齐验证（2026-10-16 用户需求）——行的右缘 vs 挂栏右缘
