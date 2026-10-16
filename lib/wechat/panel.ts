@@ -863,7 +863,6 @@ export function createSidePanel(): PanelRefs {
         el.style.setProperty('margin-top', '10px', 'important')
       } else {
         el.style.setProperty('margin-top', '0', 'important')
-        el.style.setProperty('border-top', '1px solid #f0f0f0', 'important')
         el.style.setProperty('padding-top', '10px', 'important')
       }
       el.style.setProperty('padding-left', '12px', 'important')
@@ -936,7 +935,7 @@ export function createSidePanel(): PanelRefs {
           for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
         }
         for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
-          for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
+          for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
         }
         document.getElementById('js_description_area')?.style.removeProperty('margin-top')
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
