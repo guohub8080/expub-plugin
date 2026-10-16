@@ -784,7 +784,7 @@ export function createSidePanel(): PanelRefs {
       pop?.style.removeProperty('display')
     }
   }
-  const historyToggle = mkToggleRow('隐藏历史', '隐藏编辑器底部的历史版本栏和弹层（自动保存记录不需要看）', toggleHistory)
+  const historyToggle = mkToggleRow('隐藏历史版本', '隐藏编辑器底部的历史版本栏和弹层（自动保存记录不需要看）', toggleHistory)
   thirdView.appendChild(historyToggle.row)
   const HISTORY_TOGGLE_KEY = 'expubgoHideHistory'
   historyToggle.cb.addEventListener('change', () => {
