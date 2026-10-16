@@ -918,6 +918,8 @@ export function createSidePanel(): PanelRefs {
       if (old.id !== 'expubgo-config-rail-head') old.remove()
     }
     for (const b of incoming) rail.appendChild(b)
+    // 软还原期的高度快照解除（框里又有真内容了；提示行已被上方清场循环顺带删）
+    rail.style.removeProperty('min-height')
     if (import.meta.env.DEV) {
       logDebug('rail', '块清单: ' + [...rail.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | ') + ' · 封面[' + coverSnapshot() + ']')
     }
@@ -1028,6 +1030,76 @@ export function createSidePanel(): PanelRefs {
     if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
     else configObserver.observe(configHomeEl, { childList: true })
   }
+  // 观察器不存在则补建（软还原会断开观察器，收纳恢复时要重建）
+  const debouncedApplyConfig = debounce(applyConfigRail, 200)
+  const ensureConfigObserver = () => {
+    if (configObserver != null) { attachConfigObserver(); return }
+    configObserver = new MutationObserver(() => {
+      logRail('observer 触发')
+      debouncedApplyConfig()
+    })
+    attachConfigObserver()
+  }
+  // 块还原原语（硬关/软还原共用）：副标题归位 + 行内节奏清理 + 按原序搬回。
+  // head 与提示行是插件自造物，跳过——搬回原位会把插件节点漏进微信容器
+  const RAIL_HINT_ID = 'expubgo-config-rail-hint'
+  const restoreBlocksToNative = (rail: HTMLElement) => {
+    {
+      // 副标题区放回 content_main 原生位置
+      const descBack = document.getElementById('js_description_area')
+      const coverContentBack = document.getElementById('js_cover_description_area')?.querySelector('.setting-group__content_main')
+      if (descBack != null) {
+        descBack.style.removeProperty('max-width')
+        descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('width')
+        descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('max-width')
+        descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('box-sizing')
+        descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('width')
+        descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('max-width')
+        descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('box-sizing')
+        if (coverContentBack != null) coverContentBack.appendChild(descBack)
+      }
+    }
+    // 还原目标已断链（换文章时容器被 Vue 整换，挂栏里是上一篇孤儿块）→ 不还原，
+    // 孤儿块随 rail 一起清除；新文章的块由对账循环重新收纳
+    if (configHomeEl != null && configHomeEl.isConnected) {
+      // 先还原纵向节奏的行内样式，再按原序搬回
+      for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
+        for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
+      }
+      for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
+        for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
+      }
+      document.getElementById('js_description_area')?.style.removeProperty('margin-top')
+      const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
+      for (const b of [...rail.children]) {
+        if (b.id === 'expubgo-config-rail-head' || b.id === RAIL_HINT_ID) continue
+        if (anchor != null) configHomeEl.insertBefore(b, anchor)
+        else configHomeEl.appendChild(b)
+      }
+    }
+  }
+  // ── 软还原（2026-10-16 抗闪烁）：原生流程期间框驻留，只把块送回原位 ──
+  // 旧版临时还原 = rail.remove() + 稍后重建，侧栏白卡「消失→2 秒后重生」闪跳
+  // （15:07 日志实锤：43.8 还原删框 → 45.4 对账重建）。软还原：块回原生位，
+  // 框钉住原高度（minHeight 快照，块走后框不塌）+ 框内一行灰字提示；收纳
+  // 恢复时 applyConfigRail 清 minHeight（提示行被既有清场循环顺带删）。
+  // 观察器照旧断开——微信流程中途的容器突变不能经观察器抢收回块
+  const unstowForNativeFlow = (reason: string) => {
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    if (rail == null) return
+    if (document.getElementById(RAIL_HINT_ID) != null) return // 已是软还原态
+    logRail(reason + ' → 软还原（框驻留）')
+    lastNativeRestoreAt = Date.now()
+    rail.style.minHeight = Math.round(rail.getBoundingClientRect().height) + 'px'
+    restoreBlocksToNative(rail)
+    configObserver?.disconnect()
+    configObserver = null
+    const hint = document.createElement('div')
+    hint.id = RAIL_HINT_ID
+    hint.textContent = '微信流程进行中，稍后自动恢复'
+    hint.style.cssText = 'padding:18px 0;text-align:center;color:#bbb;font-size:12px;'
+    rail.appendChild(hint)
+  }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     // 开关路径全部留痕（2026-10-16 排障实锤：无前导日志的「搬 N 块」只能来自
@@ -1056,56 +1128,19 @@ export function createSidePanel(): PanelRefs {
       if (panel != null && panel.parentElement != null) panel.parentElement.insertBefore(newRail, panel.nextSibling)
       else document.getElementById('js_side_article_list')?.appendChild(newRail)
       applyConfigRail()
-      const debouncedApplyConfig = debounce(applyConfigRail, 200)
-      configObserver = new MutationObserver(() => {
-        logRail('observer 触发')
-        debouncedApplyConfig()
-      })
       // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点——观察父容器
-      // 子树 childList（attachConfigObserver 承载，容器更换后由 applyConfigRail
+      // 子树 childList（ensureConfigObserver 承载，容器更换后由 applyConfigRail
       // 重接）。⚠ attributes:style 已撤——空壳隐藏改用样式表规则后不再需要盯
       // style 属性，且盯它会跟 Vue 的样式剥写形成拉锯
-      attachConfigObserver()
+      ensureConfigObserver()
     } else if (!on && rail != null) {
+      // 硬关（用户开关）：块还原 + 框整体移除——与软还原（unstowForNativeFlow，
+      // 框驻留）区分，用户显式关就是要原生全貌
       configObserver?.disconnect()
       configObserver = null
       document.getElementById('expubgo-hide-shell')?.remove()
       document.querySelectorAll('.expubgo-stowed').forEach((el) => el.classList.remove('expubgo-stowed'))
-      {
-        // 副标题区放回 content_main 原生位置
-        const descBack = document.getElementById('js_description_area')
-        const coverContentBack = document.getElementById('js_cover_description_area')?.querySelector('.setting-group__content_main')
-        if (descBack != null) {
-          descBack.style.removeProperty('max-width')
-          descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('width')
-          descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('max-width')
-          descBack.querySelector<HTMLElement>('.frm_textarea_box')?.style.removeProperty('box-sizing')
-          descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('width')
-          descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('max-width')
-          descBack.querySelector<HTMLElement>('#js_description')?.style.removeProperty('box-sizing')
-          if (coverContentBack != null) coverContentBack.appendChild(descBack)
-        }
-      }
-      // 还原目标已断链（换文章时容器被 Vue 整换，挂栏里是上一篇孤儿块）→ 不还原，
-      // 孤儿块随 rail.remove() 一起清除；新文章的块由对账循环重新收纳
-      if (configHomeEl != null && configHomeEl.isConnected) {
-        // 先还原纵向节奏的行内样式，再按原序搬回
-        for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
-          for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
-        }
-        for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
-          for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
-        }
-        document.getElementById('js_description_area')?.style.removeProperty('margin-top')
-        const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
-        for (const b of [...rail.children]) {
-          // head 是插件自造物（「公众号原生配置」标题行），不属于微信 DOM——随
-          // rail 一起删除，搬回原位反而会把插件节点漏进微信容器
-          if (b.id === 'expubgo-config-rail-head') continue
-          if (anchor != null) configHomeEl.insertBefore(b, anchor)
-          else configHomeEl.appendChild(b)
-        }
-      }
+      restoreBlocksToNative(rail)
       rail.remove()
       configHomeEl = null
       configHomeNext = null
@@ -1244,40 +1279,38 @@ export function createSidePanel(): PanelRefs {
     const inRail = target.closest('#' + CONFIG_RAIL_ID) != null
     if (!isCoverFlow && (inPluginUI || inRail || !inSidemenu)) return
     if (document.getElementById(CONFIG_RAIL_ID) == null) {
-      // 点了原生流程入口但块已在原生位（对账还没收回去/收纳没开）——留痕：
+      // 点了原生流程入口但块已在原生位（收纳没开/框已被移除）——留痕：
       // 若 onOk 渲染随后仍崩，即证明崩因不是「还原缺失」而是「中途被抢收」
       if (configToggle.cb.checked) logRail('点击原生入口（块已原生位）' + dialogCensus())
       return
     }
-    logRail('原生流程前整体还原（' + (isCoverFlow ? '封面选择' : '文章列表') + '）')
-    lastNativeRestoreAt = Date.now()
-    toggleConfigRail(false)
+    unstowForNativeFlow('原生流程前整体还原（' + (isCoverFlow ? '封面选择' : '文章列表') + '）')
   }, true)
-  // 弹窗出现的瞬间若块还收纳着 → 立即临时还原（点击面猜不全的兜底：不管
+  // 弹窗出现的瞬间若块还收纳着 → 立即软还原（点击面猜不全的兜底：不管
   // 弹窗从哪个入口打开，出现即还原；用户点到弹窗内按钮至少还需数百毫秒，
   // onOk 渲染时块必已回原生位）。批次弹窗的 onClose→onOk 链是单次点击连
   // 锁驱动，还原必须发生在链首之前——本守卫保证链首（首弹窗出现）时已原生
   const debouncedDialogGuard = debounce(() => {
     if (document.getElementById(CONFIG_RAIL_ID) == null) return
     if (!hasOpenDialog()) return
-    logRail('弹窗出现，临时还原' + dialogCensus())
-    lastNativeRestoreAt = Date.now()
-    toggleConfigRail(false)
+    unstowForNativeFlow('弹窗出现' + dialogCensus())
   }, 300)
   new MutationObserver(debouncedDialogGuard).observe(document.body, { childList: true, subtree: true })
   // 对账等待原因迁移留痕（dev）：被挡时只在原因**变化**那一刻打一行（含弹窗
   // 普查）——弹窗判定再失手，下一份日志直接点名谁没被认出来/谁在误挡
+  // 静默窗 2.5s（2026-10-16 调参）：实测切文流程 1.6s 落定；批次弹窗未必被
+  // 弹窗判定命中（15:07 日志普查全程 可见:无），静默窗是防中途抢收的保底
+  const NATIVE_QUIET_MS = 2500
   let lastBlockReason = ''
   const reconcileConfigRail = () => {
     if (!configToggle.cb.checked) return
     const rail = document.getElementById(CONFIG_RAIL_ID)
     const area = document.getElementById('article_setting_area')
     if (rail == null) {
-      // 弹窗在场 / 刚还原不足 1.5s：微信流程进行中，不抢搬（等弹窗关闭、
-      // 新文章渲染落定再收）
+      // 弹窗在场 / 静默窗内：微信流程进行中，不抢搬（等弹窗关闭、新文章渲染落定再收）
       let reason = ''
       if (hasOpenDialog()) reason = '弹窗在场'
-      else if (Date.now() - lastNativeRestoreAt < 1500) reason = '静默窗'
+      else if (Date.now() - lastNativeRestoreAt < NATIVE_QUIET_MS) reason = '静默窗'
       else if (area == null || area.children.length === 0) reason = '区空(渲染中)'
       if (reason !== '') {
         if (reason !== lastBlockReason) logRail('对账等待: ' + reason + dialogCensus())
@@ -1286,17 +1319,36 @@ export function createSidePanel(): PanelRefs {
       }
       lastBlockReason = ''
       if (area == null) return
-      logRail('对账：重新收纳（' + area.children.length + ' 块）')
+      logRail('对账：重新收纳（' + area.children.length + ' 块）' + dialogCensus())
       toggleConfigRail(true)
       return
     }
-    // 挂栏在场：容器被 Vue 整换（换文章/新建）或挂栏空着而原区有货 → 弃旧块
-    // 重搬（观察器聋了也兜得住）
     const homeStale = configHomeEl == null || !configHomeEl.isConnected || configHomeEl !== area
-    const emptyRail = area != null && area.children.length > 0 && rail.children.length <= 1
-    if (homeStale || emptyRail) {
-      logRail('对账：' + (homeStale ? '容器已更换' : '挂栏缺块') + '，弃旧块重搬')
+    if (homeStale) {
+      // 容器被 Vue 整换（换文章/新建）→ 弃旧块重搬（观察器聋了也兜得住）
+      logRail('对账：容器已更换，弃旧块重搬')
       applyConfigRail()
+      ensureConfigObserver()
+      return
+    }
+    // 软还原态（框在块走）或挂栏缺块：与无框态**同一套门**——弹窗不可见 +
+    // 静默窗过了才收，否则微信流程中途被抢收 = renderIconTips 崩
+    const softState = document.getElementById(RAIL_HINT_ID) != null
+    const emptyRail = area != null && area.children.length > 0 && (rail.children.length <= 1 || softState)
+    if (emptyRail) {
+      let reason = ''
+      if (hasOpenDialog()) reason = '弹窗在场'
+      else if (Date.now() - lastNativeRestoreAt < NATIVE_QUIET_MS) reason = '静默窗'
+      if (reason !== '') {
+        if (reason !== lastBlockReason) logRail('对账等待: ' + reason + dialogCensus())
+        lastBlockReason = reason
+        return
+      }
+      lastBlockReason = ''
+      if (area == null) return
+      logRail('对账：重新收纳（' + area.children.length + ' 块）' + dialogCensus())
+      applyConfigRail()
+      ensureConfigObserver()
     }
   }
   setInterval(reconcileConfigRail, 1000)
