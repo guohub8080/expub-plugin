@@ -1053,10 +1053,27 @@ export function createSidePanel(): PanelRefs {
         })
       }
     }
-    // 挂栏现状（配置右挂生效时）
+    // 挂栏现状 + 行明细（2026-10-16 用户需求：高度/间距数据化）——收纳列每行的标题、
+    // 几何、纵向节奏（marT/padT/线宽），间距是否一致一读便知；含封面行等高验证
     const railProbe = document.getElementById(CONFIG_RAIL_ID)
     if (railProbe != null) {
-      rows.push('挂栏: w=' + Math.round(railProbe.getBoundingClientRect().width) + ' 块数=' + railProbe.children.length)
+      const railRect = railProbe.getBoundingClientRect()
+      rows.push('挂栏: top=' + Math.round(railRect.top) + ' 总高=' + Math.round(railRect.height) + ' w=' + Math.round(railRect.width) + ' 块数=' + railProbe.children.length)
+      const rowsList = railProbe.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
+      rows.push('--- 挂栏行明细（' + rowsList.length + ' 行）---')
+      rowsList.forEach((el, i) => {
+        const cs3 = getComputedStyle(el)
+        if (cs3.display === 'none') { rows.push('  行#' + i + ' 隐藏'); return }
+        const r = el.getBoundingClientRect()
+        const label = defaultTo(el.textContent?.trim().slice(0, 8), '')
+        rows.push('  行#' + i + '「' + label + '」 top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' marT=' + cs3.marginTop + ' padT=' + cs3.paddingTop + ' 线=' + cs3.borderTopWidth)
+      })
+      const coverRowProbe = document.getElementById('expubgo-cover-row')
+      if (coverRowProbe != null) {
+        const cRow = coverRowProbe.getBoundingClientRect()
+        const cells = [...coverRowProbe.children].map((c) => Math.round(c.getBoundingClientRect().height))
+        rows.push('封面行: top=' + Math.round(cRow.top) + ' h=' + Math.round(cRow.height) + ' 两格高=[' + cells.join(',') + ']（等高验证）')
+      }
     }
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
