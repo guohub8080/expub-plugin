@@ -1030,6 +1030,10 @@ export function createSidePanel(): PanelRefs {
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
+    // 开关路径全部留痕（2026-10-16 排障实锤：无前导日志的「搬 N 块」只能来自
+    // 本函数，但分不清是用户手动点开关还是初始恢复——手动恢复四次才发现
+    // 自动对账被弹窗壳堵死）
+    logRail('开关→' + (on ? '开' : '关') + '（rail' + (rail != null ? '在场' : '无') + '）')
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
@@ -1167,6 +1171,17 @@ export function createSidePanel(): PanelRefs {
   // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
   const DIALOG_SEL = '.weui-desktop-dialog, .weui-desktop-modal, .modal-dialog, [role=dialog]'
+  // 弹窗在场判定要认「可见」而不是「存在」——微信弹窗是 v-show 常驻壳
+  // （display:none 后仍匹配选择器），按存在判定会把对账循环永久堵死
+  // （2026-10-16 实锤：整份切换日志零条「对账：重新收纳」，重收纳全靠
+  // 用户手动点开关）。getClientRects 为空 = 无布局盒（自身或祖先
+  // display:none）；不用 offsetParent——fixed 定位元素它恒为 null
+  const hasOpenDialog = () => {
+    for (const el of document.querySelectorAll(DIALOG_SEL)) {
+      if (el instanceof HTMLElement && el.getClientRects().length > 0) return true
+    }
+    return false
+  }
   let lastNativeRestoreAt = 0
   document.addEventListener('click', (ev) => {
     const target = ev.target instanceof HTMLElement ? ev.target : null
@@ -1193,7 +1208,7 @@ export function createSidePanel(): PanelRefs {
     if (rail == null) {
       // 弹窗在场 / 刚还原不足 1.5s：微信流程进行中，不抢搬（等弹窗关闭、
       // 新文章渲染落定再收）
-      if (document.querySelector(DIALOG_SEL) != null) return
+      if (hasOpenDialog()) return
       if (Date.now() - lastNativeRestoreAt < 1500) return
       if (area == null || area.children.length === 0) return // 新文章还在渲染
       logRail('对账：重新收纳（' + area.children.length + ' 块）')
