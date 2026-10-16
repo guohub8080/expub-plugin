@@ -376,15 +376,12 @@ export function createSidePanel(): PanelRefs {
   // 固定 768、#appmsg_content 固定 578；窗口窄于 侧栏+768 时居中卡片两侧溢出，左缘钻进
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
-  // 区域居中引擎 v2（2026-10-16 二版）：显式定宽 + 经验基准 margin。
-  // v1（纯 margin 增量）失败机理实锤（17:22/17:31 两份对照诊断）：卡片
-  // width:auto 时**右缘钉在容器右缘**（margin 与可用宽耦合——ml 加多少卡
-  // 就窄多少，卡片 right 恒 1217；期望左缘 483、实际 532，差值全被右缘
-  // 吃掉）。v2：先按区间算目标宽 min(maxW, 区间宽) **显式写 width**，再用
-  // 「当前左缘 − 当前 margin-left」的经验基准（实测跨 ml 稳定：两份诊断
-  // ml=164/70 → base 均 462）推 margin-left，右 margin auto；写完校验、
-  // 偏 >1px 再补一刀
-  const centerInPostSideZone = (el: HTMLElement, maxW: number) => {
+  // 区域居中引擎 v3（2026-10-16 三版）：可变宽度开关 = **唯一门**（日志实锤
+  // 「可变宽度=false 滑动条照常生效」——v2 的 OR 判定令开关形同虚设）。流程
+  // 元素（编辑卡）显式定宽 + 经验基准 margin；**fixed 元素（#bottom_main 底
+  // 栏）margin 推不动**（日志实锤：base 每次漂千余、落点恒 0、补偿滚雪球），
+  // 改 left 定位
+  const centerInPostSideZone = (el: HTMLElement, maxW: number, mode: 'flow' | 'fixed') => {
     const mainArea = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
     const mainRect = mainArea?.getBoundingClientRect()
     const rightBound = defaultTo(mainRect?.right, window.innerWidth)
@@ -394,6 +391,14 @@ export function createSidePanel(): PanelRefs {
     const zoneW = Math.max(0, rightBound - leftBound)
     const w = Math.round(Math.min(maxW, zoneW))
     const desiredLeft = Math.round(leftBound + (zoneW - w) / 2)
+    if (mode === 'fixed') {
+      el.style.setProperty('left', desiredLeft + 'px', 'important')
+      el.style.setProperty('right', 'auto', 'important')
+      el.style.setProperty('width', w + 'px', 'important')
+      el.style.setProperty('max-width', w + 'px', 'important')
+      logDebug('宽度', (el.id || el.tagName) + '[fixed] 区间[' + Math.round(leftBound) + ',' + Math.round(rightBound) + '] 目标宽=' + w + ' left=' + desiredLeft + ' 落点=' + Math.round(el.getBoundingClientRect().left))
+      return
+    }
     const base = el.getBoundingClientRect().left - defaultTo(parseFloat(el.style.marginLeft), 0)
     const ml = Math.max(0, Math.round(desiredLeft - base))
     el.style.setProperty('width', w + 'px', 'important')
@@ -420,10 +425,11 @@ export function createSidePanel(): PanelRefs {
     // 内左右居中（侧栏收起时全宽居中）；宽度 = min(滑动条 max-width, 区间宽)
     logDebug('宽度', 'applyEditorFluid 生效：编辑卡 maxW=' + editorMaxW)
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
-    if (pannel != null) centerInPostSideZone(pannel, editorMaxW)
-    // 底部操作条（保存为草稿等三钮所在——未被收进自绘横条时可见）同规则
+    if (pannel != null) centerInPostSideZone(pannel, editorMaxW, 'flow')
+    // 底部操作条（保存为草稿等三钮所在——未被收进自绘横条时可见）同规则；
+    // 它是 position:fixed，margin 推不动，走 left 定位
     const bottom = document.querySelector<HTMLElement>('#bottom_main')
-    if (bottom != null) centerInPostSideZone(bottom, editorMaxW)
+    if (bottom != null) centerInPostSideZone(bottom, editorMaxW, 'fixed')
     // 工作区右缘贴齐：js_main_inner 的对称 auto 边距（实测 59px）在右侧留空——右移归零，
     // 编辑列吃到视口右缘；左移不动（侧栏预留区保持原生）
     document.querySelector<HTMLElement>('.js_main_inner')?.style.setProperty('margin-right', '0', 'important')
@@ -435,6 +441,30 @@ export function createSidePanel(): PanelRefs {
     }
     // 编辑器自带 paddingX 95→24（2026-10-16 横向计算链实锤：#js_appmsg_editor padL/R=95
     // 是 768 宽卡的设计衬距，卡片收窄后内容区被衬得过瘦）
+    const appmsgEd = document.querySelector<HTMLElement>('#js_appmsg_editor')
+    appmsgEd?.style.setProperty('padding-left', '24px', 'important')
+    appmsgEd?.style.setProperty('padding-right', '24px', 'important')
+  }
+  // 结构性流式化·legacy（新版顶栏开 + 可变宽度关时使用）：不吃滑动条、宽度
+  // 回 768 原生量级 auto 居中，但保留窄屏防遮挡的结构修正（右缘贴齐/内容
+  // 列 auto/paddingX 24——这些是 2026-10-15 窄屏遮挡根治的一部分）
+  const applyEditorFluidLegacy = () => {
+    logDebug('宽度', 'applyEditorFluidLegacy（结构修正 + 原生 768 auto 居中）')
+    const pannel = document.querySelector<HTMLElement>('#editor_pannel')
+    if (pannel != null) {
+      pannel.style.setProperty('width', 'auto', 'important')
+      pannel.style.setProperty('max-width', '768px', 'important')
+      pannel.style.setProperty('min-width', '0', 'important')
+      pannel.style.setProperty('margin-left', 'auto', 'important')
+      pannel.style.setProperty('margin-right', 'auto', 'important')
+    }
+    document.querySelector<HTMLElement>('.js_main_inner')?.style.setProperty('margin-right', '0', 'important')
+    const contentCol = document.querySelector<HTMLElement>('#appmsg_content')
+    if (contentCol != null) {
+      contentCol.style.setProperty('width', 'auto', 'important')
+      contentCol.style.setProperty('max-width', 'none', 'important')
+      contentCol.style.setProperty('min-width', '0', 'important')
+    }
     const appmsgEd = document.querySelector<HTMLElement>('#js_appmsg_editor')
     appmsgEd?.style.setProperty('padding-left', '24px', 'important')
     appmsgEd?.style.setProperty('padding-right', '24px', 'important')
@@ -1290,19 +1320,25 @@ export function createSidePanel(): PanelRefs {
   maxWLabel.textContent = '730px'
   maxWLabel.style.cssText = 'flex:none;min-width:44px;text-align:right;color:#666;font-size:12px;'
   let editorMaxW = 730
-  // 「编辑器可变宽度」开关（2026-10-16 用户需求）：新版顶栏**关闭**时也能约束
-  // 编辑器宽度——打勾之后才能调整最大宽度。宽度生效判定 = 新版顶栏开启（原
-  // 行为不变）或本开关勾选；生效时底部操作条（保存为草稿等三钮所在——未被
-  // 收进自绘横条时）同宽约束 + 居中；都不生效时编辑器回原生宽度、滑条禁用
-  const fluidToggle = mkToggleRow('编辑器可变宽度', '勾选后才能用滑动条调整编辑器最大宽度（新版顶栏关闭时也生效），底部操作条同步同宽居中；新版顶栏与它都关时编辑器回原生宽度', (on) => {
+  // 「编辑器可变宽度」开关 = **唯一门**（2026-10-16 埋点日志实锤：OR 判定下
+  // 新版顶栏开启时「可变宽度=false」滑动条照常生效，开关形同虚设——用户
+  // 「我不是有可变宽度的开关吗」）。新版顶栏不再隐式启用宽度定制；顶栏开 +
+  // 可变宽度关时走 legacy（结构修正 + 原生 768 auto 居中，防窄屏遮挡回归）
+  const fluidToggle = mkToggleRow('编辑器可变宽度', '勾选后才能用滑动条调整编辑器最大宽度，卡片在除去侧栏后的区间内居中，底部操作条同步同宽；关闭时编辑器回原生宽度', (on) => {
     void browser.storage.local.set({ [FLUID_TOGGLE_KEY]: on })
     syncEditorWidth()
   })
   thirdView.appendChild(fluidToggle.row)
-  const editorWidthActive = () => headerToggle.cb.checked || fluidToggle.cb.checked
+  const editorWidthActive = () => fluidToggle.cb.checked
+  const revertBottomBar = () => {
+    const bottom = document.querySelector<HTMLElement>('#bottom_main')
+    for (const prop of ['left', 'right', 'width', 'max-width', 'min-width', 'margin-left', 'margin-right']) {
+      bottom?.style.removeProperty(prop)
+    }
+  }
   const syncEditorWidth = () => {
     const active = editorWidthActive()
-    // 埋点：生效判定结果（新版顶栏/可变宽度两开关的勾选态 → 走哪条分支）
+    // 埋点：生效判定结果（两开关的勾选态 → 走哪条分支）
     logDebug('宽度', 'syncEditorWidth: active=' + active
       + '（新版顶栏=' + headerToggle.cb.checked + ' 可变宽度=' + fluidToggle.cb.checked + '）')
     // 滑条可用性跟随生效态（打勾之后才能调整）
@@ -1310,16 +1346,14 @@ export function createSidePanel(): PanelRefs {
     maxWSlider.style.opacity = active ? '1' : '0.45'
     maxWSlider.style.cursor = active ? 'pointer' : 'not-allowed'
     if (active) {
-      // 底部操作条同宽同规则已并入 applyEditorFluid（含区域居中）
       applyEditorFluid()
+    } else if (headerToggle.cb.checked) {
+      // 新版顶栏仍开：结构修正保留，宽度回原生 768 auto 居中
+      applyEditorFluidLegacy()
+      revertBottomBar()
     } else {
       revertEditorFluid()
-      const bottom = document.querySelector<HTMLElement>('#bottom_main')
-      bottom?.style.removeProperty('max-width')
-      bottom?.style.removeProperty('margin-left')
-      bottom?.style.removeProperty('margin-right')
-      bottom?.style.removeProperty('width')
-      bottom?.style.removeProperty('min-width')
+      revertBottomBar()
     }
   }
   const setEditorMaxW = (px: number, persist: boolean) => {
