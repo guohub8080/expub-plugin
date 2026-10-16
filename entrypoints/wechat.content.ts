@@ -95,16 +95,25 @@ export default defineContentScript({
         .find(el => /删除封面|移除封面|清除封面/.test((el.textContent ?? '').replace(/\s+/g, '')))
       const del = byText
         ?? coverArea.querySelector<HTMLElement>('.js_del_cover, .js_delCover, .js_delete_cover, .js_remove_cover')
+      // 埋点（2026-10-16 用户清空封面排障）：命中路径（文案 vs class）、控件
+      // 身份与可见性、封面区所在容器（原生位/挂栏）——失败时每一步有迹可循
+      logDebug('clear', '封面移除: 候选=' + (byText != null ? '文案匹配' : 'class 枚举')
+        + ' 控件=<span' + (del?.id ? '#' + del.id : '') + '>'
+        + ' 可见=' + (del != null && del.offsetParent !== null ? '✓' : '✗')
+        + ' 封面区在=' + (coverArea.closest('#expubgo-config-rail') != null ? '挂栏' : '原生位'))
       if (!del) return 'not-found'
 
       const dialogsBefore = visibleDialogCount()
       del.click()
       await delay(600)
       // 仅当**我们的点击**新弹出了确认框才点其主按钮
-      if (visibleDialogCount() > dialogsBefore) {
+      const dialogAppeared = visibleDialogCount() > dialogsBefore
+      logDebug('clear', '已点删除控件，确认框' + (dialogAppeared ? '已弹出' : '未弹出') + '（before=' + dialogsBefore + ' after=' + visibleDialogCount() + '）')
+      if (dialogAppeared) {
         const confirmBtn = [...document.querySelectorAll<HTMLElement>(
           '.weui-desktop-dialog__wrapper .weui-desktop-btn_primary, .weui-desktop-dialog .weui-desktop-btn_primary',
         )].filter(el => el.offsetParent !== null).pop()
+        logDebug('clear', '确认按钮=' + (confirmBtn != null ? '命中<' + confirmBtn.tagName.toLowerCase() + '> label=' + String(confirmBtn.textContent ?? '').trim() : '未找到'))
         confirmBtn?.click()
         await delay(600)
       }
@@ -124,6 +133,9 @@ export default defineContentScript({
           setFeedback(status, '编辑器仍在初始化（内容分片加载中），稍等几秒再点', '#C62828')
           return
         }
+        // 清空同样钉原生位（2026-10-16 用户实锤「清空封面时依然有问题」）：
+        // 封面删除/确认弹窗流程与保存管线同族，按原生位做作用域查询
+        holdNativeForImport()
         const cleared: string[] = []
         let coverNote = ''
         // 1. 先正文：JSAPI set_content 一步到位走编辑器自身管线
@@ -160,6 +172,8 @@ export default defineContentScript({
       } catch (err) {
         console.error('[ExPubGo-Plugin][clear]', err)
         setFeedback(status, `清空失败：${(err as Error).message}`, '#C62828')
+      } finally {
+        releaseNativeImportHold()
       }
     }
 
