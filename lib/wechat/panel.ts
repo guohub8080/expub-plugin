@@ -959,9 +959,14 @@ export function createSidePanel(): PanelRefs {
     let payload: { kind?: string } | undefined
     try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
     if (payload?.kind === 'settle') {
-      if (nativeHoldUntil > Date.now()) logRail('流程落定信号（setHistory）→ 提前解除保持')
-      nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 800)
+      // 落定 = 流程结束铁证（2026-10-16 用户要求更快）：保持砍到 200ms 且
+      // **直接调度收纳**——不再等对账节拍；段计时入日志（还原起点→落定耗时
+      // 直接可读，配合「软还原结束 · 本次共」成对判读）。安全性：链后续若有
+      // 新渲染，其 display 信号仍提前 70-200ms 先还原兜底
+      if (nativeHoldUntil > Date.now()) logRail('落定（setHistory），距还原起点 ' + (Date.now() - lastNativeRestoreAt) + 'ms → 200ms 后直接收纳')
+      nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 200)
       lastNativeRestoreAt = Date.now() - NATIVE_QUIET_MS
+      setTimeout(() => { reconcileConfigRail() }, 200)
       return
     }
     logRail('批次弹窗信号（display）→ 先还原 + 保持 2.5s')

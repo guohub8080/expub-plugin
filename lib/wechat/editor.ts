@@ -464,6 +464,13 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
       .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
     return { outcome: 'no-button', toast: '', notes: [] }
   }
+  // 埋点（2026-10-16 用户排查「导入+设封面后还是不行」）：命中按钮的身份/
+  // 可见性/所在容器。⚠ 点击是 DOM 级 .click()（把 click 事件直接派发给按钮
+  // 元素、触发微信自绑的原生 handler），与按钮位置无关；隐藏元素照样派发
+  logDebug('save', '保存控件命中: <' + btn.tagName.toLowerCase() + (btn.id ? '#' + btn.id : '') + '>'
+    + ' label=' + labelOf(btn)
+    + ' 可见=' + (btn.offsetParent !== null ? '✓' : '✗（隐藏，.click() 照常派发）')
+    + ' 所在=' + (btn.closest('#expubgo-top-bar') != null ? '自绘横条槽位（真钮搬家处）' : btn.closest('#bottom_main') != null ? '原生底栏' : '其它'))
   btn.click()
   console.info('[ExPubGo-Plugin][save] 已点击保存控件：', labelOf(btn))
   // 内容早退（2026-10-13 实测：保存成功常无任何提示，纯等 toast 会傻等
