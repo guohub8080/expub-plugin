@@ -1821,12 +1821,16 @@ export function createSidePanel(): PanelRefs {
   importView.appendChild(diffLogCard)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
-  let activeTab: 'stash' | 'import' | 'third' = 'stash'
+  let activeTab: 'stash' | 'import' | 'third' | 'dev' = 'stash'
   // head 折叠态与箭头字形（内容折叠箭头在下方 headFold 区创建，setTab 里只做
   // 「点胶囊自动展开」的联动——引用晚绑定所以先声明）
   let headFolded = false
   let foldGlyph: HTMLElement | null = null
-  const setTab = (tab: 'stash' | 'import' | 'third') => {
+  // dev tab 的胶囊与视图（dev 构建才有实例——setTab/applyHeadFold 用可空
+  // 引用晚绑定，声明必须先于两者）
+  let devBtn: HTMLButtonElement | null = null
+  let devView: HTMLDivElement | null = null
+  const setTab = (tab: 'stash' | 'import' | 'third' | 'dev') => {
     activeTab = tab
     if (headFolded && foldGlyph != null) {
       // 点任意胶囊 = 自动展开内容（head 常驻，折叠只收内容区）——注意 margin 也要
@@ -1838,9 +1842,11 @@ export function createSidePanel(): PanelRefs {
     setTabActive(tabStash, tab === 'stash')
     setTabActive(tabImport, tab === 'import')
     setTabActive(tabThird, tab === 'third')
+    if (devBtn != null) setTabActive(devBtn, tab === 'dev')
     stashView.style.display = tab === 'stash' ? 'block' : 'none'
     importView.style.display = tab === 'import' ? 'flex' : 'none'
     thirdView.style.display = tab === 'third' ? 'flex' : 'none'
+    if (devView != null) devView.style.display = tab === 'dev' ? 'flex' : 'none'
   }
   tabStash.onclick = () => setTab('stash')
   tabImport.onclick = () => setTab('import')
@@ -1883,6 +1889,7 @@ export function createSidePanel(): PanelRefs {
       stashView.style.display = 'none'
       importView.style.display = 'none'
       thirdView.style.display = 'none'
+      if (devView != null) devView.style.display = 'none'
     } else {
       setTab(activeTab)
     }
@@ -1925,33 +1932,30 @@ export function createSidePanel(): PanelRefs {
         orig(...args)
       }
     }
-    // dev 胶囊与 tab 胶囊同款样式（2026-10-16 用户定则：不要虚线幽灵款，
-    // 「像正常的胶囊一样」），未激活态灰字
-    const devBtn = mkTabBtn('dev')
-    devBtn.style.flex = 'none'
-    devBtn.style.marginLeft = 'auto'
-    header.appendChild(devBtn)
-    const devBar = document.createElement('div')
-    devBar.style.cssText = `display:none;gap:6px;margin:0 0 10px;`
+    // dev = 第四颗 tab 胶囊（2026-10-16 用户定则：与其他胶囊**完全同款效果**
+    // ——点它切 tab：蓝胶囊激活、其余灭活、下方切到 dev 视图；不是头部弹层）。
+    // 位置紧随「界面优化」胶囊（头部 spacer/折叠箭头之前）
+    devBtn = mkTabBtn('dev')
+    header.insertBefore(devBtn, headSpacer)
+    devBtn.onclick = () => {
+      setTab('dev')
+      syncCopyLabel()
+    }
+    devView = document.createElement('div')
+    devView.style.cssText = `display:none;flex-direction:column;gap:10px;`
     const mkDevAct = (text: string) => {
       const b = document.createElement('button')
       b.type = 'button'
       b.textContent = text
-      b.style.cssText = `flex:1;border:1px solid #ddd;background:#fff;padding:4px 0;font-size:11px;color:#666;font-family:inherit;cursor:pointer;border-radius:4px;`
+      b.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:100%;height:30px;border:1px solid #ddd;background:#fff;color:#666;font-size:12px;cursor:pointer;font-family:inherit;border-radius:4px;`
       return b
     }
     const btnCopy = mkDevAct('复制全部 console')
     const btnClear = mkDevAct('清空')
-    devBar.appendChild(btnCopy)
-    devBar.appendChild(btnClear)
-    // 头部之后、三个视图之前（此时视图尚未 append，insertBefore 即紧随头部）
-    panel.insertBefore(devBar, header.nextSibling)
+    devView.appendChild(btnCopy)
+    devView.appendChild(btnClear)
+    panel.appendChild(devView)
     const syncCopyLabel = () => { btnCopy.textContent = '复制全部 console（' + devBuf.length + '）' }
-    devBtn.onclick = () => {
-      const open = devBar.style.display === 'none'
-      devBar.style.display = open ? 'flex' : 'none'
-      if (open) syncCopyLabel()
-    }
     btnCopy.onclick = async () => {
       const text = devBuf.length === 0 ? '（缓冲为空）' : devBuf.join('\n')
       try {
