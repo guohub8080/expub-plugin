@@ -884,9 +884,16 @@ export function createSidePanel(): PanelRefs {
       if (old.id !== 'expubgo-config-rail-head') old.remove()
     }
     for (const b of incoming) rail.appendChild(b)
-    // 空壳隐藏：子块搬空后容器自身（.appsmg-editor__after-area 自带盒样式）不再在
-    // 编辑区占位；Vue 往 display:none 的容器里重建子块不受影响，observer 照常重搬
-    sections.style.setProperty('display', 'none', 'important')
+    // 空壳隐藏：子块搬空后容器自身不再在编辑区占位。⚠ Vue 会剥 inline display:none
+    //（inline 是它的领地），且 attributes:style 观察器 + 200ms 重写 = 拉锯战卡死——
+    // 改用 ID 精确样式表规则（Vue 不管样式表，零污染、零拉锯）。开关关闭时移除此规则
+    let shellStyle = document.getElementById('expubgo-hide-shell')
+    if (shellStyle == null) {
+      shellStyle = document.createElement('style')
+      shellStyle.id = 'expubgo-hide-shell'
+      document.head.appendChild(shellStyle)
+    }
+    shellStyle.textContent = '#article_setting_area{display:none!important}'
     // 封面行：统一配方（原生位/收纳位同观感），由 applyCoverRow 承载
     applyCoverRow()
     // 换文章/新建时 #js_cover_area 是新节点——cover.ts 的观察器还盯着旧的，重调
@@ -994,18 +1001,18 @@ export function createSidePanel(): PanelRefs {
         debouncedApplyConfig()
         detectArticleSwitch()
       })
-      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点 AND 会剥掉我们的
-      // inline display:none（虚拟 DOM 补丁认为该节点不该有此样式）——观察父容器子树
-      // 的 childList（节点增删）+ attributes/style（Vue 剥样式时也能触发重隐藏）
+      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点——观察父容器子树
+      // childList（节点增删）。⚠ attributes:style 已撤——空壳隐藏改用样式表规则后
+      // 不再需要盯 style 属性，且盯它会跟 Vue 的样式剥写形成拉锯
       const sectionsHost = document.getElementById('article_setting_area')
       const hostParent = sectionsHost?.parentElement
-      if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+      if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
       else if (sectionsHost != null) configObserver.observe(sectionsHost, { childList: true })
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
-      // 先解除空壳隐藏，再搬回子块；封面行不再拆——统一排版常驻（原生位同样 [2.35|1:1]），
-      // 行随封面组一起回到原生位置，applyCoverRow 的常驻 observer 继续维护它
+      // 移除空壳隐藏样式表规则
+      document.getElementById('expubgo-hide-shell')?.remove()
       configHomeEl?.style.removeProperty('display')
       {
         // 副标题区放回 content_main 原生位置
