@@ -1194,6 +1194,21 @@ export function createSidePanel(): PanelRefs {
         }
       })
     }
+    // 配置收纳侦查（2026-10-16 换文章排查）：article_setting_area 状态 + observer 存活
+    // + 封面探测源 + rail 与 article_setting_area 的 DOM 关系
+    {
+      const area = document.getElementById('article_setting_area')
+      const railEl = document.getElementById(CONFIG_RAIL_ID)
+      const coverProbeEl = document.querySelector('#js_cover_area')
+      const previewEl = document.getElementById('expubgo-square-cover-preview')
+      rows.push('--- 换文章侦查 ---')
+      rows.push('  #article_setting_area: ' + (area == null ? '不存在' : 'display=' + getComputedStyle(area).display + ' children=' + area.children.length + ' parent=' + (area.parentElement?.tagName || '?') + '#' + (area.parentElement?.id || '')))
+      rows.push('  挂栏 #' + CONFIG_RAIL_ID + ': ' + (railEl == null ? '不存在' : 'children=' + railEl.children.length + ' 在DOM=' + (railEl.isConnected ? '✓' : '✗ 已断开')))
+      rows.push('  #js_cover_area: ' + (coverProbeEl == null ? '不存在（新文章无封面区）' : 'class=' + String(coverProbeEl.className).split(' ').slice(0, 2).join('.') + ' 大图=' + (coverProbeEl.querySelector('.js_cover_preview_new') != null ? '有' : '无')))
+      rows.push('  方图预览: ' + (previewEl == null ? '不存在' : 'parent=' + (previewEl.parentElement?.id || previewEl.parentElement?.className || '?') + ' 在DOM=' + (previewEl.isConnected ? '✓' : '✗ 已断开')))
+      rows.push('  configHomeEl: ' + (configHomeEl == null ? 'null' : 'isConnected=' + (configHomeEl.isConnected ? '✓' : '✗ 已断开') + ' ===area: ' + (configHomeEl === area ? '✓' : '✗ 引用漂移')))
+      rows.push('  configObserver: ' + (configObserver != null ? '存活' : 'null'))
+    }
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
       const r = el.getBoundingClientRect()
