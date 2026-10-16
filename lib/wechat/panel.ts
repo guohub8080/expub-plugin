@@ -806,7 +806,11 @@ export function createSidePanel(): PanelRefs {
   // ——纯算术定尺寸（量宽算高写死），不依赖 CSS 比例特性（aspect-ratio 方案实测塌高翻车）
   const CONFIG_RAIL_ID = 'expubgo-config-rail'
   let configObserver: MutationObserver | null = null
+  // 容器整体搬移方案（2026-10-16 最稳妥定案）：configHomeEl = 被搬的
+  // #article_setting_area 容器节点（容器替换检测）；configHomeParent /
+  // configHomeNext = 容器的原生父层与原生前兄弟（还原锚点）
   let configHomeEl: HTMLElement | null = null
+  let configHomeParent: HTMLElement | null = null
   let configHomeNext: Node | null = null
   // 冻结追踪（2026-10-16 用户要求：排查要有日志实证，不做盲猜）：每次 observer 回调
   // 记时间戳进环形缓冲区（最近 50 条），console 可随时打出查看。冻结时最后一条的
@@ -922,47 +926,36 @@ export function createSidePanel(): PanelRefs {
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
-    // 配置区总容器：#article_setting_area 全部子块搬到挂栏（用户定则：完整搬过去）。
-    // 封面交互保障（2026-10-16）：微信的封面弹窗（选择/裁剪）点确定后靠 DOM 遍历找
-    // 封面区——搬走后找不到就静默失败。方案：全搬到挂栏 + 点击封面/文章列表时整体
-    // 还原原生 + 1s 对账循环收尾（reconcileConfigRail）
+    // 配置区总容器 #article_setting_area **整个**搬进挂栏（2026-10-16 最稳妥
+    // 方案定案）：子块从不离开容器——微信渲染/弹窗的作用域查询（无论以容器
+    // 还是子块为根）天然成立，renderIconTips 崩溃类问题从结构上消失。旧版
+    // 「拆子块外搬」断掉作用域根，入口探测不完备时必崩；且子块外搬后微信
+    // 的封面弹窗 DOM 遍历也会静默失败
     const sections = document.getElementById('article_setting_area')
     if (sections == null) return
-    // 容器被 Vue 整体替换（换文章/新建）：configHomeEl 已断链，挂栏里是上一篇
-    // 的孤儿块——直接弃掉，锚点与观察器都换到新容器上。旧版把这步放在搬块
-    // 之后，新容器为空（渲染未完成）时提前 return，孤儿块遗留成「旧封面」
+    // 容器被 Vue 整体替换（换文章/新建）：旧容器（还在挂栏里）是孤儿——直接
+    // 弃掉，原生父层/锚点/观察器全部换到新容器上
     if (configHomeEl !== sections) {
-      if (configHomeEl != null) logRail('配置区容器已更换，弃旧块')
-      for (const old of [...rail.children]) {
-        if (old.id !== 'expubgo-config-rail-head') old.remove()
+      if (configHomeEl != null) {
+        logRail('配置区容器已更换，弃旧容器')
+        configHomeEl.remove()
       }
       configHomeEl = sections
-      configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
+      configHomeParent = sections.parentElement
+      configHomeNext = sections.nextElementSibling
       attachConfigObserver()
     }
-    const incoming = [...sections.children]
-    if (incoming.length === 0) return
-    logRail('搬 ' + incoming.length + ' 块')
-    // 清旧副本但跳过 head（railHead 常驻，块 append 到 head 之后保持原始顺序）
-    for (const old of [...rail.children]) {
-      if (old.id !== 'expubgo-config-rail-head') old.remove()
+    if (sections.parentElement !== rail) {
+      logRail('搬容器入挂栏（内含 ' + sections.children.length + ' 块）')
+      // 软还原提示行顺带清掉
+      document.getElementById(RAIL_HINT_ID)?.remove()
+      rail.appendChild(sections)
     }
-    for (const b of incoming) rail.appendChild(b)
-    // 软还原期的高度快照解除（框里又有真内容了；提示行已被上方清场循环顺带删）
+    // 软还原期的高度快照解除（框里又有真内容了）
     rail.style.removeProperty('min-height')
     if (import.meta.env.DEV) {
-      logDebug('rail', '块清单: ' + [...rail.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | ') + ' · 封面[' + coverSnapshot() + ']')
+      logDebug('rail', '容器内块清单: ' + [...sections.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | ') + ' · 封面[' + coverSnapshot() + ']')
     }
-    // 空壳隐藏改为「仅隐藏已搬走的设置块」——封面和摘要区留在原位要可见。⚠ Vue 会剥
-    // inline display:none，改用 ID 精确样式表规则（零拉锯）。这里用一个 class 标记已搬
-    // 的块，样式表只对这个 class 生效
-    let shellStyle = document.getElementById('expubgo-hide-shell')
-    if (shellStyle == null) {
-      shellStyle = document.createElement('style')
-      shellStyle.id = 'expubgo-hide-shell'
-      document.head.appendChild(shellStyle)
-    }
-    shellStyle.textContent = '#article_setting_area:empty{display:none!important}'
     // 封面行：统一配方（原生位/收纳位同观感），由 applyCoverRow 承载
     applyCoverRow()
     // 换文章/新建时 #js_cover_area 是新节点——cover.ts 的观察器还盯着旧的，重调
@@ -1050,15 +1043,13 @@ export function createSidePanel(): PanelRefs {
       desc.style.setProperty('max-width', '200px', 'important')
     }
   }
-  // 观察器挂到配置区容器的**父层**子树：容器被 Vue 整换时父层 childList 看得见，
-  // 容器复用、仅内部重灌时 subtree childList 也看得见。容器更换后由
-  // applyConfigRail 重调重接（旧父层若也被换，观察器就聋了——1s 对账兜底）
+  // 观察器挂到容器的**原生父层**子树（容器整体搬移后父层仍在编辑器列）：
+  // 容器被 Vue 整换（新容器插回原生位）时父层 childList 看得见；父层自身
+  // 被换则观察器聋——1s 对账兜底。容器内部重灌无需观察（子块从不离开容器）
   const attachConfigObserver = () => {
-    if (configObserver == null || configHomeEl == null) return
+    if (configObserver == null || configHomeParent == null) return
     configObserver.disconnect()
-    const hostParent = configHomeEl.parentElement
-    if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
-    else configObserver.observe(configHomeEl, { childList: true })
+    configObserver.observe(configHomeParent, { childList: true, subtree: true })
   }
   // 观察器不存在则补建（软还原会断开观察器，收纳恢复时要重建）
   const debouncedApplyConfig = debounce(applyConfigRail, 200)
@@ -1070,10 +1061,12 @@ export function createSidePanel(): PanelRefs {
     })
     attachConfigObserver()
   }
-  // 块还原原语（硬关/软还原共用）：副标题归位 + 行内节奏清理 + 按原序搬回。
-  // head 与提示行是插件自造物，跳过——搬回原位会把插件节点漏进微信容器
+  // 块还原原语（硬关/软还原共用）：容器**整个**搬回原生位。行内节奏清理与
+  // 副标题归位必须在容器离开挂栏**之前**做（选择器以挂栏为根，离开后查不到）
   const RAIL_HINT_ID = 'expubgo-config-rail-hint'
   const restoreBlocksToNative = (rail: HTMLElement) => {
+    const sections = document.getElementById('article_setting_area')
+    if (sections == null || sections.parentElement !== rail) return
     {
       // 副标题区放回 content_main 原生位置
       const descBack = document.getElementById('js_description_area')
@@ -1089,23 +1082,21 @@ export function createSidePanel(): PanelRefs {
         if (coverContentBack != null) coverContentBack.appendChild(descBack)
       }
     }
-    // 还原目标已断链（换文章时容器被 Vue 整换，挂栏里是上一篇孤儿块）→ 不还原，
-    // 孤儿块随 rail 一起清除；新文章的块由对账循环重新收纳
-    if (configHomeEl != null && configHomeEl.isConnected) {
-      // 先还原纵向节奏的行内样式，再按原序搬回
-      for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
-        for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
-      }
-      for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
-        for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
-      }
-      document.getElementById('js_description_area')?.style.removeProperty('margin-top')
-      const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
-      for (const b of [...rail.children]) {
-        if (b.id === 'expubgo-config-rail-head' || b.id === RAIL_HINT_ID) continue
-        if (anchor != null) configHomeEl.insertBefore(b, anchor)
-        else configHomeEl.appendChild(b)
-      }
+    // 还原纵向节奏的行内样式（挂栏内加的全部撤掉）
+    for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
+      for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
+    }
+    for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
+      for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
+    }
+    document.getElementById('js_description_area')?.style.removeProperty('margin-top')
+    // 容器回原位：原生父层 + 原生前兄弟锚点。父层断链 = 容器已被 Vue 换新
+    //（旧容器随 rail 清除或由 applyConfigRail 弃，新容器本来就在原生位）
+    if (configHomeParent != null && configHomeParent.isConnected) {
+      logRail('容器回原位')
+      const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeParent ? configHomeNext : null
+      if (anchor != null) configHomeParent.insertBefore(sections, anchor)
+      else configHomeParent.appendChild(sections)
     }
   }
   // ── 软还原（2026-10-16 抗闪烁）：原生流程期间框驻留，只把块送回原位 ──
@@ -1124,6 +1115,9 @@ export function createSidePanel(): PanelRefs {
     restoreBlocksToNative(rail)
     configObserver?.disconnect()
     configObserver = null
+    // 残留去抖必须一并取消（15:46 日志实锤的二次坑：断开前已排定的 200ms
+    // 尾随调用在抢救后 142ms 把块又搬回挂栏，链继续时二次崩、重试耗尽）
+    debouncedApplyConfig.cancel()
     const hint = document.createElement('div')
     hint.id = RAIL_HINT_ID
     hint.textContent = '微信流程进行中，稍后自动恢复'
@@ -1164,15 +1158,15 @@ export function createSidePanel(): PanelRefs {
       // style 属性，且盯它会跟 Vue 的样式剥写形成拉锯
       ensureConfigObserver()
     } else if (!on && rail != null) {
-      // 硬关（用户开关）：块还原 + 框整体移除——与软还原（unstowForNativeFlow，
+      // 硬关（用户开关）：容器还原 + 框整体移除——与软还原（unstowForNativeFlow，
       // 框驻留）区分，用户显式关就是要原生全貌
       configObserver?.disconnect()
       configObserver = null
-      document.getElementById('expubgo-hide-shell')?.remove()
-      document.querySelectorAll('.expubgo-stowed').forEach((el) => el.classList.remove('expubgo-stowed'))
+      debouncedApplyConfig.cancel()
       restoreBlocksToNative(rail)
       rail.remove()
       configHomeEl = null
+      configHomeParent = null
       configHomeNext = null
     }
   }
@@ -1821,16 +1815,12 @@ export function createSidePanel(): PanelRefs {
   importView.appendChild(diffLogCard)
 
   // ── tab 切换（纯显隐，无浮层无展开态）──
-  let activeTab: 'stash' | 'import' | 'third' | 'dev' = 'stash'
+  let activeTab: 'stash' | 'import' | 'third' = 'stash'
   // head 折叠态与箭头字形（内容折叠箭头在下方 headFold 区创建，setTab 里只做
   // 「点胶囊自动展开」的联动——引用晚绑定所以先声明）
   let headFolded = false
   let foldGlyph: HTMLElement | null = null
-  // dev tab 的胶囊与视图（dev 构建才有实例——setTab/applyHeadFold 用可空
-  // 引用晚绑定，声明必须先于两者）
-  let devBtn: HTMLButtonElement | null = null
-  let devView: HTMLDivElement | null = null
-  const setTab = (tab: 'stash' | 'import' | 'third' | 'dev') => {
+  const setTab = (tab: 'stash' | 'import' | 'third') => {
     activeTab = tab
     if (headFolded && foldGlyph != null) {
       // 点任意胶囊 = 自动展开内容（head 常驻，折叠只收内容区）——注意 margin 也要
@@ -1842,11 +1832,9 @@ export function createSidePanel(): PanelRefs {
     setTabActive(tabStash, tab === 'stash')
     setTabActive(tabImport, tab === 'import')
     setTabActive(tabThird, tab === 'third')
-    if (devBtn != null) setTabActive(devBtn, tab === 'dev')
     stashView.style.display = tab === 'stash' ? 'block' : 'none'
     importView.style.display = tab === 'import' ? 'flex' : 'none'
     thirdView.style.display = tab === 'third' ? 'flex' : 'none'
-    if (devView != null) devView.style.display = tab === 'dev' ? 'flex' : 'none'
   }
   tabStash.onclick = () => setTab('stash')
   tabImport.onclick = () => setTab('import')
@@ -1889,7 +1877,6 @@ export function createSidePanel(): PanelRefs {
       stashView.style.display = 'none'
       importView.style.display = 'none'
       thirdView.style.display = 'none'
-      if (devView != null) devView.style.display = 'none'
     } else {
       setTab(activeTab)
     }
@@ -1932,29 +1919,23 @@ export function createSidePanel(): PanelRefs {
         orig(...args)
       }
     }
-    // dev = 第四颗 tab 胶囊（2026-10-16 用户定则：与其他胶囊**完全同款效果**
-    // ——点它切 tab：蓝胶囊激活、其余灭活、下方切到 dev 视图；不是头部弹层）。
-    // 位置紧随「界面优化」胶囊（头部 spacer/折叠箭头之前）
-    devBtn = mkTabBtn('dev')
-    header.insertBefore(devBtn, headSpacer)
-    devBtn.onclick = () => {
-      setTab('dev')
-      syncCopyLabel()
-    }
-    devView = document.createElement('div')
-    devView.style.cssText = `display:none;flex-direction:column;gap:10px;`
+    // dev 控件放「界面优化」tab 底部（2026-10-16 用户定则：放界面优化下面，
+    // 与其它行共享 thirdView 的间距节奏；不做头部第四颗胶囊）：一行两钮
+    // 「复制全部 console（N）」「清空」
+    const devRow = document.createElement('div')
+    devRow.style.cssText = `display:flex;gap:8px;`
     const mkDevAct = (text: string) => {
       const b = document.createElement('button')
       b.type = 'button'
       b.textContent = text
-      b.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:100%;height:30px;border:1px solid #ddd;background:#fff;color:#666;font-size:12px;cursor:pointer;font-family:inherit;border-radius:4px;`
+      b.style.cssText = `flex:1;display:inline-flex;align-items:center;justify-content:center;height:30px;border:1px solid #ddd;background:#fff;color:#666;font-size:12px;cursor:pointer;font-family:inherit;border-radius:4px;`
       return b
     }
     const btnCopy = mkDevAct('复制全部 console')
     const btnClear = mkDevAct('清空')
-    devView.appendChild(btnCopy)
-    devView.appendChild(btnClear)
-    panel.appendChild(devView)
+    devRow.appendChild(btnCopy)
+    devRow.appendChild(btnClear)
+    thirdView.appendChild(devRow)
     const syncCopyLabel = () => { btnCopy.textContent = '复制全部 console（' + devBuf.length + '）' }
     btnCopy.onclick = async () => {
       const text = devBuf.length === 0 ? '（缓冲为空）' : devBuf.join('\n')
