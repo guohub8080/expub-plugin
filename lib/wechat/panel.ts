@@ -919,7 +919,7 @@ export function createSidePanel(): PanelRefs {
     }
     for (const b of incoming) rail.appendChild(b)
     if (import.meta.env.DEV) {
-      logDebug('rail', '块清单: ' + [...rail.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | '))
+      logDebug('rail', '块清单: ' + [...rail.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | ') + ' · 封面[' + coverSnapshot() + ']')
     }
     // 空壳隐藏改为「仅隐藏已搬走的设置块」——封面和摘要区留在原位要可见。⚠ Vue 会剥
     // inline display:none，改用 ID 精确样式表规则（零拉锯）。这里用一个 class 标记已搬
@@ -1032,8 +1032,8 @@ export function createSidePanel(): PanelRefs {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     // 开关路径全部留痕（2026-10-16 排障实锤：无前导日志的「搬 N 块」只能来自
     // 本函数，但分不清是用户手动点开关还是初始恢复——手动恢复四次才发现
-    // 自动对账被弹窗壳堵死）
-    logRail('开关→' + (on ? '开' : '关') + '（rail' + (rail != null ? '在场' : '无') + '）')
+    // 自动对账被弹窗壳堵死）；带封面快照——进出挂栏时装的是哪张图有据可查
+    logRail('开关→' + (on ? '开' : '关') + '（rail' + (rail != null ? '在场' : '无') + '）· 封面[' + coverSnapshot() + ']')
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
@@ -1170,23 +1170,53 @@ export function createSidePanel(): PanelRefs {
   // 上一篇的孤儿块（Vue 整体替换 #article_setting_area）。1s 对账把中间态
   // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
-  const DIALOG_SEL = '.weui-desktop-dialog, .weui-desktop-modal, .modal-dialog, [role=dialog]'
-  // 弹窗在场判定要认「可见」而不是「存在」——微信弹窗是 v-show 常驻壳
-  // （display:none 后仍匹配选择器），按存在判定会把对账循环永久堵死
-  // （2026-10-16 实锤：整份切换日志零条「对账：重新收纳」，重收纳全靠
-  // 用户手动点开关）。getClientRects 为空 = 无布局盒（自身或祖先
-  // display:none）；不用 offsetParent——fixed 定位元素它恒为 null
-  const hasOpenDialog = () => {
+  // 弹窗在场判定（2026-10-16 二连坑实锤后的三版）：①认「可见」不认「存在」
+  // ——微信弹窗是 v-show 常驻壳，display:none 后仍被 querySelector 命中，
+  // 按存在判定把对账永久堵死；②显式类名列表兜不住批次弹窗
+  // （__editor_batch_dialogs__，新建/切换用）——对账在弹窗中途把块抢收回
+  // 挂栏 → onOk 渲染崩（renderIconTips）→ 微信 patch 中断成「脏补丁」，
+  // 封面永远停在旧图（「新建带老封面」根因）。终版：class 含 dialog/modal
+  // 的**任意可见元素**（子串匹配、大小写不敏感——弹窗壳的包装层类名各异，
+  // 全家桶子串是唯一不猜具体类名的兜法）；getClientRects 为空 = 无布局盒
+  // （自身或祖先 display:none）；不用 offsetParent——fixed 元素它恒为 null
+  const DIALOG_SEL = '[role=dialog], [class*="dialog" i], [class*="modal" i]'
+  const isDialogVisible = (el: Element): boolean => el instanceof HTMLElement && el.getClientRects().length > 0
+  const hasOpenDialog = (): boolean => {
     for (const el of document.querySelectorAll(DIALOG_SEL)) {
-      if (el instanceof HTMLElement && el.getClientRects().length > 0) return true
+      if (isDialogVisible(el)) return true
     }
     return false
+  }
+  // dev 弹窗普查（对账等待原因变化时打出）：匹配总数 + 前几个可见例的类名
+  // ——弹窗判定再失手时，下一份日志直接点名是谁没被认出来/谁在误挡
+  const dialogCensus = (): string => {
+    if (!import.meta.env.DEV) return ''
+    let total = 0
+    const visible: string[] = []
+    for (const el of document.querySelectorAll(DIALOG_SEL)) {
+      total += 1
+      if (isDialogVisible(el) && visible.length < 3) visible.push([...el.classList].slice(0, 2).join('.') || el.tagName)
+    }
+    return '（弹窗匹配' + total + ' 可见:' + (visible.join(' / ') || '无') + '）'
+  }
+  // 封面快照（dev 排障）：封面槽位类名 + 预览图 URL 尾——「新建带老封面」
+  // 靠它分清挂栏里装的到底是哪篇文章的图
+  const coverSnapshot = (): string => {
+    const coverArea = document.querySelector('#js_cover_area')
+    if (coverArea == null) return '无封面区'
+    let url = '空bg'
+    const preview = coverArea.querySelector<HTMLElement>('.js_cover_preview_new')
+    if (preview != null) {
+      const bg = preview.style.backgroundImage || getComputedStyle(preview).backgroundImage
+      const m = /mmbiz[^")]+/.exec(bg)
+      url = m != null ? '…' + m[0].slice(-24) : (bg !== '' && bg !== 'none' ? '非mmbiz' : '空bg')
+    }
+    return [...coverArea.classList].slice(0, 2).join('.') + ' bg=' + url
   }
   let lastNativeRestoreAt = 0
   document.addEventListener('click', (ev) => {
     const target = ev.target instanceof HTMLElement ? ev.target : null
     if (target == null) return
-    if (document.getElementById(CONFIG_RAIL_ID) == null) return
     // 封面选择器点击优先判定（挂栏内的也算）——微信封面弹窗点确定靠 DOM
     // 遍历找封面区，收纳位找不到就静默失败
     const isCoverFlow = target.closest(COVER_RESTORE_SEL) != null
@@ -1197,10 +1227,31 @@ export function createSidePanel(): PanelRefs {
     const inPluginUI = target.closest('#' + EXPUB_PANEL_ID) != null
     const inRail = target.closest('#' + CONFIG_RAIL_ID) != null
     if (!isCoverFlow && (inPluginUI || inRail || !inSidemenu)) return
+    if (document.getElementById(CONFIG_RAIL_ID) == null) {
+      // 点了原生流程入口但块已在原生位（对账还没收回去/收纳没开）——留痕：
+      // 若 onOk 渲染随后仍崩，即证明崩因不是「还原缺失」而是「中途被抢收」
+      if (configToggle.cb.checked) logRail('点击原生入口（块已原生位）' + dialogCensus())
+      return
+    }
     logRail('原生流程前整体还原（' + (isCoverFlow ? '封面选择' : '文章列表') + '）')
     lastNativeRestoreAt = Date.now()
     toggleConfigRail(false)
   }, true)
+  // 弹窗出现的瞬间若块还收纳着 → 立即临时还原（点击面猜不全的兜底：不管
+  // 弹窗从哪个入口打开，出现即还原；用户点到弹窗内按钮至少还需数百毫秒，
+  // onOk 渲染时块必已回原生位）。批次弹窗的 onClose→onOk 链是单次点击连
+  // 锁驱动，还原必须发生在链首之前——本守卫保证链首（首弹窗出现）时已原生
+  const debouncedDialogGuard = debounce(() => {
+    if (document.getElementById(CONFIG_RAIL_ID) == null) return
+    if (!hasOpenDialog()) return
+    logRail('弹窗出现，临时还原' + dialogCensus())
+    lastNativeRestoreAt = Date.now()
+    toggleConfigRail(false)
+  }, 300)
+  new MutationObserver(debouncedDialogGuard).observe(document.body, { childList: true, subtree: true })
+  // 对账等待原因迁移留痕（dev）：被挡时只在原因**变化**那一刻打一行（含弹窗
+  // 普查）——弹窗判定再失手，下一份日志直接点名谁没被认出来/谁在误挡
+  let lastBlockReason = ''
   const reconcileConfigRail = () => {
     if (!configToggle.cb.checked) return
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -1208,9 +1259,17 @@ export function createSidePanel(): PanelRefs {
     if (rail == null) {
       // 弹窗在场 / 刚还原不足 1.5s：微信流程进行中，不抢搬（等弹窗关闭、
       // 新文章渲染落定再收）
-      if (hasOpenDialog()) return
-      if (Date.now() - lastNativeRestoreAt < 1500) return
-      if (area == null || area.children.length === 0) return // 新文章还在渲染
+      let reason = ''
+      if (hasOpenDialog()) reason = '弹窗在场'
+      else if (Date.now() - lastNativeRestoreAt < 1500) reason = '静默窗'
+      else if (area == null || area.children.length === 0) reason = '区空(渲染中)'
+      if (reason !== '') {
+        if (reason !== lastBlockReason) logRail('对账等待: ' + reason + dialogCensus())
+        lastBlockReason = reason
+        return
+      }
+      lastBlockReason = ''
+      if (area == null) return
       logRail('对账：重新收纳（' + area.children.length + ' 块）')
       toggleConfigRail(true)
       return
