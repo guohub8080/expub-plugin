@@ -648,7 +648,7 @@ export function createSidePanel(): PanelRefs {
       // 新节点上重打（内联样式随旧节点一起死）
       applySidemenuTop()
       applyEditorOffset()
-      applyEditorFluid()
+      syncEditorWidth()
       if (wrp != null) {
         hideHeaderChildren(wrp)
         headerObserver = new MutationObserver(() => {
@@ -695,11 +695,13 @@ export function createSidePanel(): PanelRefs {
       restoreNativeLogo()
       restoreBottomButtons()
       bottomObserved = false
-      revertEditorFluid()
+      // 新版顶栏关闭后宽度是否保留由「编辑器可变宽度」决定（晚绑定引用，
+      // 定义在滑动条区——运行期调用，TDZ 安全）
+      syncEditorWidth()
       hideTopBar()
     }
   }
-  const headerToggle = mkToggleRow('顶栏优化', '隐藏微信自带的顶栏和底部操作条，换成 ExPubGo 横条（插入按钮转调；发表/预览/保存为草稿为原生按钮搬家，状态实时同步）', toggleHeader)
+  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubGo 横条（插入按钮转调；发表/预览/保存为草稿为原生按钮搬家，状态实时同步）', toggleHeader)
   thirdView.appendChild(headerToggle.row)
   // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
   // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
@@ -1238,14 +1240,46 @@ export function createSidePanel(): PanelRefs {
   // 恰被 10 整除，滑到头精确 730。
   // editorMaxW 在 applyEditorFluid 里消费（调用时序晚于本初始化，TDZ 安全）
   const EDITOR_MAXW_KEY = 'expubgoEditorMaxW'
+  const FLUID_TOGGLE_KEY = 'expubgoEditorFluid'
   const maxWLabel = document.createElement('span')
   maxWLabel.textContent = '730px'
   maxWLabel.style.cssText = 'flex:none;min-width:44px;text-align:right;color:#666;font-size:12px;'
   let editorMaxW = 730
+  // 「编辑器可变宽度」开关（2026-10-16 用户需求）：新版顶栏**关闭**时也能约束
+  // 编辑器宽度——打勾之后才能调整最大宽度。宽度生效判定 = 新版顶栏开启（原
+  // 行为不变）或本开关勾选；生效时底部操作条（保存为草稿等三钮所在——未被
+  // 收进自绘横条时）同宽约束 + 居中；都不生效时编辑器回原生宽度、滑条禁用
+  const fluidToggle = mkToggleRow('编辑器可变宽度', '勾选后才能用滑动条调整编辑器最大宽度（新版顶栏关闭时也生效），底部操作条同步同宽居中；新版顶栏与它都关时编辑器回原生宽度', (on) => {
+    void browser.storage.local.set({ [FLUID_TOGGLE_KEY]: on })
+    syncEditorWidth()
+  })
+  thirdView.appendChild(fluidToggle.row)
+  const editorWidthActive = () => headerToggle.cb.checked || fluidToggle.cb.checked
+  const syncEditorWidth = () => {
+    const active = editorWidthActive()
+    // 滑条可用性跟随生效态（打勾之后才能调整）
+    maxWSlider.disabled = !active
+    maxWSlider.style.opacity = active ? '1' : '0.45'
+    maxWSlider.style.cursor = active ? 'pointer' : 'not-allowed'
+    if (active) {
+      applyEditorFluid()
+      // 底部操作条同宽（新版顶栏开启时它 display:none 且按钮已搬家，置了也无害）
+      const bottom = document.querySelector<HTMLElement>('#bottom_main')
+      bottom?.style.setProperty('max-width', editorMaxW + 'px', 'important')
+      bottom?.style.setProperty('margin-left', 'auto', 'important')
+      bottom?.style.setProperty('margin-right', 'auto', 'important')
+    } else {
+      revertEditorFluid()
+      const bottom = document.querySelector<HTMLElement>('#bottom_main')
+      bottom?.style.removeProperty('max-width')
+      bottom?.style.removeProperty('margin-left')
+      bottom?.style.removeProperty('margin-right')
+    }
+  }
   const setEditorMaxW = (px: number, persist: boolean) => {
     editorMaxW = px
     maxWLabel.textContent = px + 'px'
-    document.querySelector<HTMLElement>('#editor_pannel')?.style.setProperty('max-width', px + 'px', 'important')
+    syncEditorWidth()
     if (persist) void browser.storage.local.set({ [EDITOR_MAXW_KEY]: px })
   }
   const sliderRow = document.createElement('div')
@@ -1272,6 +1306,10 @@ export function createSidePanel(): PanelRefs {
       maxWSlider.value = String(saved)
       setEditorMaxW(saved, false)
     }
+  })
+  void browser.storage.local.get(FLUID_TOGGLE_KEY).then((stored) => {
+    fluidToggle.cb.checked = stored[FLUID_TOGGLE_KEY] === true
+    syncEditorWidth()
   })
   configToggle.cb.addEventListener('change', () => {
     void browser.storage.local.set({ [CONFIG_TOGGLE_KEY]: configToggle.cb.checked })
