@@ -889,26 +889,13 @@ export function createSidePanel(): PanelRefs {
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
-    // 配置区总容器（用户贴 DOM 实锤）：#article_setting_area——但**封面和摘要区
-    // (#js_cover_description_area) 保留在编辑器原位不搬**（2026-10-16 定案：微信的
-    // 封面选择器/裁剪弹窗依赖 DOM 上下文，搬走后点确定静默失败——零报错实锤）。
-    // 只搬纯设置行：视频号封面之后的所有兄弟块（位置/原创/赞赏/留言/合集等）
+    // 配置区总容器：#article_setting_area 全部子块搬到挂栏（用户定则：完整搬过去）。
+    // 封面交互保障（2026-10-16）：微信的封面弹窗（选择/裁剪）点确定后靠 DOM 遍历找
+    // 封面区——搬走后找不到就静默失败。方案：全搬到挂栏 + 点击封面时临时还原到原位 +
+    // 弹窗关闭后搬回挂栏（restoreCoverAfterDialog）
     const sections = document.getElementById('article_setting_area')
     if (sections == null) return
-    // 找到第一个要搬的块：跳过封面和摘要区，从它的下一个兄弟开始
-    const coverGroup = document.getElementById('js_cover_description_area')
-    if (coverGroup == null) return
-    let firstToMove: Element | null = coverGroup.nextElementSibling
-    // 跳过隐藏的视频号封面组（跟封面相关，也不搬）
-    while (firstToMove != null && (firstToMove.id === 'js_special_video_cover_edit' || firstToMove.id === 'js_finder_video_cover_edit_finder')) {
-      firstToMove = firstToMove.nextElementSibling
-    }
-    if (firstToMove == null) return
-    // 收集从 firstToMove 到末尾的所有块
-    const incoming: Element[] = []
-    for (let el: Element | null = firstToMove; el != null; el = el.nextElementSibling) {
-      incoming.push(el)
-    }
+    const incoming = [...sections.children]
     if (incoming.length === 0) return
     logRail('搬 ' + incoming.length + ' 块')
     // 换文章/新建时 Vue 会整个替换 #article_setting_area——检测到节点变更时
@@ -1162,7 +1149,52 @@ export function createSidePanel(): PanelRefs {
     origPushState(...args)
     setTimeout(() => { detectArticleSwitch() }, 100)
   }
-  // 封面行常驻生效（2026-10-16 用户定则）：预览卡由 cover.ts 异步挂载——重试至行成型
+  // 封面交互保障（2026-10-16）：全部搬到挂栏后，微信封面弹窗（选择/裁剪）点确定时
+  // 靠 DOM 遍历找封面区——在挂栏里找不到。方案：capture 阶段拦截封面区域的点击 →
+  // 临时把封面组还原到编辑器原位 → 微信弹窗正常工作 → 弹窗关闭后 800ms 搬回挂栏
+  const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
+  let coverRestoreTimer: ReturnType<typeof setTimeout> | null = null
+  const restoreCoverToEditor = () => {
+    const coverGroup = document.getElementById('js_cover_description_area')
+    const home = document.getElementById('article_setting_area')
+    if (coverGroup == null || home == null) return
+    if (coverGroup.parentElement === home) return // 已在原位
+    logRail('封面临时还原到编辑器')
+    // 从挂栏的隐藏标记中摘除
+    coverGroup.classList.remove('expubgo-stowed')
+    home.insertBefore(coverGroup, home.firstChild)
+  }
+  const restoreCoverToRail = () => {
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    const coverGroup = document.getElementById('js_cover_description_area')
+    if (rail == null || coverGroup == null) return
+    if (coverGroup.parentElement === rail) return // 已在挂栏
+    logRail('封面搬回挂栏')
+    coverGroup.classList.add('expubgo-stowed')
+    // 插到 head 之后
+    const head = document.getElementById('expubgo-config-rail-head')
+    if (head != null) rail.insertBefore(coverGroup, head.nextSibling)
+    else rail.insertBefore(coverGroup, rail.firstChild)
+  }
+  // capture 阶段拦截：比微信自己的 handler 先跑，先还原再让微信处理
+  document.addEventListener('click', (ev) => {
+    const target = ev.target instanceof HTMLElement ? ev.target : null
+    if (target == null) return
+    if (target.closest(COVER_RESTORE_SEL) == null) return
+    restoreCoverToEditor()
+    if (coverRestoreTimer != null) clearTimeout(coverRestoreTimer)
+  }, true)
+  // body 子树观察弹窗关闭：所有 dialog 类节点消失后搬回
+  const dialogObserver = new MutationObserver(() => {
+    const hasDialog = document.querySelector('.weui-desktop-dialog, .weui-desktop-modal, .modal-dialog, [role=dialog]') != null
+    if (!hasDialog && coverRestoreTimer == null) {
+      coverRestoreTimer = setTimeout(() => {
+        coverRestoreTimer = null
+        restoreCoverToRail()
+      }, 800)
+    }
+  })
+  dialogObserver.observe(document.body, { childList: true, subtree: true })
   // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]。
   // 换文章/新建时 Vue 会整个替换封面组——观察挂栏容器的子树（而非封面组本身），
   // 节点被换时也能触发重排行
