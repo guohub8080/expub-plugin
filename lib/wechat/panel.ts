@@ -875,6 +875,18 @@ export function createSidePanel(): PanelRefs {
       el.style.setProperty('margin-bottom', '0', 'important')
       el.style.setProperty('padding-bottom', '10px', 'important')
     })
+    // checkbox 系行内右对齐（2026-10-16 用户实测：合集/原文链接等行右值不贴右缘，
+    // origined 系原生 flex space-between 没问题；checkbox 系的 allow_click_opr 需要
+    // margin-left:auto 推到右端）
+    for (const opr of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .allow_click_opr')) {
+      opr.style.setProperty('margin-left', 'auto', 'important')
+    }
+    for (const lbl of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .frm_checkbox_label')) {
+      lbl.style.setProperty('display', 'flex', 'important')
+      lbl.style.setProperty('align-items', 'center', 'important')
+      lbl.style.setProperty('width', '100%', 'important')
+      lbl.style.setProperty('box-sizing', 'border-box', 'important')
+    }
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -1094,14 +1106,18 @@ export function createSidePanel(): PanelRefs {
         const dBot = next != null ? Math.round(next.getBoundingClientRect().top - r.bottom) : -1
         rows.push('  「' + label + '」 h=' + Math.round(r.height) + ' dTop=' + dTop + ' dBot=' + dBot + (dTop === dBot ? ' ✓' : ' ✗'))
       })
-      // checkbox 系右对齐验证（2026-10-16 用户需求）——行的右缘 vs 挂栏右缘
-      const railRight = railRect.right
-      rows.push('--- 右对齐验证（行右缘 vs 挂栏右缘 ' + Math.round(railRight) + '）---')
+      // checkbox 系行内右对齐验证：值文字右缘 vs 行右缘
+      rows.push('--- 行内右对齐（值文字 right vs 行 right）---')
       visibleRows.forEach((el) => {
         const r = el.getBoundingClientRect()
         const label = defaultTo(el.textContent?.trim().slice(0, 6), '')
-        const gap = Math.round(railRight - r.right)
-        rows.push('  「' + label + '」 right=' + Math.round(r.right) + ' gap=' + gap + (gap >= 0 && gap <= 16 ? ' ✓' : ' ✗ 异常'))
+        // origined 系：switch 元素；checkbox 系：allow_click_opr 内的值 span
+        const valueEl = el.querySelector<HTMLElement>('.setting-group__switch-tips, .lbl_content_desc')
+        if (valueEl != null) {
+          const vr = valueEl.getBoundingClientRect()
+          const gap = Math.round(r.right - vr.right)
+          rows.push('  「' + label + '」 行right=' + Math.round(r.right) + ' 值right=' + Math.round(vr.right) + ' gap=' + gap + (gap >= 0 && gap <= 20 ? ' ✓' : ' ✗'))
+        }
       })
     }
     const report = (label: string, el: Element | null) => {
