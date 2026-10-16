@@ -135,6 +135,17 @@ export const COVER_RESULT_EVENT = 'expubgo-cover-result'
     会停在旧方图上，收到本事件即补一次同步 */
 export const COVER_UPDATED_EVENT = 'expubgo-cover-updated'
 
+/** 页面错误转发（2026-10-16）：**隔离世界收不到主世界的 uncaught error /
+    unhandledrejection**（抢救钩子在隔离世界挂了两个监听却零触发的实锤），
+    page-bridge 在主世界监听后经本事件转发回隔离世界，detail 为 JSON
+    {kind:'error'|'reject', msg}。生产也生效——渲染崩塌抢救依赖它 */
+export const RENDER_ERROR_EVENT = 'expubgo-render-error'
+/** dev 专属 console 采集（2026-10-16 用户需求：面板 dev 按钮「复制全部
+    console」）：page-bridge 在主世界包装 console.{log,info,warn,error,debug}
+    逐条转发，detail 为 JSON {level, text}。仅 import.meta.env.DEV 下包装，
+    生产构建整段消除 */
+export const CONSOLE_TAP_EVENT = 'expubgo-console-tap'
+
 export interface CoverQuery {
   requestId: string
 }

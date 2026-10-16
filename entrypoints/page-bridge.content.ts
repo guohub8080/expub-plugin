@@ -34,6 +34,8 @@ import {
   COVER_QUERY_EVENT,
   COVER_RESULT_EVENT,
   COVER_UPDATED_EVENT,
+  RENDER_ERROR_EVENT,
+  CONSOLE_TAP_EVENT,
   type MpInvokeRequest,
   type MpResult,
   type MpApiName,
@@ -271,5 +273,44 @@ export default defineContentScript({
         reply({ source: 'none' })
       }
     })
+
+    // ── 页面错误转发（2026-10-16，生产也生效）──隔离世界收不到主世界的
+    // uncaught error / unhandledrejection（抢救钩子在隔离世界挂监听零触发的
+    // 实锤），主世界监听后转发回隔离世界。微信切换渲染崩（renderIconTips
+    // 的 getComputedStyle(null)，"Uncaught (in promise)" 形态走 reject）时，
+    // 隔离世界的渲染崩塌抢救靠这条通道才收得到
+    const forwardRenderError = (kind: 'error' | 'reject', msg: string) => {
+      if (msg === '') return
+      try {
+        document.dispatchEvent(new CustomEvent(RENDER_ERROR_EVENT, {
+          detail: JSON.stringify({ kind, msg: msg.slice(0, 200) }),
+        }))
+      } catch { /* 页面卸载期——尽力而为 */ }
+    }
+    window.addEventListener('error', (ev) => { forwardRenderError('error', String(ev.message)) })
+    window.addEventListener('unhandledrejection', (ev) => { forwardRenderError('reject', String(ev.reason)) })
+
+    // ── dev 专属 console 采集（2026-10-16 用户需求：面板 dev 按钮「复制全部
+    // console」）──主世界包装 console 方法逐条转发；包装必须透传原始调用且
+    // 自身绝不过载页面（try 兜底 + 限长）。生产构建整段消除
+    if (import.meta.env.DEV) {
+      const fmtArg = (a: unknown): string => {
+        if (isString(a)) return a
+        if (a instanceof Error) return defaultTo(a.stack, String(a))
+        try { return defaultTo(JSON.stringify(a), String(a)) } catch { return String(a) }
+      }
+      for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+        const orig = console[level].bind(console)
+        console[level] = (...args: unknown[]) => {
+          try {
+            const text = args.slice(0, 6).map(fmtArg).join(' ').slice(0, 500)
+            document.dispatchEvent(new CustomEvent(CONSOLE_TAP_EVENT, {
+              detail: JSON.stringify({ level, text }),
+            }))
+          } catch { /* 采集失败不影响页面 */ }
+          orig(...args)
+        }
+      }
+    }
   },
 })

@@ -41,6 +41,8 @@ import { defaultTo } from 'es-toolkit/compat'
 import { debounce } from 'es-toolkit'
 import {
   STORAGE_KEY_PENDING,
+  RENDER_ERROR_EVENT,
+  CONSOLE_TAP_EVENT,
   type PendingInject,
 } from '@lib/messages'
 import {
@@ -850,6 +852,17 @@ export function createSidePanel(): PanelRefs {
     if (recentErrors.length > 10) recentErrors.shift()
     logDebug('window', line)
     rescueUnstowOnRenderError(String(ev.reason).slice(0, 60))
+  })
+  // 页面错误经 page-bridge 主世界转发（RENDER_ERROR_EVENT）——隔离世界的
+  // error/unhandledrejection 监听对主世界报错**零触发**（15:27 日志实锤：
+  // 三次渲染崩塌零抢救日志），抢救真正靠的是这条通道
+  document.addEventListener(RENDER_ERROR_EVENT, (event) => {
+    let payload: { kind?: string; msg?: string } | undefined
+    try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+    const msg = defaultTo(payload?.msg, '')
+    if (msg === '') return
+    logDebug('window', '[主世界转发] ' + defaultTo(payload?.kind, '?') + ' ' + msg)
+    rescueUnstowOnRenderError(msg.slice(0, 60))
   })
   void browser.storage.local.get('expubgoRailLog').then(() => void 0) // noop 占位防 tree-shake
   // ── 换文章/新建的自愈机制（2026-10-16 二版）──
@@ -1885,6 +1898,82 @@ export function createSidePanel(): PanelRefs {
 
   // 正文装配：头部 tab 栏 → 草稿箱 / 手动导入 两视图
   panel.appendChild(header)
+  // ── dev 按钮（2026-10-16 用户需求，仅 import.meta.env.DEV 显示，生产构建
+  // 整块消除）──头部胶囊行最右小胶囊；点开一行两键：「复制全部」（双世界
+  // console 采集缓冲 → 剪贴板）/「清空」（缓冲清零 + 尽力清 DevTools）。
+  // 采集双源：page-bridge 主世界 console 包装经 CONSOLE_TAP_EVENT 转发
+  // （微信自己的日志——隔离世界采不到）+ 本世界 console 包装（插件
+  // logRail/logDebug 等），时间戳同格式可交叉对时
+  if (import.meta.env.DEV) {
+    const devBuf: string[] = []
+    const DEV_BUF_MAX = 1000
+    const pushDevBuf = (line: string) => {
+      devBuf.push(new Date().toISOString().slice(11, 23) + ' ' + line)
+      if (devBuf.length > DEV_BUF_MAX) devBuf.shift()
+    }
+    // 源一：主世界 console（微信的日志，经 page-bridge 转发）
+    document.addEventListener(CONSOLE_TAP_EVENT, (event) => {
+      let payload: { level?: string; text?: string } | undefined
+      try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+      pushDevBuf('[页.' + defaultTo(payload?.level, '?') + '] ' + defaultTo(payload?.text, ''))
+    })
+    // 源二：本世界 console（插件自身的日志）
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      const orig = console[level].bind(console)
+      console[level] = (...args: unknown[]) => {
+        pushDevBuf('[插.' + level + '] ' + args.slice(0, 6).map((a) => (a instanceof Error ? defaultTo(a.stack, String(a)) : String(a))).join(' ').slice(0, 500))
+        orig(...args)
+      }
+    }
+    const devBtn = document.createElement('button')
+    devBtn.type = 'button'
+    devBtn.textContent = 'dev'
+    devBtn.style.cssText = `margin-left:auto;flex:none;border:1px dashed #bbb;background:none;padding:2px 8px;font-size:11px;color:#999;font-family:inherit;cursor:pointer;border-radius:999px;line-height:1.4;`
+    header.appendChild(devBtn)
+    const devBar = document.createElement('div')
+    devBar.style.cssText = `display:none;gap:6px;margin:0 0 10px;`
+    const mkDevAct = (text: string) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = text
+      b.style.cssText = `flex:1;border:1px solid #ddd;background:#fff;padding:4px 0;font-size:11px;color:#666;font-family:inherit;cursor:pointer;border-radius:4px;`
+      return b
+    }
+    const btnCopy = mkDevAct('复制全部 console')
+    const btnClear = mkDevAct('清空')
+    devBar.appendChild(btnCopy)
+    devBar.appendChild(btnClear)
+    // 头部之后、三个视图之前（此时视图尚未 append，insertBefore 即紧随头部）
+    panel.insertBefore(devBar, header.nextSibling)
+    const syncCopyLabel = () => { btnCopy.textContent = '复制全部 console（' + devBuf.length + '）' }
+    devBtn.onclick = () => {
+      const open = devBar.style.display === 'none'
+      devBar.style.display = open ? 'flex' : 'none'
+      if (open) syncCopyLabel()
+    }
+    btnCopy.onclick = async () => {
+      const text = devBuf.length === 0 ? '（缓冲为空）' : devBuf.join('\n')
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        // 剪贴板 API 被拒（非手势上下文/权限）→ execCommand 兜底
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
+      }
+      btnCopy.textContent = '已复制 ' + devBuf.length + ' 条 ✓'
+      setTimeout(syncCopyLabel, 1500)
+    }
+    btnClear.onclick = () => {
+      devBuf.length = 0
+      try { console.clear() } catch { /* 尽力而为 */ }
+      syncCopyLabel()
+    }
+  }
   panel.appendChild(stashView)
   panel.appendChild(importView)
   panel.appendChild(thirdView)
