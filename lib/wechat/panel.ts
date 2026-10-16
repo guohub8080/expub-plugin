@@ -852,7 +852,9 @@ export function createSidePanel(): PanelRefs {
     if (sections == null) return
     const incoming = [...sections.children]
     if (incoming.length === 0) return
-    if (configHomeEl == null) {
+    // 换文章/新建时 Vue 会整个替换 #article_setting_area——检测到节点变更时
+    // 刷新 configHomeEl 引用（旧引用已失联，还原目标跟着换）
+    if (configHomeEl !== sections) {
       configHomeEl = sections
       configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
     }
@@ -962,8 +964,12 @@ export function createSidePanel(): PanelRefs {
       applyConfigRail()
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
       configObserver = new MutationObserver(() => { debouncedApplyConfig() })
+      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点——观察它的父容器
+      // 而不是它本身，节点被换时也能触发重搬 + 重新隐藏空壳
       const sectionsHost = document.getElementById('article_setting_area')
-      if (sectionsHost != null) configObserver.observe(sectionsHost, { childList: true })
+      const hostParent = sectionsHost?.parentElement
+      if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
+      else if (sectionsHost != null) configObserver.observe(sectionsHost, { childList: true })
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
@@ -1057,7 +1063,9 @@ export function createSidePanel(): PanelRefs {
     }
   })
   // 封面行常驻生效（2026-10-16 用户定则）：预览卡由 cover.ts 异步挂载——重试至行成型
-  // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]
+  // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]。
+  // 换文章/新建时 Vue 会整个替换封面组——观察挂栏容器的子树（而非封面组本身），
+  // 节点被换时也能触发重排行
   {
     let coverRowTries = 0
     const coverRowTimer = setInterval(() => {
@@ -1066,9 +1074,9 @@ export function createSidePanel(): PanelRefs {
       const previewEl = document.getElementById('expubgo-square-cover-preview')
       if ((previewEl != null && previewEl.parentElement?.id === 'expubgo-cover-row') || coverRowTries >= 60) {
         clearInterval(coverRowTimer)
-        const grp = document.getElementById('js_cover_description_area')
-        if (grp != null) {
-          new MutationObserver(() => { applyCoverRow() }).observe(grp, { childList: true })
+        const railHost = document.getElementById(CONFIG_RAIL_ID) || document.getElementById('js_side_article_list')
+        if (railHost != null) {
+          new MutationObserver(() => { applyCoverRow() }).observe(railHost, { childList: true, subtree: true })
         }
       }
     }, 500)
