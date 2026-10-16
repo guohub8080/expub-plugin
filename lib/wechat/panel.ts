@@ -376,44 +376,44 @@ export function createSidePanel(): PanelRefs {
   // 固定 768、#appmsg_content 固定 578；窗口窄于 侧栏+768 时居中卡片两侧溢出，左缘钻进
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
-  // 区域居中引擎（2026-10-16 用户新定则·终版）：宽屏 = 卡片在**除去左侧侧栏后**
-  // 的区间内左右居中（旧版 auto margin 是在含侧栏占位的主区里居中——左缝小右缝
-  // 大，看着歪；更早的左钉原生落点方向反了，皆废）；侧栏收起（宽≈0）= 全宽居中。
-  // 经验法两遍收敛：卡片链存在收缩包包装层，解析法算不准包含块——直接量
-  // 「当前左缘 + 当前 margin-left」推基准，按目标左缘回写 margin，第二遍吸收
-  // 第一遍改 margin 引起的重排
-  const centerInPostSideZone = (el: HTMLElement) => {
+  // 区域居中引擎 v2（2026-10-16 二版）：显式定宽 + 经验基准 margin。
+  // v1（纯 margin 增量）失败机理实锤（17:22/17:31 两份对照诊断）：卡片
+  // width:auto 时**右缘钉在容器右缘**（margin 与可用宽耦合——ml 加多少卡
+  // 就窄多少，卡片 right 恒 1217；期望左缘 483、实际 532，差值全被右缘
+  // 吃掉）。v2：先按区间算目标宽 min(maxW, 区间宽) **显式写 width**，再用
+  // 「当前左缘 − 当前 margin-left」的经验基准（实测跨 ml 稳定：两份诊断
+  // ml=164/70 → base 均 462）推 margin-left，右 margin auto；写完校验、
+  // 偏 >1px 再补一刀
+  const centerInPostSideZone = (el: HTMLElement, maxW: number) => {
     const mainArea = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
     const mainRect = mainArea?.getBoundingClientRect()
     const rightBound = defaultTo(mainRect?.right, window.innerWidth)
     const side = document.getElementById('js_mp_sidemenu')
     const sideRect = side?.getBoundingClientRect()
     const leftBound = defaultTo(sideRect?.width, 0) > 1 ? defaultTo(sideRect?.right, 0) : defaultTo(mainRect?.left, 0)
-    const w = el.getBoundingClientRect().width
-    const desiredLeft = Math.round(leftBound + Math.max(0, rightBound - leftBound - w) / 2)
-    const curLeft = Math.round(el.getBoundingClientRect().left)
-    const curMl = defaultTo(parseFloat(el.style.marginLeft), 0)
-    el.style.setProperty('margin-left', Math.max(0, curMl + desiredLeft - curLeft) + 'px', 'important')
+    const zoneW = Math.max(0, rightBound - leftBound)
+    const w = Math.round(Math.min(maxW, zoneW))
+    const desiredLeft = Math.round(leftBound + (zoneW - w) / 2)
+    const base = el.getBoundingClientRect().left - defaultTo(parseFloat(el.style.marginLeft), 0)
+    const ml = Math.max(0, Math.round(desiredLeft - base))
+    el.style.setProperty('width', w + 'px', 'important')
+    el.style.setProperty('max-width', w + 'px', 'important')
+    el.style.setProperty('min-width', '0', 'important')
+    el.style.setProperty('margin-left', ml + 'px', 'important')
     el.style.setProperty('margin-right', 'auto', 'important')
+    const after = el.getBoundingClientRect().left
+    if (Math.abs(after - desiredLeft) > 1) {
+      el.style.setProperty('margin-left', Math.max(0, ml + Math.round(desiredLeft - after)) + 'px', 'important')
+    }
   }
   const applyEditorFluid = () => {
-    // ⚠ 定则（2026-10-16 用户新定则·终版）：卡片在除去左侧侧栏后的区间内
-    // 左右居中（侧栏收起时全宽居中）；宽度有空间就吃满但保留 max-width 封顶
+    // ⚠ 定则（2026-10-16 用户新定则·终版）：卡片在**除去左侧侧栏后的区间**
+    // 内左右居中（侧栏收起时全宽居中）；宽度 = min(滑动条 max-width, 区间宽)
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
-    if (pannel != null) {
-      pannel.style.setProperty('width', 'auto', 'important')
-      pannel.style.setProperty('max-width', editorMaxW + 'px', 'important')
-      pannel.style.setProperty('min-width', '0', 'important')
-      centerInPostSideZone(pannel)
-      centerInPostSideZone(pannel)
-    }
-    // 底部操作条（保存为草稿等三钮所在——未被收进自绘横条时可见）同规则居中
+    if (pannel != null) centerInPostSideZone(pannel, editorMaxW)
+    // 底部操作条（保存为草稿等三钮所在——未被收进自绘横条时可见）同规则
     const bottom = document.querySelector<HTMLElement>('#bottom_main')
-    if (bottom != null) {
-      bottom.style.setProperty('max-width', editorMaxW + 'px', 'important')
-      centerInPostSideZone(bottom)
-      centerInPostSideZone(bottom)
-    }
+    if (bottom != null) centerInPostSideZone(bottom, editorMaxW)
     // 工作区右缘贴齐：js_main_inner 的对称 auto 边距（实测 59px）在右侧留空——右移归零，
     // 编辑列吃到视口右缘；左移不动（侧栏预留区保持原生）
     document.querySelector<HTMLElement>('.js_main_inner')?.style.setProperty('margin-right', '0', 'important')
