@@ -976,7 +976,11 @@ export function createSidePanel(): PanelRefs {
     }
     if (sections.parentElement !== rail) {
       logRail('搬容器入挂栏（内含 ' + sections.children.length + ' 块）')
-      // 软还原提示行顺带清掉
+      // 软还原结束闭环（2026-10-16 用户需求：时长进 console 才能定位哪次久）：
+      // 开始/结束都有带时间戳的日志行，本次持续秒数直接可读
+      if (document.getElementById(RAIL_HINT_ID) != null) {
+        logRail('软还原结束 · 本次共 ' + ((Date.now() - lastNativeRestoreAt) / 1000).toFixed(1) + 's')
+      }
       document.getElementById(RAIL_HINT_ID)?.remove()
       rail.appendChild(sections)
     }
@@ -1154,21 +1158,9 @@ export function createSidePanel(): PanelRefs {
     debouncedApplyConfig.cancel()
     const hint = document.createElement('div')
     hint.id = RAIL_HINT_ID
-    // 提示带开始时间戳 + 实时已等秒数（2026-10-16 用户需求：看得见卡了
-    // 多久，调参有据）；计时器自清——提示行被 applyConfigRail/硬关移除后
-    // 下一跳自杀
-    const hintStartAt = Date.now()
-    const hintBase = '微信流程进行中，稍后自动恢复 · ' + new Date().toTimeString().slice(0, 8)
-    hint.textContent = hintBase
+    hint.textContent = '微信流程进行中，稍后自动恢复'
     hint.style.cssText = 'padding:18px 0;text-align:center;color:#bbb;font-size:12px;'
     rail.appendChild(hint)
-    const hintTimer = setInterval(() => {
-      if (document.getElementById(RAIL_HINT_ID) == null) {
-        clearInterval(hintTimer)
-        return
-      }
-      hint.textContent = hintBase + ' · 已 ' + Math.round((Date.now() - hintStartAt) / 1000) + 's'
-    }, 1000)
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -1206,6 +1198,9 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       // 硬关（用户开关）：容器还原 + 框整体移除——与软还原（unstowForNativeFlow，
       // 框驻留）区分，用户显式关就是要原生全貌
+      if (document.getElementById(RAIL_HINT_ID) != null) {
+        logRail('软还原结束（用户硬关）· 本次共 ' + ((Date.now() - lastNativeRestoreAt) / 1000).toFixed(1) + 's')
+      }
       configObserver?.disconnect()
       configObserver = null
       debouncedApplyConfig.cancel()
