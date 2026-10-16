@@ -376,23 +376,43 @@ export function createSidePanel(): PanelRefs {
   // 固定 768、#appmsg_content 固定 578；窗口窄于 侧栏+768 时居中卡片两侧溢出，左缘钻进
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
+  // 区域居中引擎（2026-10-16 用户新定则·终版）：宽屏 = 卡片在**除去左侧侧栏后**
+  // 的区间内左右居中（旧版 auto margin 是在含侧栏占位的主区里居中——左缝小右缝
+  // 大，看着歪；更早的左钉原生落点方向反了，皆废）；侧栏收起（宽≈0）= 全宽居中。
+  // 经验法两遍收敛：卡片链存在收缩包包装层，解析法算不准包含块——直接量
+  // 「当前左缘 + 当前 margin-left」推基准，按目标左缘回写 margin，第二遍吸收
+  // 第一遍改 margin 引起的重排
+  const centerInPostSideZone = (el: HTMLElement) => {
+    const mainArea = document.querySelector<HTMLElement>('.weui-desktop-layout__main')
+    const mainRect = mainArea?.getBoundingClientRect()
+    const rightBound = defaultTo(mainRect?.right, window.innerWidth)
+    const side = document.getElementById('js_mp_sidemenu')
+    const sideRect = side?.getBoundingClientRect()
+    const leftBound = defaultTo(sideRect?.width, 0) > 1 ? defaultTo(sideRect?.right, 0) : defaultTo(mainRect?.left, 0)
+    const w = el.getBoundingClientRect().width
+    const desiredLeft = Math.round(leftBound + Math.max(0, rightBound - leftBound - w) / 2)
+    const curLeft = Math.round(el.getBoundingClientRect().left)
+    const curMl = defaultTo(parseFloat(el.style.marginLeft), 0)
+    el.style.setProperty('margin-left', Math.max(0, curMl + desiredLeft - curLeft) + 'px', 'important')
+    el.style.setProperty('margin-right', 'auto', 'important')
+  }
   const applyEditorFluid = () => {
-    // ⚠ 定则（2026-10-16 用户定则·终版 + 同日左钉修正）：左侧宽度不碰；
-    // **左缘钉在微信原生 768 卡的落点**（用户实锤「左边位置不可预测」——
-    // 旧实现 auto margin 居中，左缘=(可用宽−卡宽)/2，滑动条与窗口大小都
-    // 在动它；改为按 js_main_inner 现宽算出原生钉点，滑动条只动右缘）；
-    // 右侧有空间就吃满但保留 max-width 封顶。钉点随窗口变化由 resize
-    // 监听重算（见滑动条区）
+    // ⚠ 定则（2026-10-16 用户新定则·终版）：卡片在除去左侧侧栏后的区间内
+    // 左右居中（侧栏收起时全宽居中）；宽度有空间就吃满但保留 max-width 封顶
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
-      const host = document.querySelector<HTMLElement>('.js_main_inner')
-      const hostW = defaultTo(host?.clientWidth, 0)
-      const nativeLeft = Math.max(0, Math.round((hostW - 768) / 2))
       pannel.style.setProperty('width', 'auto', 'important')
       pannel.style.setProperty('max-width', editorMaxW + 'px', 'important')
       pannel.style.setProperty('min-width', '0', 'important')
-      pannel.style.setProperty('margin-left', nativeLeft + 'px', 'important')
-      pannel.style.setProperty('margin-right', 'auto', 'important')
+      centerInPostSideZone(pannel)
+      centerInPostSideZone(pannel)
+    }
+    // 底部操作条（保存为草稿等三钮所在——未被收进自绘横条时可见）同规则居中
+    const bottom = document.querySelector<HTMLElement>('#bottom_main')
+    if (bottom != null) {
+      bottom.style.setProperty('max-width', editorMaxW + 'px', 'important')
+      centerInPostSideZone(bottom)
+      centerInPostSideZone(bottom)
     }
     // 工作区右缘贴齐：js_main_inner 的对称 auto 边距（实测 59px）在右侧留空——右移归零，
     // 编辑列吃到视口右缘；左移不动（侧栏预留区保持原生）
@@ -1269,12 +1289,8 @@ export function createSidePanel(): PanelRefs {
     maxWSlider.style.opacity = active ? '1' : '0.45'
     maxWSlider.style.cursor = active ? 'pointer' : 'not-allowed'
     if (active) {
+      // 底部操作条同宽同规则已并入 applyEditorFluid（含区域居中）
       applyEditorFluid()
-      // 底部操作条同宽（新版顶栏开启时它 display:none 且按钮已搬家，置了也无害）
-      const bottom = document.querySelector<HTMLElement>('#bottom_main')
-      bottom?.style.setProperty('max-width', editorMaxW + 'px', 'important')
-      bottom?.style.setProperty('margin-left', 'auto', 'important')
-      bottom?.style.setProperty('margin-right', 'auto', 'important')
     } else {
       revertEditorFluid()
       const bottom = document.querySelector<HTMLElement>('#bottom_main')
