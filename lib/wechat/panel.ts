@@ -814,6 +814,12 @@ export function createSidePanel(): PanelRefs {
     railLog.push(new Date().toISOString().slice(11, 23) + ' ' + msg)
     if (railLog.length > RAIL_LOG_MAX) railLog.shift()
   }
+  // window 错误环形缓冲区（捕获微信 JS 因 DOM 搬家而炸的报错）
+  const recentErrors: string[] = []
+  window.addEventListener('error', (ev) => {
+    recentErrors.push(new Date().toISOString().slice(11, 23) + ' ' + String(ev.message).slice(0, 120))
+    if (recentErrors.length > 10) recentErrors.shift()
+  })
   void browser.storage.local.get('expubgoRailLog').then(() => void 0) // noop 占位防 tree-shake
   // 文章切换检测（2026-10-16 定案：完整重搬——只改样式不动逻辑，但 Vue 换文章时
   // 会造全新节点，搬走的旧快照不会跟着新文章更新。检测 URL 的 appmsgid 变化，
@@ -978,6 +984,17 @@ export function createSidePanel(): PanelRefs {
     for (const icn of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .read-more__icon__more')) {
       icn.style.setProperty('margin-right', '0', 'important')
       icn.style.setProperty('padding-right', '0', 'important')
+    }
+    // 长描述文字换行（2026-10-16 用户截图实锤：「声明原创成功后…」在窄栏里挤开行）——
+    // 约束 info 容器宽度 + 强制换行，标题/值不被描述文字顶飞
+    for (const info of rail.querySelectorAll<HTMLElement>('.setting-group__content-info')) {
+      info.style.setProperty('min-width', '0', 'important')
+      info.style.setProperty('overflow-wrap', 'break-word', 'important')
+      info.style.setProperty('word-break', 'break-all', 'important')
+    }
+    for (const desc of rail.querySelectorAll<HTMLElement>('.origined__area-desc, .setting-group__switch-tips')) {
+      desc.style.setProperty('white-space', 'normal', 'important')
+      desc.style.setProperty('overflow-wrap', 'break-word', 'important')
     }
   }
   const toggleConfigRail = (on: boolean) => {
@@ -1251,6 +1268,10 @@ export function createSidePanel(): PanelRefs {
     rows.push('--- 收纳追踪日志（最近 ' + railLog.length + ' 条）---')
     for (const line of railLog) rows.push('  ' + line)
     if (railLog.length === 0) rows.push('  （无）')
+    // 微信 JS 报错（搬家后 DOM 遍历可能断——看 console 错误有没有 expubgo 相关的）
+    rows.push('--- window 错误（最近 5 条）---')
+    for (const err of recentErrors.slice(-5)) rows.push('  ' + err)
+    if (recentErrors.length === 0) rows.push('  （无）')
     // + 封面探测源 + rail 与 article_setting_area 的 DOM 关系
     {
       const area = document.getElementById('article_setting_area')
