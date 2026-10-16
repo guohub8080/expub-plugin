@@ -986,6 +986,11 @@ export function createSidePanel(): PanelRefs {
       document.getElementById(RAIL_HINT_ID)?.remove()
       rail.appendChild(sections)
     }
+    // 容器原生 padding-top:40px（微信给编辑器原生位的上间距，诊断 v8 实锤：
+    // head 底 713 → 封面组顶 754，41px 几乎全是它）——挂栏内归零，否则叠在
+    // rail head 下面成大空隙；上下都归零（还原时撤）
+    sections.style.setProperty('padding-top', '0', 'important')
+    sections.style.setProperty('padding-bottom', '0', 'important')
     // 软还原期的高度快照解除（框里又有真内容了）
     rail.style.removeProperty('min-height')
     if (import.meta.env.DEV) {
@@ -1125,6 +1130,9 @@ export function createSidePanel(): PanelRefs {
       for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
     }
     document.getElementById('js_description_area')?.style.removeProperty('margin-top')
+    // 容器原生 padding（挂栏内归零的那对）撤掉，回原生位恢复微信自己的间距
+    sections.style.removeProperty('padding-top')
+    sections.style.removeProperty('padding-bottom')
     // 容器回原位：原生父层 + 原生前兄弟锚点。父层断链 = 容器已被 Vue 换新
     //（旧容器随 rail 清除或由 applyConfigRail 弃，新容器本来就在原生位）
     if (configHomeParent != null && configHomeParent.isConnected) {
