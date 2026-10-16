@@ -759,6 +759,43 @@ export function createSidePanel(): PanelRefs {
       toggleBubbles(true)
     }
   })
+  // ── 隐藏历史编辑（2026-10-16 第四颗开关）──编辑器底部的历史版本栏（#js_editor_history_bar）
+  // 及其弹层（#history_pop）整体隐藏——用户不需要看历史版本列表（自动保存的记录）
+  const HISTORY_BAR_SEL = '#js_editor_history_bar'
+  const HISTORY_POP_SEL = '#history_pop'
+  let historyObserver: MutationObserver | null = null
+  const toggleHistory = (hide: boolean) => {
+    const bar = document.querySelector<HTMLElement>(HISTORY_BAR_SEL)
+    const pop = document.querySelector<HTMLElement>(HISTORY_POP_SEL)
+    if (hide) {
+      bar?.style.setProperty('display', 'none', 'important')
+      pop?.style.setProperty('display', 'none', 'important')
+      if (historyObserver == null) {
+        historyObserver = new MutationObserver(() => {
+          document.querySelector<HTMLElement>(HISTORY_BAR_SEL)?.style.setProperty('display', 'none', 'important')
+          document.querySelector<HTMLElement>(HISTORY_POP_SEL)?.style.setProperty('display', 'none', 'important')
+        })
+        historyObserver.observe(document.body, { childList: true, subtree: true })
+      }
+    } else {
+      historyObserver?.disconnect()
+      historyObserver = null
+      bar?.style.removeProperty('display')
+      pop?.style.removeProperty('display')
+    }
+  }
+  const historyToggle = mkToggleRow('隐藏历史', '隐藏编辑器底部的历史版本栏和弹层（自动保存记录不需要看）', toggleHistory)
+  thirdView.appendChild(historyToggle.row)
+  const HISTORY_TOGGLE_KEY = 'expubgoHideHistory'
+  historyToggle.cb.addEventListener('change', () => {
+    void browser.storage.local.set({ [HISTORY_TOGGLE_KEY]: historyToggle.cb.checked })
+  })
+  void browser.storage.local.get(HISTORY_TOGGLE_KEY).then((stored) => {
+    if (stored[HISTORY_TOGGLE_KEY] === true) {
+      historyToggle.cb.checked = true
+      toggleHistory(true)
+    }
+  })
   // ── 配置框（2026-10-15 第三颗开关，定稿）──文章配置块（#article_setting_area 全部
   // 子块）整体搬进 ExPubGo 面板正下方、**与面板同宽**的框内（同容器紧后兄弟，样式对齐
   // 面板白卡）。内容保持原生渲染；唯一排版：封面行 [2.35 | 1:1] 等高并排、总宽=框内容宽
