@@ -50,6 +50,7 @@ import {
   probeImageAspect,
   watchSquarePreview,
 } from '@lib/wechat/cover'
+import { logDebug } from '@lib/wechat/editor'
 
 export const EXPUB_PANEL_ID = 'expubgo-side-panel'
 
@@ -813,34 +814,36 @@ export function createSidePanel(): PanelRefs {
   const logRail = (msg: string) => {
     railLog.push(new Date().toISOString().slice(11, 23) + ' ' + msg)
     if (railLog.length > RAIL_LOG_MAX) railLog.shift()
+    // dev 下同步直达控制台（2026-10-16 用户需求：调试过程自动可见，不靠手按
+    // 「布局诊断」逐次排查；生产构建 logDebug 内 import.meta.env.DEV 被 Vite
+    // 替换为 false，整行消除零残留）
+    logDebug('rail', msg)
   }
-  // window 错误环形缓冲区（捕获微信 JS 因 DOM 搬家而炸的报错）
+  // window 错误环形缓冲区（捕获微信 JS 因 DOM 搬家而炸的报错）；dev 下同样
+  // 实时直达——微信渲染崩没崩是「新建遗留旧封面」这类问题的第一现场
   const recentErrors: string[] = []
   window.addEventListener('error', (ev) => {
-    recentErrors.push(new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120))
+    const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
+    recentErrors.push(line)
     if (recentErrors.length > 10) recentErrors.shift()
+    logDebug('window', line)
   })
   window.addEventListener('unhandledrejection', (ev) => {
-    recentErrors.push(new Date().toISOString().slice(11, 23) + ' [reject] ' + String(ev.reason).slice(0, 120))
+    const line = new Date().toISOString().slice(11, 23) + ' [reject] ' + String(ev.reason).slice(0, 120)
+    recentErrors.push(line)
     if (recentErrors.length > 10) recentErrors.shift()
+    logDebug('window', line)
   })
   void browser.storage.local.get('expubgoRailLog').then(() => void 0) // noop 占位防 tree-shake
-  // 文章切换检测（2026-10-16 定案：完整重搬——只改样式不动逻辑，但 Vue 换文章时
-  // 会造全新节点，搬走的旧快照不会跟着新文章更新。检测 URL 的 appmsgid 变化，
-  // 触发「关-开」完整循环：还原旧节点到原位 → 搬新节点进挂栏 → 重调封面探测）
-  let lastAppmsgId = ''
-  const detectArticleSwitch = () => {
-    const m = /[?&]appmsgid=(\d+)/.exec(window.location.search)
-    const currentId = defaultTo(m?.[1], '')
-    if (lastAppmsgId !== '' && currentId !== '' && currentId !== lastAppmsgId) {
-      // 文章 ID 变了 → 完整关-开循环（开关本身保持 ON，用户不感知）
-      if (document.getElementById(CONFIG_RAIL_ID) != null) {
-        toggleConfigRail(false)
-        toggleConfigRail(true)
-      }
-    }
-    lastAppmsgId = currentId
-  }
+  // ── 换文章/新建的自愈机制（2026-10-16 二版）──
+  // 旧版靠 URL appmsgid 变化触发「关-开」循环，实战两处失守：①微信新建走
+  // 弹窗 onOk 同步渲染，pushState 钩子（+100ms）与 observer 去抖（+200ms）
+  // 都晚于渲染——块还在挂栏时微信按原生 DOM 做作用域查询直接崩（实锤：
+  // renderClaimSource→renderIconTips 的 getComputedStyle(null) TypeError，
+  // 渲染中断）；②Vue 整体替换 #article_setting_area 后，挂栏里的旧块是
+  // 孤儿节点，URL 检测没赶上就永久遗留（「新建后还是上一篇封面」的根因）。
+  // 现版 = 「点击原生流程先整体还原」+「1s 对账循环」，见 configToggle 之后
+  // 的 reconcileConfigRail；applyConfigRail 自带容器更换检测（弃旧块重搬）
   // 封面行统一排版（2026-10-16 用户定则）：无论宽屏原生位还是侧栏收纳位，封面组一律
   // [2.35 原生 | 1:1 预览] 并排——calc 配方宽度无关，两处同观感。常驻生效（与收纳
   // 开关无关），收纳开启时 applyConfigRail 搬完块也调它一次兜底
@@ -891,24 +894,33 @@ export function createSidePanel(): PanelRefs {
     if (rail == null) return
     // 配置区总容器：#article_setting_area 全部子块搬到挂栏（用户定则：完整搬过去）。
     // 封面交互保障（2026-10-16）：微信的封面弹窗（选择/裁剪）点确定后靠 DOM 遍历找
-    // 封面区——搬走后找不到就静默失败。方案：全搬到挂栏 + 点击封面时临时还原到原位 +
-    // 弹窗关闭后搬回挂栏（restoreCoverAfterDialog）
+    // 封面区——搬走后找不到就静默失败。方案：全搬到挂栏 + 点击封面/文章列表时整体
+    // 还原原生 + 1s 对账循环收尾（reconcileConfigRail）
     const sections = document.getElementById('article_setting_area')
     if (sections == null) return
+    // 容器被 Vue 整体替换（换文章/新建）：configHomeEl 已断链，挂栏里是上一篇
+    // 的孤儿块——直接弃掉，锚点与观察器都换到新容器上。旧版把这步放在搬块
+    // 之后，新容器为空（渲染未完成）时提前 return，孤儿块遗留成「旧封面」
+    if (configHomeEl !== sections) {
+      if (configHomeEl != null) logRail('配置区容器已更换，弃旧块')
+      for (const old of [...rail.children]) {
+        if (old.id !== 'expubgo-config-rail-head') old.remove()
+      }
+      configHomeEl = sections
+      configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
+      attachConfigObserver()
+    }
     const incoming = [...sections.children]
     if (incoming.length === 0) return
     logRail('搬 ' + incoming.length + ' 块')
-    // 换文章/新建时 Vue 会整个替换 #article_setting_area——检测到节点变更时
-    // 刷新 configHomeEl 引用（旧引用已失联，还原目标跟着换）
-    if (configHomeEl !== sections) {
-      configHomeEl = sections
-      configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
-    }
     // 清旧副本但跳过 head（railHead 常驻，块 append 到 head 之后保持原始顺序）
     for (const old of [...rail.children]) {
       if (old.id !== 'expubgo-config-rail-head') old.remove()
     }
     for (const b of incoming) rail.appendChild(b)
+    if (import.meta.env.DEV) {
+      logDebug('rail', '块清单: ' + [...rail.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | '))
+    }
     // 空壳隐藏改为「仅隐藏已搬走的设置块」——封面和摘要区留在原位要可见。⚠ Vue 会剥
     // inline display:none，改用 ID 精确样式表规则（零拉锯）。这里用一个 class 标记已搬
     // 的块，样式表只对这个 class 生效
@@ -1006,6 +1018,16 @@ export function createSidePanel(): PanelRefs {
       desc.style.setProperty('max-width', '200px', 'important')
     }
   }
+  // 观察器挂到配置区容器的**父层**子树：容器被 Vue 整换时父层 childList 看得见，
+  // 容器复用、仅内部重灌时 subtree childList 也看得见。容器更换后由
+  // applyConfigRail 重调重接（旧父层若也被换，观察器就聋了——1s 对账兜底）
+  const attachConfigObserver = () => {
+    if (configObserver == null || configHomeEl == null) return
+    configObserver.disconnect()
+    const hostParent = configHomeEl.parentElement
+    if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
+    else configObserver.observe(configHomeEl, { childList: true })
+  }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (on && rail == null) {
@@ -1030,22 +1052,16 @@ export function createSidePanel(): PanelRefs {
       if (panel != null && panel.parentElement != null) panel.parentElement.insertBefore(newRail, panel.nextSibling)
       else document.getElementById('js_side_article_list')?.appendChild(newRail)
       applyConfigRail()
-      // 基线记录当前文章 ID，后续 observer 检测变化触发重搬
-      const m0 = /[?&]appmsgid=(\d+)/.exec(window.location.search)
-      lastAppmsgId = defaultTo(m0?.[1], '')
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
       configObserver = new MutationObserver(() => {
         logRail('observer 触发')
         debouncedApplyConfig()
-        detectArticleSwitch()
       })
-      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点——观察父容器子树
-      // childList（节点增删）。⚠ attributes:style 已撤——空壳隐藏改用样式表规则后
-      // 不再需要盯 style 属性，且盯它会跟 Vue 的样式剥写形成拉锯
-      const sectionsHost = document.getElementById('article_setting_area')
-      const hostParent = sectionsHost?.parentElement
-      if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
-      else if (sectionsHost != null) configObserver.observe(sectionsHost, { childList: true })
+      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点——观察父容器
+      // 子树 childList（attachConfigObserver 承载，容器更换后由 applyConfigRail
+      // 重接）。⚠ attributes:style 已撤——空壳隐藏改用样式表规则后不再需要盯
+      // style 属性，且盯它会跟 Vue 的样式剥写形成拉锯
+      attachConfigObserver()
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
@@ -1066,7 +1082,9 @@ export function createSidePanel(): PanelRefs {
           if (coverContentBack != null) coverContentBack.appendChild(descBack)
         }
       }
-      if (configHomeEl != null) {
+      // 还原目标已断链（换文章时容器被 Vue 整换，挂栏里是上一篇孤儿块）→ 不还原，
+      // 孤儿块随 rail.remove() 一起清除；新文章的块由对账循环重新收纳
+      if (configHomeEl != null && configHomeEl.isConnected) {
         // 先还原纵向节奏的行内样式，再按原序搬回
         for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
           for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
@@ -1077,6 +1095,9 @@ export function createSidePanel(): PanelRefs {
         document.getElementById('js_description_area')?.style.removeProperty('margin-top')
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
         for (const b of [...rail.children]) {
+          // head 是插件自造物（「公众号原生配置」标题行），不属于微信 DOM——随
+          // rail 一起删除，搬回原位反而会把插件节点漏进微信容器
+          if (b.id === 'expubgo-config-rail-head') continue
           if (anchor != null) configHomeEl.insertBefore(b, anchor)
           else configHomeEl.appendChild(b)
         }
@@ -1137,55 +1158,58 @@ export function createSidePanel(): PanelRefs {
       toggleConfigRail(true)
     }
   })
-  // URL 变化也检测（pushState 换文章不触发 DOM observer 的场景）
-  window.addEventListener('popstate', () => { detectArticleSwitch() })
-  const origPushState = history.pushState.bind(history)
-  history.pushState = (...args: Parameters<typeof history.pushState>) => {
-    origPushState(...args)
-    setTimeout(() => { detectArticleSwitch() }, 100)
-  }
-  // 封面交互保障（2026-10-16）：全部搬到挂栏后，微信封面弹窗（选择/裁剪）点确定时
-  // 靠 DOM 遍历找封面区——在挂栏里找不到。方案：capture 阶段拦截封面区域的点击 →
-  // 临时把封面组还原到编辑器原位 → 微信弹窗正常工作 → 弹窗关闭后 800ms 搬回挂栏
+  // ── 原生流程前还原 + 1s 对账（2026-10-16 二版，替代 URL/pushState 检测）──
+  // 意图态 = 开关勾选（用户要收纳）；实际态 = 挂栏在不在页上。中间态两类：
+  // ①点了文章列表/封面选择器 → 先整体还原原生——微信的弹窗 onOk 渲染按原生
+  // DOM 结构做作用域遍历（renderIconTips→getComputedStyle(null) 实锤崩点），
+  // 还原必须发生在微信 handler 之前（capture 阶段）；②换文章后挂栏里挂着
+  // 上一篇的孤儿块（Vue 整体替换 #article_setting_area）。1s 对账把中间态
+  // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
-  let coverRestoreTimer: ReturnType<typeof setTimeout> | null = null
-  const restoreCoverToEditor = () => {
-    const coverGroup = document.getElementById('js_cover_description_area')
-    const home = document.getElementById('article_setting_area')
-    if (coverGroup == null || home == null) return
-    if (coverGroup.parentElement === home) return // 已在原位
-    logRail('封面临时还原到编辑器')
-    home.insertBefore(coverGroup, home.firstChild)
-  }
-  const restoreCoverToRail = () => {
-    const rail = document.getElementById(CONFIG_RAIL_ID)
-    const coverGroup = document.getElementById('js_cover_description_area')
-    if (rail == null || coverGroup == null) return
-    if (coverGroup.parentElement === rail) return // 已在挂栏
-    logRail('封面搬回挂栏')
-    const head = document.getElementById('expubgo-config-rail-head')
-    if (head != null) rail.insertBefore(coverGroup, head.nextSibling)
-    else rail.insertBefore(coverGroup, rail.firstChild)
-  }
-  // capture 阶段拦截：比微信自己的 handler 先跑，先还原再让微信处理
+  const DIALOG_SEL = '.weui-desktop-dialog, .weui-desktop-modal, .modal-dialog, [role=dialog]'
+  let lastNativeRestoreAt = 0
   document.addEventListener('click', (ev) => {
     const target = ev.target instanceof HTMLElement ? ev.target : null
     if (target == null) return
-    if (target.closest(COVER_RESTORE_SEL) == null) return
-    restoreCoverToEditor()
-    if (coverRestoreTimer != null) clearTimeout(coverRestoreTimer)
+    if (document.getElementById(CONFIG_RAIL_ID) == null) return
+    // 封面选择器点击优先判定（挂栏内的也算）——微信封面弹窗点确定靠 DOM
+    // 遍历找封面区，收纳位找不到就静默失败
+    const isCoverFlow = target.closest(COVER_RESTORE_SEL) != null
+    // 侧栏（新建/切文章卡片——新建入口可能挂在文章列表外的侧栏头部，按
+    // 外层容器 #js_mp_sidemenu 兜住）：插件面板与挂栏自己也挂在这个容器
+    // 里，它们的点击不是「原生流程」，排除
+    const inSidemenu = target.closest('#js_mp_sidemenu') != null
+    const inPluginUI = target.closest('#' + EXPUB_PANEL_ID) != null
+    const inRail = target.closest('#' + CONFIG_RAIL_ID) != null
+    if (!isCoverFlow && (inPluginUI || inRail || !inSidemenu)) return
+    logRail('原生流程前整体还原（' + (isCoverFlow ? '封面选择' : '文章列表') + '）')
+    lastNativeRestoreAt = Date.now()
+    toggleConfigRail(false)
   }, true)
-  // body 子树观察弹窗关闭：所有 dialog 类节点消失后搬回
-  const dialogObserver = new MutationObserver(() => {
-    const hasDialog = document.querySelector('.weui-desktop-dialog, .weui-desktop-modal, .modal-dialog, [role=dialog]') != null
-    if (!hasDialog && coverRestoreTimer == null) {
-      coverRestoreTimer = setTimeout(() => {
-        coverRestoreTimer = null
-        restoreCoverToRail()
-      }, 800)
+  const reconcileConfigRail = () => {
+    if (!configToggle.cb.checked) return
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    const area = document.getElementById('article_setting_area')
+    if (rail == null) {
+      // 弹窗在场 / 刚还原不足 1.5s：微信流程进行中，不抢搬（等弹窗关闭、
+      // 新文章渲染落定再收）
+      if (document.querySelector(DIALOG_SEL) != null) return
+      if (Date.now() - lastNativeRestoreAt < 1500) return
+      if (area == null || area.children.length === 0) return // 新文章还在渲染
+      logRail('对账：重新收纳（' + area.children.length + ' 块）')
+      toggleConfigRail(true)
+      return
     }
-  })
-  dialogObserver.observe(document.body, { childList: true, subtree: true })
+    // 挂栏在场：容器被 Vue 整换（换文章/新建）或挂栏空着而原区有货 → 弃旧块
+    // 重搬（观察器聋了也兜得住）
+    const homeStale = configHomeEl == null || !configHomeEl.isConnected || configHomeEl !== area
+    const emptyRail = area != null && area.children.length > 0 && rail.children.length <= 1
+    if (homeStale || emptyRail) {
+      logRail('对账：' + (homeStale ? '容器已更换' : '挂栏缺块') + '，弃旧块重搬')
+      applyConfigRail()
+    }
+  }
+  setInterval(reconcileConfigRail, 1000)
   // 后交给 observer 防重渲染；无论收纳开关状态，原生位同样 [2.35|1:1]。
   // 换文章/新建时 Vue 会整个替换封面组——观察挂栏容器的子树（而非封面组本身），
   // 节点被换时也能触发重排行
