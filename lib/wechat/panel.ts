@@ -870,6 +870,10 @@ export function createSidePanel(): PanelRefs {
       el.style.setProperty('padding-right', '12px', 'important')
       el.style.setProperty('margin-left', '0', 'important')
       el.style.setProperty('margin-right', '0', 'important')
+      // 行底也归零：checkbox 系原生 margin-bottom ~16px（实测 top 差 49-50 vs origined 系
+      // 33-35，两族行距不一致的根因）
+      el.style.setProperty('margin-bottom', '0', 'important')
+      el.style.setProperty('padding-bottom', '0', 'important')
     })
   }
   const toggleConfigRail = (on: boolean) => {
