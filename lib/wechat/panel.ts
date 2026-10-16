@@ -995,6 +995,7 @@ export function createSidePanel(): PanelRefs {
     for (const desc of rail.querySelectorAll<HTMLElement>('.origined__area-desc, .setting-group__switch-tips')) {
       desc.style.setProperty('white-space', 'normal', 'important')
       desc.style.setProperty('overflow-wrap', 'break-word', 'important')
+      desc.style.setProperty('max-width', '200px', 'important')
     }
   }
   const toggleConfigRail = (on: boolean) => {
