@@ -856,13 +856,21 @@ export function createSidePanel(): PanelRefs {
       }
     }
     const railRows = rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
-    for (const el of railRows) {
-      el.style.setProperty('margin-top', '10px', 'important')
+    // 行间分割线（2026-10-16 用户需求·设置列范式）：首行无线（上方已有封面区留白），
+    // 其余行 border-top 发丝线 + 「线 → 10px → 内容」节奏；横向统一 12px
+    railRows.forEach((el, i) => {
+      if (i === 0) {
+        el.style.setProperty('margin-top', '10px', 'important')
+      } else {
+        el.style.setProperty('margin-top', '0', 'important')
+        el.style.setProperty('border-top', '1px solid #f0f0f0', 'important')
+        el.style.setProperty('padding-top', '10px', 'important')
+      }
       el.style.setProperty('padding-left', '12px', 'important')
       el.style.setProperty('padding-right', '12px', 'important')
       el.style.setProperty('margin-left', '0', 'important')
       el.style.setProperty('margin-right', '0', 'important')
-    }
+    })
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
@@ -906,7 +914,7 @@ export function createSidePanel(): PanelRefs {
           for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
         }
         for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
-          for (const prop of ['margin-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
+          for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right']) el.style.removeProperty(prop)
         }
         document.getElementById('js_description_area')?.style.removeProperty('margin-top')
         const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeEl ? configHomeNext : null
