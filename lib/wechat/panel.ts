@@ -396,6 +396,16 @@ export function createSidePanel(): PanelRefs {
       el.style.setProperty('right', 'auto', 'important')
       el.style.setProperty('width', w + 'px', 'important')
       el.style.setProperty('max-width', w + 'px', 'important')
+      // 内层链重置（2026-10-16 用户贴 DOM 实锤：只收窄外壳时内层 #js_button_area /
+      // .tool_bar 仍带原生 768 卡锚定，外壳缩到 450 内层不跟、按钮溢出）：
+      // 宽 100% + margin/左右偏移归零，让内容跟随外壳回流
+      for (const inner of [...el.querySelectorAll<HTMLElement>('#js_button_area, .js_bot_bar, .tool_bar')]) {
+        inner.style.setProperty('width', '100%', 'important')
+        inner.style.setProperty('margin-left', '0', 'important')
+        inner.style.setProperty('margin-right', '0', 'important')
+        inner.style.setProperty('left', 'auto', 'important')
+        inner.style.setProperty('right', 'auto', 'important')
+      }
       logDebug('宽度', (el.id || el.tagName) + '[fixed] 区间[' + Math.round(leftBound) + ',' + Math.round(rightBound) + '] 目标宽=' + w + ' left=' + desiredLeft + ' 落点=' + Math.round(el.getBoundingClientRect().left))
       return
     }
@@ -1334,6 +1344,10 @@ export function createSidePanel(): PanelRefs {
     const bottom = document.querySelector<HTMLElement>('#bottom_main')
     for (const prop of ['left', 'right', 'width', 'max-width', 'min-width', 'margin-left', 'margin-right']) {
       bottom?.style.removeProperty(prop)
+    }
+    // 内层链的重置一并撤（fixed 居中时写过）
+    for (const inner of [...(bottom?.querySelectorAll<HTMLElement>('#js_button_area, .js_bot_bar, .tool_bar') ?? [])]) {
+      for (const prop of ['width', 'margin-left', 'margin-right', 'left', 'right']) inner.style.removeProperty(prop)
     }
   }
   const syncEditorWidth = () => {
