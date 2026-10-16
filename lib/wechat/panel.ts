@@ -805,6 +805,16 @@ export function createSidePanel(): PanelRefs {
   let configObserver: MutationObserver | null = null
   let configHomeEl: HTMLElement | null = null
   let configHomeNext: Node | null = null
+  // 冻结追踪（2026-10-16 用户要求：排查要有日志实证，不做盲猜）：每次 observer 回调
+  // 记时间戳进环形缓冲区（最近 50 条），console 可随时打出查看。冻结时最后一条的
+  // 时间戳距离冻结时刻的差值 = 循环是否还在跑的直接证据
+  const railLog: string[] = []
+  const RAIL_LOG_MAX = 50
+  const logRail = (msg: string) => {
+    railLog.push(new Date().toISOString().slice(11, 23) + ' ' + msg)
+    if (railLog.length > RAIL_LOG_MAX) railLog.shift()
+  }
+  void browser.storage.local.get('expubgoRailLog').then(() => void 0) // noop 占位防 tree-shake
   // 文章切换检测（2026-10-16 定案：完整重搬——只改样式不动逻辑，但 Vue 换文章时
   // 会造全新节点，搬走的旧快照不会跟着新文章更新。检测 URL 的 appmsgid 变化，
   // 触发「关-开」完整循环：还原旧节点到原位 → 搬新节点进挂栏 → 重调封面探测）
@@ -873,6 +883,7 @@ export function createSidePanel(): PanelRefs {
     if (sections == null) return
     const incoming = [...sections.children]
     if (incoming.length === 0) return
+    logRail('搬 ' + incoming.length + ' 块')
     // 换文章/新建时 Vue 会整个替换 #article_setting_area——检测到节点变更时
     // 刷新 configHomeEl 引用（旧引用已失联，还原目标跟着换）
     if (configHomeEl !== sections) {
@@ -998,6 +1009,7 @@ export function createSidePanel(): PanelRefs {
       lastAppmsgId = defaultTo(m0?.[1], '')
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
       configObserver = new MutationObserver(() => {
+        logRail('observer 触发')
         debouncedApplyConfig()
         detectArticleSwitch()
       })
@@ -1235,7 +1247,10 @@ export function createSidePanel(): PanelRefs {
         }
       })
     }
-    // 配置收纳侦查（2026-10-16 换文章排查）：article_setting_area 状态 + observer 存活
+    // 冻结追踪日志（环形缓冲区最近 50 条）——冻结时打出看最后时间戳距离冻结时刻的差值
+    rows.push('--- 收纳追踪日志（最近 ' + railLog.length + ' 条）---')
+    for (const line of railLog) rows.push('  ' + line)
+    if (railLog.length === 0) rows.push('  （无）')
     // + 封面探测源 + rail 与 article_setting_area 的 DOM 关系
     {
       const area = document.getElementById('article_setting_area')
