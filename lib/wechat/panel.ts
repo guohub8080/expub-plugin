@@ -1466,7 +1466,39 @@ export function createSidePanel(): PanelRefs {
     const header = document.querySelector('#header')
     const main = document.querySelector('.edit_area') || document.querySelector('.main_editor') || document.querySelector('#js_editor_box')
     // 诊断版本号——旧构建的输出没有此行，一眼识破「没刷新就贴」的循环
-    const rows = ['诊断 v7', 'ProseMirror 数量: ' + editors.length]
+    const rows = ['诊断 v8（+原生位头部→封面间隙）', 'ProseMirror 数量: ' + editors.length]
+    // ── 原生位「头部→封面」间隙剖析（2026-10-16 用户报告：还原原生后 head
+    // 距封面（起始 DOM）距离太大）——量头部条底沿到封面组顶沿之间被谁占据：
+    // 容器前后兄弟、容器/封面组自身 margin+padding（含行内残留——还原清理
+    // 漏项会在这里现形）、封面组之前的全部兄弟占位 ──
+    {
+      const areaEl = document.getElementById('article_setting_area')
+      const coverGroup = document.getElementById('js_cover_description_area')
+      if (areaEl == null || coverGroup == null) {
+        rows.push('原生位间隙: 容器或封面组未找到（当前可能收纳中）')
+      } else {
+        const areaR = areaEl.getBoundingClientRect()
+        const coverR = coverGroup.getBoundingClientRect()
+        rows.push('--- 原生位头部→封面间隙 ---')
+        rows.push('容器top=' + Math.round(areaR.top) + ' 封面组top=' + Math.round(coverR.top) + ' 容器内差=' + Math.round(coverR.top - areaR.top))
+        const prevSib = areaEl.previousElementSibling
+        if (prevSib != null) {
+          const pr = prevSib.getBoundingClientRect()
+          const pcs = getComputedStyle(prevSib)
+          rows.push('容器前兄弟 <' + prevSib.tagName.toLowerCase() + (prevSib.id ? '#' + prevSib.id : '') + '.' + String(prevSib.className).split(' ').slice(0, 2).join('.') + '>: h=' + Math.round(pr.height) + ' bottom=' + Math.round(pr.bottom) + ' mb=' + pcs.marginBottom)
+        }
+        const acs = getComputedStyle(areaEl)
+        rows.push('容器自身: mt=' + acs.marginTop + ' pt=' + acs.paddingTop + ' inline.mt=' + defaultTo(areaEl.style.marginTop, '无') + ' inline.pt=' + defaultTo(areaEl.style.paddingTop, '无'))
+        const gcsCover = getComputedStyle(coverGroup)
+        rows.push('封面组: mt=' + gcsCover.marginTop + ' pt=' + gcsCover.paddingTop + ' inline.mt=' + defaultTo(coverGroup.style.marginTop, '无') + ' inline.pt=' + defaultTo(coverGroup.style.paddingTop, '无'))
+        for (const sib of [...areaEl.children]) {
+          if (sib === coverGroup) break
+          const sr = sib.getBoundingClientRect()
+          const scs = getComputedStyle(sib)
+          rows.push('  封面组前兄弟 <' + sib.tagName.toLowerCase() + (sib.id ? '#' + sib.id : '') + '>: h=' + Math.round(sr.height) + ' top=' + Math.round(sr.top) + ' mt=' + scs.marginTop)
+        }
+      }
+    }
     // 底带钉底元素扫描（2026-10-15「窄屏底部白条·②固定贴底」案情）：视口底 60px 条带内
     // 所有 fixed/sticky 可见元素无论底色全点名；外加 iframe 计数（条在 iframe 里时主文档
     // 扫不到，计数提示去那边找）
