@@ -891,8 +891,8 @@ export function createSidePanel(): PanelRefs {
     // 封面行的 content_main 排除不受扰
     const railContainers = rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')
     for (const el of railContainers) {
-      for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) {
-        el.style.setProperty(prop, '0', 'important')
+      for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right', 'border-top', 'border-bottom']) {
+        el.style.setProperty(prop, prop.startsWith('border') ? 'none' : '0', 'important')
       }
     }
     const railRows = rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
@@ -913,6 +913,9 @@ export function createSidePanel(): PanelRefs {
       // padding-top 对称——dTop=1+10=11 / dBot=10，视觉居中（2026-10-16 偏心实测）
       el.style.setProperty('margin-bottom', '0', 'important')
       el.style.setProperty('padding-bottom', '10px', 'important')
+      // 原生细线清掉（微信可能给 setting-group__content 加 border-bottom）
+      el.style.setProperty('border-top', 'none', 'important')
+      el.style.setProperty('border-bottom', 'none', 'important')
     })
     // checkbox 系行内右对齐（2026-10-16 用户定则：结构性对齐、不用像素计算——内容变
     // 化自适应）：label 转 flex 全宽，值容器 margin-left:auto 推到行尾，同时清掉内件
@@ -1140,7 +1143,7 @@ export function createSidePanel(): PanelRefs {
         if (cs3.display === 'none') { rows.push('  行#' + i + ' 隐藏'); return }
         const r = el.getBoundingClientRect()
         const label = defaultTo(el.textContent?.trim().slice(0, 8), '')
-        rows.push('  行#' + i + '「' + label + '」 top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' marT=' + cs3.marginTop + ' padT=' + cs3.paddingTop + ' 线=' + cs3.borderTopWidth)
+        rows.push('  行#' + i + '「' + label + '」 top=' + Math.round(r.top) + ' h=' + Math.round(r.height) + ' marT=' + cs3.marginTop + ' padT=' + cs3.paddingTop + ' 线上=' + cs3.borderTopWidth + ' 线下=' + cs3.borderBottomWidth)
       })
       const coverRowProbe = document.getElementById('expubgo-cover-row')
       if (coverRowProbe != null) {
