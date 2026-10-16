@@ -1260,7 +1260,18 @@ export function createSidePanel(): PanelRefs {
       rows.push('--- 换文章侦查 ---')
       rows.push('  #article_setting_area: ' + (area == null ? '不存在' : 'display=' + getComputedStyle(area).display + ' children=' + area.children.length + ' parent=' + (area.parentElement?.tagName || '?') + '#' + (area.parentElement?.id || '')))
       rows.push('  挂栏 #' + CONFIG_RAIL_ID + ': ' + (railEl == null ? '不存在' : 'children=' + railEl.children.length + ' 在DOM=' + (railEl.isConnected ? '✓' : '✗ 已断开')))
-      rows.push('  #js_cover_area: ' + (coverProbeEl == null ? '不存在（新文章无封面区）' : 'class=' + String(coverProbeEl.className).split(' ').slice(0, 2).join('.') + ' 大图=' + (coverProbeEl.querySelector('.js_cover_preview_new') != null ? '有' : '无')))
+      // ⚠ 侦查升级（2026-10-16 用户指出数据不足）：查全部 #js_cover_area 实例（搬家
+      // 后可能有两个——rail 里的旧节点 + 原位新生成的节点），逐个报 background-image
+      // 的 URL 尾段（前 60 字符）来判定是新图还是旧图
+      const allCoverAreas = [...document.querySelectorAll('#js_cover_area')]
+      rows.push('  #js_cover_area 实例数=' + allCoverAreas.length)
+      allCoverAreas.forEach((ca, ci) => {
+        const csCA = getComputedStyle(ca)
+        const previewEl = ca.querySelector<HTMLElement>('.js_cover_preview_new')
+        const bgURL = previewEl != null ? defaultTo(previewEl.style.backgroundImage, getComputedStyle(previewEl).backgroundImage) : ''
+        const urlTail = bgURL.length > 60 ? bgURL.slice(-60) : bgURL
+        rows.push('  实例#' + ci + ' 在=' + (ca.closest('#expubgo-config-rail') != null ? '挂栏内' : '原位') + ' class=' + String(ca.className).split(' ').slice(0, 2).join('.') + ' bg=' + urlTail)
+      })
       rows.push('  方图预览: ' + (previewEl == null ? '不存在' : 'parent=' + (previewEl.parentElement?.id || previewEl.parentElement?.className || '?') + ' 在DOM=' + (previewEl.isConnected ? '✓' : '✗ 已断开')))
       rows.push('  configHomeEl: ' + (configHomeEl == null ? 'null' : 'isConnected=' + (configHomeEl.isConnected ? '✓' : '✗ 已断开') + ' ===area: ' + (configHomeEl === area ? '✓' : '✗ 引用漂移')))
       rows.push('  configObserver: ' + (configObserver != null ? '存活' : 'null'))
