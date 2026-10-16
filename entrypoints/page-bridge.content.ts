@@ -312,5 +312,44 @@ export default defineContentScript({
         }
       }
     }
+
+    // ── dev 专属空查询探针（2026-10-16 用户需求：新建文章时更新探针拿实证）──
+    // renderIconTips 的 getComputedStyle(null) 说明某个 querySelector 返回了
+    // null——抓现行：包装 querySelector，选择器命中 icon/tip/claim/source/
+    // origined 关键词且返回 null 时，把**确切选择器 + 调用链**打进 console
+    // 采集；再包装 getComputedStyle 抓空参现场（不吞错——崩溃照常抛给微信，
+    // 抢救机制不受影响）。整容器搬移下崩溃依然发生（16:01 日志），说明查询
+    // 根不在 #article_setting_area 上——靠本探针点名
+    if (import.meta.env.DEV) {
+      const tapProbe = (label: string) => {
+        try {
+          const stack = defaultTo(new Error().stack, '')
+          const tail = stack.split('\n').slice(2, 9).join(' <- ')
+          document.dispatchEvent(new CustomEvent(CONSOLE_TAP_EVENT, {
+            detail: JSON.stringify({ level: 'warn', text: label + ' 调用链: ' + tail.slice(0, 400) }),
+          }))
+        } catch { /* 尽力而为 */ }
+      }
+      const RELEVANT = /icon|tip|claim|source|origined/i
+      const rawDocQS = Document.prototype.querySelector
+      Document.prototype.querySelector = function (this: Document, sel: string) {
+        const r = rawDocQS.call(this, sel)
+        if (r == null && RELEVANT.test(sel)) tapProbe('[探针·空查询] ' + sel)
+        return r
+      } as typeof rawDocQS
+      const rawElQS = Element.prototype.querySelector
+      Element.prototype.querySelector = function (this: Element, sel: string) {
+        const r = rawElQS.call(this, sel)
+        if (r == null && RELEVANT.test(sel)) {
+          tapProbe('[探针·空查询·元素域] ' + sel + ' @ ' + (this.id || [...this.classList].slice(0, 2).join('.') || this.tagName))
+        }
+        return r
+      } as typeof rawElQS
+      const rawGCS = window.getComputedStyle.bind(window)
+      window.getComputedStyle = ((el: Element, pseudoElt?: string | null) => {
+        if (el == null) tapProbe('[探针·getComputedStyle 空参]')
+        return rawGCS(el as Element, pseudoElt)
+      }) as typeof window.getComputedStyle
+    }
   },
 })

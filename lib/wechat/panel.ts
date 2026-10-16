@@ -841,7 +841,16 @@ export function createSidePanel(): PanelRefs {
     logRail('微信渲染报错，软还原抢救: ' + desc)
     const focus = document.activeElement
     logRail('焦点面: ' + defaultTo(focus?.tagName, '?') + (focus instanceof HTMLIFrameElement ? '（iframe——点击面在 iframe 内，主文档捕获盲区实锤）' : ''))
-    unstowForNativeFlow('渲染报错抢救')
+    // 崩塌现场探针（2026-10-16 用户假设：新建时右侧整个编辑器面板会重建）——
+    // 容器位置/区块数 + 编辑器标题（判崩溃瞬间编辑器还停在旧文章还是已切新）
+    // + 编辑器面板是否在场
+    const area = document.getElementById('article_setting_area')
+    const title = document.querySelector<HTMLInputElement>('#title')
+    logRail('现场: 容器在' + (area?.parentElement?.id === CONFIG_RAIL_ID ? '挂栏' : (area != null ? '原生位' : '无'))
+      + ' 块数=' + defaultTo(area?.children.length, -1)
+      + ' 标题「' + defaultTo(title?.value, '').slice(0, 16) + '」'
+      + ' 编辑器面板=' + (document.querySelector('#editor_pannel') != null ? '在' : '无'))
+    unstowForNativeFlow('渲染报错抢救', 15000)
   }
   window.addEventListener('error', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
@@ -1104,13 +1113,17 @@ export function createSidePanel(): PanelRefs {
   // （15:07 日志实锤：43.8 还原删框 → 45.4 对账重建）。软还原：块回原生位，
   // 框钉住原高度（minHeight 快照，块走后框不塌）+ 框内一行灰字提示；收纳
   // 恢复时 applyConfigRail 清 minHeight（提示行被既有清场循环顺带删）。
-  // 观察器照旧断开——微信流程中途的容器突变不能经观察器抢收回块
-  const unstowForNativeFlow = (reason: string) => {
+  // 观察器照旧断开——微信流程中途的容器突变不能经观察器抢收回块。
+  // holdMs：还原后的**静默保持**（批次弹窗不可探测，纯静默窗防中途抢收的
+  // 保底加长版——普通流程 6s、崩塌抢救 15s，16:01 日志实锤 2.5s 不够：
+  // 抢救后 3.4s 重新收纳、6s 后链继续又崩）
+  const unstowForNativeFlow = (reason: string, holdMs = 6000) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
     if (document.getElementById(RAIL_HINT_ID) != null) return // 已是软还原态
     logRail(reason + ' → 软还原（框驻留）')
     lastNativeRestoreAt = Date.now()
+    nativeHoldUntil = Date.now() + holdMs
     rail.style.minHeight = Math.round(rail.getBoundingClientRect().height) + 'px'
     restoreBlocksToNative(rail)
     configObserver?.disconnect()
@@ -1229,6 +1242,9 @@ export function createSidePanel(): PanelRefs {
   // 上一篇的孤儿块（Vue 整体替换 #article_setting_area）。1s 对账把中间态
   // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
+  let lastNativeRestoreAt = 0
+  // 静默保持期（软还原/抢救后到允许重新收纳之间；见 unstowForNativeFlow 注释）
+  let nativeHoldUntil = 0
   // 弹窗在场判定（2026-10-16 二连坑实锤后的三版）：①认「可见」不认「存在」
   // ——微信弹窗是 v-show 常驻壳，display:none 后仍被 querySelector 命中，
   // 按存在判定把对账永久堵死；②显式类名列表兜不住批次弹窗
@@ -1286,7 +1302,6 @@ export function createSidePanel(): PanelRefs {
     }
     return [...coverArea.classList].slice(0, 2).join('.') + ' bg=' + url
   }
-  let lastNativeRestoreAt = 0
   document.addEventListener('click', (ev) => {
     const target = ev.target instanceof HTMLElement ? ev.target : null
     if (target == null) return
@@ -1331,9 +1346,11 @@ export function createSidePanel(): PanelRefs {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     const area = document.getElementById('article_setting_area')
     if (rail == null) {
-      // 弹窗在场 / 静默窗内：微信流程进行中，不抢搬（等弹窗关闭、新文章渲染落定再收）
+      // 弹窗在场 / 静默窗内 / 静默保持期：微信流程进行中，不抢搬（等弹窗
+      // 关闭、新文章渲染落定再收）
       let reason = ''
       if (hasOpenDialog()) reason = '弹窗在场'
+      else if (Date.now() < nativeHoldUntil) reason = '静默保持'
       else if (Date.now() - lastNativeRestoreAt < NATIVE_QUIET_MS) reason = '静默窗'
       else if (area == null || area.children.length === 0) reason = '区空(渲染中)'
       if (reason !== '') {
@@ -1362,6 +1379,7 @@ export function createSidePanel(): PanelRefs {
     if (emptyRail) {
       let reason = ''
       if (hasOpenDialog()) reason = '弹窗在场'
+      else if (Date.now() < nativeHoldUntil) reason = '静默保持'
       else if (Date.now() - lastNativeRestoreAt < NATIVE_QUIET_MS) reason = '静默窗'
       if (reason !== '') {
         if (reason !== lastBlockReason) logRail('对账等待: ' + reason + dialogCensus())
