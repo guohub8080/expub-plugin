@@ -377,14 +377,21 @@ export function createSidePanel(): PanelRefs {
   // fixed 侧栏底下（侧栏底缘以下露出的一截即「底部白条」真身）。改成宽屏 768 封顶、
   // 窄屏跟随可用宽度 + auto margin 居中（inline important，行内样式遵用户定则）
   const applyEditorFluid = () => {
-    // ⚠ 定则（2026-10-16 用户定则·终版）：左侧宽度不碰；右侧**有空间就吃满但保留
-    // max-width 封顶**（768 原生量级——超宽屏不至于把文字行拉得没边），margin 不留
+    // ⚠ 定则（2026-10-16 用户定则·终版 + 同日左钉修正）：左侧宽度不碰；
+    // **左缘钉在微信原生 768 卡的落点**（用户实锤「左边位置不可预测」——
+    // 旧实现 auto margin 居中，左缘=(可用宽−卡宽)/2，滑动条与窗口大小都
+    // 在动它；改为按 js_main_inner 现宽算出原生钉点，滑动条只动右缘）；
+    // 右侧有空间就吃满但保留 max-width 封顶。钉点随窗口变化由 resize
+    // 监听重算（见滑动条区）
     const pannel = document.querySelector<HTMLElement>('#editor_pannel')
     if (pannel != null) {
+      const host = document.querySelector<HTMLElement>('.js_main_inner')
+      const hostW = defaultTo(host?.clientWidth, 0)
+      const nativeLeft = Math.max(0, Math.round((hostW - 768) / 2))
       pannel.style.setProperty('width', 'auto', 'important')
       pannel.style.setProperty('max-width', editorMaxW + 'px', 'important')
       pannel.style.setProperty('min-width', '0', 'important')
-      pannel.style.setProperty('margin-left', 'auto', 'important')
+      pannel.style.setProperty('margin-left', nativeLeft + 'px', 'important')
       pannel.style.setProperty('margin-right', 'auto', 'important')
     }
     // 工作区右缘贴齐：js_main_inner 的对称 auto 边距（实测 59px）在右侧留空——右移归零，
@@ -1311,6 +1318,11 @@ export function createSidePanel(): PanelRefs {
     fluidToggle.cb.checked = stored[FLUID_TOGGLE_KEY] === true
     syncEditorWidth()
   })
+  // 窗口变化重算左钉点（原生 768 卡落点随容器宽变化；不生效时不动——原生
+  // 布局自己会响应）——200ms 防抖避免拖拽窗口期间连续重排
+  window.addEventListener('resize', debounce(() => {
+    if (editorWidthActive()) applyEditorFluid()
+  }, 200))
   configToggle.cb.addEventListener('change', () => {
     void browser.storage.local.set({ [CONFIG_TOGGLE_KEY]: configToggle.cb.checked })
   })
