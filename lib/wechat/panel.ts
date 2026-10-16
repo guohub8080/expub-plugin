@@ -856,8 +856,15 @@ export function createSidePanel(): PanelRefs {
       configHomeEl = sections
       configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
     }
-    for (const old of [...rail.children]) old.remove()
-    for (const b of incoming) rail.appendChild(b)
+    // 清旧副本但跳过 head（railHead 常驻，块在 head 之后追加）
+    for (const old of [...rail.children]) {
+      if (old.id !== 'expubgo-config-rail-head') old.remove()
+    }
+    const headEl = document.getElementById('expubgo-config-rail-head')
+    for (const b of incoming) {
+      if (headEl != null) rail.insertBefore(b, headEl.nextSibling)
+      else rail.appendChild(b)
+    }
     // 空壳隐藏：子块搬空后容器自身（.appsmg-editor__after-area 自带盒样式）不再在
     // 编辑区占位；Vue 往 display:none 的容器里重建子块不受影响，observer 照常重搬
     sections.style.setProperty('display', 'none', 'important')
@@ -939,6 +946,7 @@ export function createSidePanel(): PanelRefs {
       newRail.style.cssText = 'width:100%;margin-top:10px;background:#fff;border:1px solid #ececec;border-radius:4px;padding:12px;box-sizing:border-box;'
       // head：「公众号原生配置」+ 三叶草 SVG icon（2026-10-16 用户提供）
       const railHead = document.createElement('div')
+      railHead.id = 'expubgo-config-rail-head'
       railHead.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 2px 10px;border-bottom:1px solid #f0f0f0;margin-bottom:10px;'
       const railIcon = document.createElement('span')
       railIcon.style.cssText = 'flex:none;display:inline-flex;width:16px;height:16px;'
