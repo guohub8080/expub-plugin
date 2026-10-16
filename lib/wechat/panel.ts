@@ -43,6 +43,7 @@ import {
   STORAGE_KEY_PENDING,
   RENDER_ERROR_EVENT,
   CONSOLE_TAP_EVENT,
+  BATCH_FLOW_EVENT,
   type PendingInject,
 } from '@lib/messages'
 import {
@@ -850,8 +851,17 @@ export function createSidePanel(): PanelRefs {
       + ' 块数=' + defaultTo(area?.children.length, -1)
       + ' 标题「' + defaultTo(title?.value, '').slice(0, 16) + '」'
       + ' 编辑器面板=' + (document.querySelector('#editor_pannel') != null ? '在' : '无'))
-    unstowForNativeFlow('渲染报错抢救', 15000)
+    unstowForNativeFlow('渲染报错抢救', 6000)
   }
+  // 批次弹窗流程信号（page-bridge 嗅探 console 广播，生产也生效）——先软还原
+  // + 延长静默保持。16:10 实测信号**先于 onOk 渲染 70-200ms**（14.000 信号 →
+  // 14.072 渲染），同步链路（console 包装→CustomEvent→本监听→软还原）个位
+  // 数毫秒，竞速可胜——崩塌应在事前被拦下，而不是崩后抢救
+  document.addEventListener(BATCH_FLOW_EVENT, () => {
+    logRail('批次弹窗信号（console 嗅探）→ 先还原 + 延长保持 8s')
+    nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 8000)
+    unstowForNativeFlow('批次弹窗信号', 8000)
+  })
   window.addEventListener('error', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
     recentErrors.push(line)

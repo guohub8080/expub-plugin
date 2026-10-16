@@ -36,6 +36,7 @@ import {
   COVER_UPDATED_EVENT,
   RENDER_ERROR_EVENT,
   CONSOLE_TAP_EVENT,
+  BATCH_FLOW_EVENT,
   type MpInvokeRequest,
   type MpResult,
   type MpApiName,
@@ -290,26 +291,34 @@ export default defineContentScript({
     window.addEventListener('error', (ev) => { forwardRenderError('error', String(ev.message)) })
     window.addEventListener('unhandledrejection', (ev) => { forwardRenderError('reject', String(ev.reason)) })
 
-    // ── dev 专属 console 采集（2026-10-16 用户需求：面板 dev 按钮「复制全部
-    // console」）──主世界包装 console 方法逐条转发；包装必须透传原始调用且
-    // 自身绝不过载页面（try 兜底 + 限长）。生产构建整段消除
-    if (import.meta.env.DEV) {
-      const fmtArg = (a: unknown): string => {
-        if (isString(a)) return a
-        if (a instanceof Error) return defaultTo(a.stack, String(a))
-        try { return defaultTo(JSON.stringify(a), String(a)) } catch { return String(a) }
-      }
-      for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
-        const orig = console[level].bind(console)
-        console[level] = (...args: unknown[]) => {
+    // ── console 包装（生产嗅探 + dev 采集二合一，2026-10-16）──
+    // 生产：批次弹窗流程是**无头**的（itemShowType:0 无可视 DOM，DOM 级探测
+    // 全部失明），唯一痕迹是 __editor_batch_dialogs__ 的 console 日志，且
+    // **先于 onOk 渲染 70-200ms**（16:10 日志实锤：14.000 信号 → 14.072 渲染
+    // 崩）——嗅探命中即广播 BATCH_FLOW_EVENT，隔离世界先软还原，竞速可胜。
+    // dev：另发 CONSOLE_TAP 采集（面板「复制全部 console」）。包装必须透传
+    // 原始调用且自身绝不过载页面（try 兜底 + 限长）
+    const fmtArg = (a: unknown): string => {
+      if (isString(a)) return a
+      if (a instanceof Error) return defaultTo(a.stack, String(a))
+      try { return defaultTo(JSON.stringify(a), String(a)) } catch { return String(a) }
+    }
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      const orig = console[level].bind(console)
+      console[level] = (...args: unknown[]) => {
+        const first = args[0]
+        if (isString(first) && first.includes('__editor_batch_dialogs__')) {
+          try { document.dispatchEvent(new CustomEvent(BATCH_FLOW_EVENT, { detail: '{}' })) } catch { /* 尽力而为 */ }
+        }
+        if (import.meta.env.DEV) {
           try {
             const text = args.slice(0, 6).map(fmtArg).join(' ').slice(0, 500)
             document.dispatchEvent(new CustomEvent(CONSOLE_TAP_EVENT, {
               detail: JSON.stringify({ level, text }),
             }))
           } catch { /* 采集失败不影响页面 */ }
-          orig(...args)
         }
+        orig(...args)
       }
     }
 
@@ -331,12 +340,25 @@ export default defineContentScript({
         } catch { /* 尽力而为 */ }
       }
       const RELEVANT = /icon|tip|claim|source|origined/i
+      // 空集探针限速：500ms 一条（querySelectorAll 空集在页面上很常见）
+      let lastProbeTapAt = 0
+      const maybeTap = (label: string) => {
+        if (Date.now() - lastProbeTapAt < 500) return
+        lastProbeTapAt = Date.now()
+        tapProbe(label)
+      }
       const rawDocQS = Document.prototype.querySelector
       Document.prototype.querySelector = function (this: Document, sel: string) {
         const r = rawDocQS.call(this, sel)
         if (r == null && RELEVANT.test(sel)) tapProbe('[探针·空查询] ' + sel)
         return r
       } as typeof rawDocQS
+      const rawDocQSA = Document.prototype.querySelectorAll
+      Document.prototype.querySelectorAll = function (this: Document, sel: string) {
+        const r = rawDocQSA.call(this, sel)
+        if (r.length === 0 && RELEVANT.test(sel)) maybeTap('[探针·空集] ' + sel)
+        return r
+      } as typeof rawDocQSA
       const rawElQS = Element.prototype.querySelector
       Element.prototype.querySelector = function (this: Element, sel: string) {
         const r = rawElQS.call(this, sel)
@@ -345,6 +367,14 @@ export default defineContentScript({
         }
         return r
       } as typeof rawElQS
+      const rawElQSA = Element.prototype.querySelectorAll
+      Element.prototype.querySelectorAll = function (this: Element, sel: string) {
+        const r = rawElQSA.call(this, sel)
+        if (r.length === 0 && RELEVANT.test(sel)) {
+          maybeTap('[探针·空集·元素域] ' + sel + ' @ ' + (this.id || [...this.classList].slice(0, 2).join('.') || this.tagName))
+        }
+        return r
+      } as typeof rawElQSA
       const rawGCS = window.getComputedStyle.bind(window)
       window.getComputedStyle = ((el: Element, pseudoElt?: string | null) => {
         if (el == null) tapProbe('[探针·getComputedStyle 空参]')

@@ -145,6 +145,12 @@ export const RENDER_ERROR_EVENT = 'expubgo-render-error'
     逐条转发，detail 为 JSON {level, text}。仅 import.meta.env.DEV 下包装，
     生产构建整段消除 */
 export const CONSOLE_TAP_EVENT = 'expubgo-console-tap'
+/** 批次弹窗流程信号（2026-10-16，生产也生效）：批次弹窗（新建/切换）是
+    **无头**的——itemShowType:0 无可视 DOM，一切 DOM 级探测失明；唯一痕迹
+    是 `__editor_batch_dialogs__: dialog has displayed` 的 console 日志，且
+    **先于 onOk 渲染 70-200ms**（16:10 日志实测）。page-bridge 嗅探 console
+    命中即广播本事件（无载荷），隔离世界据此先软还原 + 延长静默保持 */
+export const BATCH_FLOW_EVENT = 'expubgo-batch-flow'
 
 export interface CoverQuery {
   requestId: string
