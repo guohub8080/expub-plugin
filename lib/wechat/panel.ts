@@ -1078,6 +1078,31 @@ export function createSidePanel(): PanelRefs {
         const cells = [...coverRowProbe.children].map((c) => Math.round(c.getBoundingClientRect().height))
         rows.push('封面行: top=' + Math.round(cRow.top) + ' h=' + Math.round(cRow.height) + ' 两格高=[' + cells.join(',') + ']（等高验证）')
       }
+      // 文字相对分割线的偏心量（2026-10-16 用户需求：视觉是否垂直居中）——线到文字顶
+      // dTop、文字底到下一行线 dBot，两值相等 = 居中
+      rows.push('--- 行内偏心测量（线→字顶 dTop / 字底→下行线 dBot）---')
+      const visibleRows = [...rowsList].filter((el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0)
+      visibleRows.forEach((el, vi) => {
+        const r = el.getBoundingClientRect()
+        const cs4 = getComputedStyle(el)
+        const borderTop = Number.parseFloat(cs4.borderTopWidth)
+        const padTop = Number.parseFloat(cs4.paddingTop)
+        const dTop = Math.round(borderTop + padTop)
+        const label = defaultTo(el.textContent?.trim().slice(0, 6), '')
+        // 下一可见行的线位置 − 本行底 = dBot
+        const next = visibleRows[vi + 1]
+        const dBot = next != null ? Math.round(next.getBoundingClientRect().top - r.bottom - Number.parseFloat(getComputedStyle(next).borderTopWidth)) : -1
+        rows.push('  「' + label + '」 h=' + Math.round(r.height) + ' dTop=' + dTop + ' dBot=' + dBot + (dTop === dBot ? ' ✓' : ' ✗'))
+      })
+      // checkbox 系右对齐验证（2026-10-16 用户需求）——行的右缘 vs 挂栏右缘
+      const railRight = railRect.right
+      rows.push('--- 右对齐验证（行右缘 vs 挂栏右缘 ' + Math.round(railRight) + '）---')
+      visibleRows.forEach((el) => {
+        const r = el.getBoundingClientRect()
+        const label = defaultTo(el.textContent?.trim().slice(0, 6), '')
+        const gap = Math.round(railRight - r.right)
+        rows.push('  「' + label + '」 right=' + Math.round(r.right) + ' gap=' + gap + (gap >= 0 && gap <= 16 ? ' ✓' : ' ✗ 异常'))
+      })
     }
     const report = (label: string, el: Element | null) => {
       if (el == null) { rows.push(label + ': 未找到'); return }
