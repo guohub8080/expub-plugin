@@ -817,7 +817,11 @@ export function createSidePanel(): PanelRefs {
   // window 错误环形缓冲区（捕获微信 JS 因 DOM 搬家而炸的报错）
   const recentErrors: string[] = []
   window.addEventListener('error', (ev) => {
-    recentErrors.push(new Date().toISOString().slice(11, 23) + ' ' + String(ev.message).slice(0, 120))
+    recentErrors.push(new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120))
+    if (recentErrors.length > 10) recentErrors.shift()
+  })
+  window.addEventListener('unhandledrejection', (ev) => {
+    recentErrors.push(new Date().toISOString().slice(11, 23) + ' [reject] ' + String(ev.reason).slice(0, 120))
     if (recentErrors.length > 10) recentErrors.shift()
   })
   void browser.storage.local.get('expubgoRailLog').then(() => void 0) // noop 占位防 tree-shake
@@ -885,9 +889,26 @@ export function createSidePanel(): PanelRefs {
   const applyConfigRail = () => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
+    // 配置区总容器（用户贴 DOM 实锤）：#article_setting_area——但**封面和摘要区
+    // (#js_cover_description_area) 保留在编辑器原位不搬**（2026-10-16 定案：微信的
+    // 封面选择器/裁剪弹窗依赖 DOM 上下文，搬走后点确定静默失败——零报错实锤）。
+    // 只搬纯设置行：视频号封面之后的所有兄弟块（位置/原创/赞赏/留言/合集等）
     const sections = document.getElementById('article_setting_area')
     if (sections == null) return
-    const incoming = [...sections.children]
+    // 找到第一个要搬的块：跳过封面和摘要区，从它的下一个兄弟开始
+    const coverGroup = document.getElementById('js_cover_description_area')
+    if (coverGroup == null) return
+    let firstToMove: Element | null = coverGroup.nextElementSibling
+    // 跳过隐藏的视频号封面组（跟封面相关，也不搬）
+    while (firstToMove != null && (firstToMove.id === 'js_special_video_cover_edit' || firstToMove.id === 'js_finder_video_cover_edit_finder')) {
+      firstToMove = firstToMove.nextElementSibling
+    }
+    if (firstToMove == null) return
+    // 收集从 firstToMove 到末尾的所有块
+    const incoming: Element[] = []
+    for (let el: Element | null = firstToMove; el != null; el = el.nextElementSibling) {
+      incoming.push(el)
+    }
     if (incoming.length === 0) return
     logRail('搬 ' + incoming.length + ' 块')
     // 换文章/新建时 Vue 会整个替换 #article_setting_area——检测到节点变更时
@@ -901,16 +922,20 @@ export function createSidePanel(): PanelRefs {
       if (old.id !== 'expubgo-config-rail-head') old.remove()
     }
     for (const b of incoming) rail.appendChild(b)
-    // 空壳隐藏：子块搬空后容器自身不再在编辑区占位。⚠ Vue 会剥 inline display:none
-    //（inline 是它的领地），且 attributes:style 观察器 + 200ms 重写 = 拉锯战卡死——
-    // 改用 ID 精确样式表规则（Vue 不管样式表，零污染、零拉锯）。开关关闭时移除此规则
+    // 空壳隐藏改为「仅隐藏已搬走的设置块」——封面和摘要区留在原位要可见。⚠ Vue 会剥
+    // inline display:none，改用 ID 精确样式表规则（零拉锯）。这里用一个 class 标记已搬
+    // 的块，样式表只对这个 class 生效
     let shellStyle = document.getElementById('expubgo-hide-shell')
     if (shellStyle == null) {
       shellStyle = document.createElement('style')
       shellStyle.id = 'expubgo-hide-shell'
       document.head.appendChild(shellStyle)
     }
-    shellStyle.textContent = '#article_setting_area{display:none!important}'
+    shellStyle.textContent = '.expubgo-stowed{display:none!important}'
+    // 给已搬走的块打标
+    for (const b of incoming) {
+      if (b instanceof HTMLElement) b.classList.add('expubgo-stowed')
+    }
     // 封面行：统一配方（原生位/收纳位同观感），由 applyCoverRow 承载
     applyCoverRow()
     // 换文章/新建时 #js_cover_area 是新节点——cover.ts 的观察器还盯着旧的，重调
@@ -1041,9 +1066,9 @@ export function createSidePanel(): PanelRefs {
     } else if (!on && rail != null) {
       configObserver?.disconnect()
       configObserver = null
-      // 移除空壳隐藏样式表规则
       document.getElementById('expubgo-hide-shell')?.remove()
-      configHomeEl?.style.removeProperty('display')
+      // 移除搬走标记
+      document.querySelectorAll('.expubgo-stowed').forEach((el) => el.classList.remove('expubgo-stowed'))
       {
         // 副标题区放回 content_main 原生位置
         const descBack = document.getElementById('js_description_area')
@@ -1418,7 +1443,7 @@ export function createSidePanel(): PanelRefs {
         p = p.parentElement; depth++
       }
     }
-    console.clear()
+    // 不 clear（2026-10-16 用户定则：clear 会擦掉微信自己的报错线索）
     console.info('[ExPubGo-Plugin][布局诊断]\n' + rows.join('\n'))
   }
   thirdView.appendChild(btnDiag)
