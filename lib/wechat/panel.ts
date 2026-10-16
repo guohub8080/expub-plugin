@@ -422,6 +422,11 @@ export function createSidePanel(): PanelRefs {
       compensated = Math.round(desiredLeft - after)
       el.style.setProperty('margin-left', Math.max(0, ml + compensated) + 'px', 'important')
     }
+    // 宽度守卫期望值落笔（flow 态）：外部改写检测的比对基准
+    if (el.id === 'editor_pannel') {
+      widthExpected.ml = Math.max(0, ml + compensated) + 'px'
+      widthExpected.w = w + 'px'
+    }
     // 埋点（2026-10-16 用户需求：开关两种状态机理对照）：区间→目标宽→基准
     // →margin→落点→补偿，一次居中的全部数字
     logDebug('宽度', (el.id || el.className.split(' ')[0] || el.tagName)
@@ -1340,6 +1345,28 @@ export function createSidePanel(): PanelRefs {
   })
   thirdView.appendChild(fluidToggle.row)
   const editorWidthActive = () => fluidToggle.cb.checked
+  // 宽度守卫观察器（2026-10-16 诊断实锤漂移：apply 落点 639 正确，数秒后
+  // 诊断量到 left=825、inline ml 177→586 被外部改写，期间无新的 apply——
+  // 微信自身布局 JS 会重写 #editor_pannel 内联样式。守卫：盯 style 属性，
+  // ml/w 偏离我们写入的期望值即记改写现场并去抖重打；自己写的同值跳过，
+  // 不自激。widthExpected 由 centerInPostSideZone（flow 态）落笔时更新）
+  let widthGuard: MutationObserver | null = null
+  const widthExpected = { ml: '', w: '' }
+  const debouncedReapplyWidth = debounce(() => { if (editorWidthActive()) applyEditorFluid() }, 150)
+  const startWidthGuard = () => {
+    const pannel = document.querySelector<HTMLElement>('#editor_pannel')
+    if (pannel == null) return
+    if (widthGuard != null) widthGuard.disconnect()
+    widthGuard = new MutationObserver(() => {
+      const curMl = pannel.style.marginLeft
+      const curW = pannel.style.width
+      if (curMl === widthExpected.ml && curW === widthExpected.w) return
+      logRail('宽度被外部改写: ml ' + widthExpected.ml + '→' + defaultTo(curMl, '无') + ' w ' + widthExpected.w + '→' + defaultTo(curW, '无') + '，重打')
+      debouncedReapplyWidth()
+    })
+    widthGuard.observe(pannel, { attributes: true, attributeFilter: ['style'] })
+  }
+  const stopWidthGuard = () => { widthGuard?.disconnect(); widthGuard = null }
   const revertBottomBar = () => {
     const bottom = document.querySelector<HTMLElement>('#bottom_main')
     for (const prop of ['left', 'right', 'width', 'max-width', 'min-width', 'margin-left', 'margin-right']) {
@@ -1361,12 +1388,15 @@ export function createSidePanel(): PanelRefs {
     maxWSlider.style.cursor = active ? 'pointer' : 'not-allowed'
     if (active) {
       applyEditorFluid()
+      startWidthGuard()
     } else if (headerToggle.cb.checked) {
       // 新版顶栏仍开：结构修正保留，宽度回原生 768 auto 居中
       applyEditorFluidLegacy()
+      stopWidthGuard()
       revertBottomBar()
     } else {
       revertEditorFluid()
+      stopWidthGuard()
       revertBottomBar()
     }
   }
