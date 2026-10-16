@@ -1180,7 +1180,21 @@ export function createSidePanel(): PanelRefs {
   // 全家桶子串是唯一不猜具体类名的兜法）；getClientRects 为空 = 无布局盒
   // （自身或祖先 display:none）；不用 offsetParent——fixed 元素它恒为 null
   const DIALOG_SEL = '[role=dialog], [class*="dialog" i], [class*="modal" i]'
-  const isDialogVisible = (el: Element): boolean => el instanceof HTMLElement && el.getClientRects().length > 0
+  // 弹窗可见判定（2026-10-16 四版）：子串匹配会误命中**按钮级**元素——弹窗
+  // 普查实锤：编辑器工具栏「图片」按钮 pop-opr__button.js_imagedialog 的
+  // class 含 dialog 且常年可见，导致弹窗判定恒真：收纳刚完成 300ms 就被
+  // 守卫「检测到弹窗」还原，对账又被永久堵死，用户陷入开关拉锯。弹窗是
+  // **大面积容器**：交互叶元素直接排除 + 尺寸门槛双保险；
+  // getClientRects 为空 = 无布局盒（自身或祖先 display:none）；
+  // 不用 offsetParent——fixed 元素它恒为 null
+  const isDialogVisible = (el: Element): boolean => {
+    if (!(el instanceof HTMLElement)) return false
+    if (el.getClientRects().length === 0) return false
+    const tag = el.tagName
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SPAN' || tag === 'I' || tag === 'SVG') return false
+    const r = el.getBoundingClientRect()
+    return r.width >= 240 && r.height >= 120
+  }
   const hasOpenDialog = (): boolean => {
     for (const el of document.querySelectorAll(DIALOG_SEL)) {
       if (isDialogVisible(el)) return true
@@ -1218,8 +1232,10 @@ export function createSidePanel(): PanelRefs {
     const target = ev.target instanceof HTMLElement ? ev.target : null
     if (target == null) return
     // 封面选择器点击优先判定（挂栏内的也算）——微信封面弹窗点确定靠 DOM
-    // 遍历找封面区，收纳位找不到就静默失败
-    const isCoverFlow = target.closest(COVER_RESTORE_SEL) != null
+    // 遍历找封面区，收纳位找不到就静默失败。⚠ 必须限定在封面组内：
+    // .js_imagedialog 等类名在编辑器工具栏（pop-opr「图片」按钮）同名复用，
+    // 不限定则点工具栏图片按钮也会误触发还原（2026-10-16 弹窗普查连带发现）
+    const isCoverFlow = target.closest('#js_cover_description_area') != null && target.closest(COVER_RESTORE_SEL) != null
     // 侧栏（新建/切文章卡片——新建入口可能挂在文章列表外的侧栏头部，按
     // 外层容器 #js_mp_sidemenu 兜住）：插件面板与挂栏自己也挂在这个容器
     // 里，它们的点击不是「原生流程」，排除
