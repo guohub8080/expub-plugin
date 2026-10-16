@@ -856,15 +856,11 @@ export function createSidePanel(): PanelRefs {
       configHomeEl = sections
       configHomeNext = sections.lastElementChild != null ? sections.lastElementChild.nextSibling : null
     }
-    // 清旧副本但跳过 head（railHead 常驻，块在 head 之后追加）
+    // 清旧副本但跳过 head（railHead 常驻，块 append 到 head 之后保持原始顺序）
     for (const old of [...rail.children]) {
       if (old.id !== 'expubgo-config-rail-head') old.remove()
     }
-    const headEl = document.getElementById('expubgo-config-rail-head')
-    for (const b of incoming) {
-      if (headEl != null) rail.insertBefore(b, headEl.nextSibling)
-      else rail.appendChild(b)
-    }
+    for (const b of incoming) rail.appendChild(b)
     // 空壳隐藏：子块搬空后容器自身（.appsmg-editor__after-area 自带盒样式）不再在
     // 编辑区占位；Vue 往 display:none 的容器里重建子块不受影响，observer 照常重搬
     sections.style.setProperty('display', 'none', 'important')
@@ -947,7 +943,7 @@ export function createSidePanel(): PanelRefs {
       // head：「公众号原生配置」+ 三叶草 SVG icon（2026-10-16 用户提供）
       const railHead = document.createElement('div')
       railHead.id = 'expubgo-config-rail-head'
-      railHead.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 2px 10px;border-bottom:1px solid #f0f0f0;margin-bottom:10px;'
+      railHead.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 2px 10px;'
       const railIcon = document.createElement('span')
       railIcon.style.cssText = 'flex:none;display:inline-flex;width:16px;height:16px;'
       railIcon.innerHTML = `<svg t="1792113412884" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><path d="M250.368 549.888c-2.56-3.072 4.096-21.504 5.12-24.576 5.632-22.016 12.8-43.52 22.016-64 29.696-67.584 76.8-126.976 135.68-172.032C537.6 193.536 706.048 169.984 851.456 230.4c-3.072-1.024-7.68-13.824-9.216-16.384-9.216-14.848-18.944-28.672-30.208-41.984-34.816-42.496-77.824-78.848-126.464-104.448-119.808-61.952-263.68-53.76-374.272 24.064-67.072 47.104-119.808 121.856-134.656 202.752-11.776 65.024 3.584 134.144 33.28 192.512 11.264 22.528 25.088 43.52 40.448 62.976z" fill="#00CC7D"/><path d="M559.616 305.664c12.288-5.12 51.2 15.36 61.44 19.968 48.64 20.992 92.16 52.736 127.488 91.648 102.4 112.128 134.656 278.016 72.192 417.792-9.216 20.48-20.48 40.448-33.28 58.88-7.168 10.24-14.336 19.968-22.528 29.184-4.608 5.632-17.92 25.6-24.576 26.624 68.096-11.776 135.168-55.296 181.248-104.96 117.76-125.44 140.288-321.024 27.136-457.216-4.608-5.12-9.216-10.752-13.824-15.36-95.744-100.352-249.856-120.32-375.296-66.56z" fill="#00CC7D"/><path d="M92.16 363.52s-10.24 210.432 223.232 366.08c0 0 22.528 5.12 16.384 31.232l-13.824 72.704s-7.68 33.792 25.088 16.384l81.408-53.76s16.384-17.408 50.176-10.24c0 0 176.64 30.208 293.376-72.704-2.048 1.536-2.048 13.312-2.56 15.872-3.072 14.336-6.656 28.16-11.264 41.984-14.848 43.52-36.864 84.48-67.584 118.784-107.52 122.368-291.84 126.464-437.76 82.944-103.424-31.232-195.584-103.424-230.4-207.872C-5.12 694.784-5.12 618.496 15.36 547.328c8.704-30.72 16.896-60.928 28.672-90.624 6.656-16.384 13.824-32.768 22.016-48.64 4.608-10.24 26.112-34.816 26.112-44.544z" fill="#00CC7D"/></svg>`
