@@ -1231,14 +1231,17 @@ export function createSidePanel(): PanelRefs {
   const configToggle = mkToggleRow('配置收纳', '把文章配置块收进面板正下方、与面板同宽的框（内容原生，封面行 2.35+1:1 等高并排），关闭即原样归位', toggleConfigRail)
   thirdView.appendChild(configToggle.row)
   const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
-  // 编辑器宽度滑动条（2026-10-16 用户需求·范围终版 300–650）：调节编辑卡 max-width——
+  // 编辑器宽度滑动条（2026-10-16 范围 300–730、步进 10）：调节编辑卡 max-width——
   // 拖动即时生效、松手持久化；仅在「顶栏优化」开启时作用（原生态不碰）。
+  // ⚠ 步进必须与 (max−min) 整除：旧版 300–650/step8 时 43.75 不整除，刻度
+  // 永远落不到 650、最高 644（用户实锤「为什么最大是 644」）——730−300=430
+  // 恰被 10 整除，滑到头精确 730。
   // editorMaxW 在 applyEditorFluid 里消费（调用时序晚于本初始化，TDZ 安全）
   const EDITOR_MAXW_KEY = 'expubgoEditorMaxW'
   const maxWLabel = document.createElement('span')
-  maxWLabel.textContent = '650px'
+  maxWLabel.textContent = '730px'
   maxWLabel.style.cssText = 'flex:none;min-width:44px;text-align:right;color:#666;font-size:12px;'
-  let editorMaxW = 650
+  let editorMaxW = 730
   const setEditorMaxW = (px: number, persist: boolean) => {
     editorMaxW = px
     maxWLabel.textContent = px + 'px'
@@ -1253,9 +1256,9 @@ export function createSidePanel(): PanelRefs {
   const maxWSlider = document.createElement('input')
   maxWSlider.type = 'range'
   maxWSlider.min = '300'
-  maxWSlider.max = '650'
-  maxWSlider.step = '8'
-  maxWSlider.value = '650'
+  maxWSlider.max = '730'
+  maxWSlider.step = '10'
+  maxWSlider.value = '730'
   maxWSlider.style.cssText = 'flex:1;height:16px;cursor:pointer;accent-color:#1565C0;margin:0;'
   maxWSlider.addEventListener('input', () => { setEditorMaxW(Number(maxWSlider.value), false) })
   maxWSlider.addEventListener('change', () => { setEditorMaxW(Number(maxWSlider.value), true) })
@@ -1265,7 +1268,7 @@ export function createSidePanel(): PanelRefs {
   thirdView.appendChild(sliderRow)
   void browser.storage.local.get(EDITOR_MAXW_KEY).then((stored) => {
     const saved = Number(stored[EDITOR_MAXW_KEY])
-    if (saved >= 300 && saved <= 650) {
+    if (saved >= 300 && saved <= 730) {
       maxWSlider.value = String(saved)
       setEditorMaxW(saved, false)
     }
