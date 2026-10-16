@@ -819,8 +819,12 @@ export function createSidePanel(): PanelRefs {
       coverGroup.insertBefore(row, coverContent)
     }
     row.style.cssText = 'display:flex;gap:10px;width:100%;'
-    row.appendChild(coverContent)
-    row.appendChild(preview)
+    // 幂等守卫：两元素已在正确位置时跳过 appendChild——append 会换位触发自身
+    // observer 成微任务风暴（2026-10-16 卡死事故·二）
+    if (row.children[0] !== coverContent || row.children[1] !== preview) {
+      row.appendChild(coverContent)
+      row.appendChild(preview)
+    }
     coverContent.style.setProperty('flex', '1 1 auto', 'important')
     coverContent.style.setProperty('min-width', '0', 'important')
     preview.style.setProperty('flex-shrink', '0', 'important')
@@ -1076,7 +1080,8 @@ export function createSidePanel(): PanelRefs {
         clearInterval(coverRowTimer)
         const railHost = document.getElementById(CONFIG_RAIL_ID) || document.getElementById('js_side_article_list')
         if (railHost != null) {
-          new MutationObserver(() => { applyCoverRow() }).observe(railHost, { childList: true, subtree: true })
+          const debouncedCoverRow = debounce(applyCoverRow, 200)
+          new MutationObserver(() => { debouncedCoverRow() }).observe(railHost, { childList: true, subtree: true })
         }
       }
     }, 500)
