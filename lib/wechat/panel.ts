@@ -968,11 +968,12 @@ export function createSidePanel(): PanelRefs {
       applyConfigRail()
       const debouncedApplyConfig = debounce(applyConfigRail, 200)
       configObserver = new MutationObserver(() => { debouncedApplyConfig() })
-      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点——观察它的父容器
-      // 而不是它本身，节点被换时也能触发重搬 + 重新隐藏空壳
+      // 换文章/新建文章时 Vue 会整个替换 #article_setting_area 节点 AND 会剥掉我们的
+      // inline display:none（虚拟 DOM 补丁认为该节点不该有此样式）——观察父容器子树
+      // 的 childList（节点增删）+ attributes/style（Vue 剥样式时也能触发重隐藏）
       const sectionsHost = document.getElementById('article_setting_area')
       const hostParent = sectionsHost?.parentElement
-      if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true })
+      if (hostParent != null) configObserver.observe(hostParent, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
       else if (sectionsHost != null) configObserver.observe(sectionsHost, { childList: true })
     } else if (!on && rail != null) {
       configObserver?.disconnect()
