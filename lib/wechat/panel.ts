@@ -988,9 +988,13 @@ export function createSidePanel(): PanelRefs {
     }
     // 容器原生 padding-top:40px（微信给编辑器原生位的上间距，诊断 v8 实锤：
     // head 底 713 → 封面组顶 754，41px 几乎全是它）——挂栏内归零，否则叠在
-    // rail head 下面成大空隙；上下都归零（还原时撤）
+    // rail head 下面成大空隙；上下都归零（还原时撤）。原生 border-top 同理
+    // 是微信给原生位的分隔细线（2026-10-16 用户：head 下的细线去除），一并
+    // 挂栏内去线、还原时恢复
     sections.style.setProperty('padding-top', '0', 'important')
     sections.style.setProperty('padding-bottom', '0', 'important')
+    sections.style.setProperty('border-top', 'none', 'important')
+    sections.style.setProperty('border-bottom', 'none', 'important')
     // 软还原期的高度快照解除（框里又有真内容了）
     rail.style.removeProperty('min-height')
     if (import.meta.env.DEV) {
@@ -1122,17 +1126,20 @@ export function createSidePanel(): PanelRefs {
         if (coverContentBack != null) coverContentBack.appendChild(descBack)
       }
     }
-    // 还原纵向节奏的行内样式（挂栏内加的全部撤掉）
+    // 还原纵向节奏的行内样式（挂栏内加的全部撤掉；border 一并撤——收纳时
+    // 容器系的 border-top/bottom 也被置 none，漏撤会让原生位少线）
     for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')) {
-      for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right']) el.style.removeProperty(prop)
+      for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right', 'border-top', 'border-bottom']) el.style.removeProperty(prop)
     }
     for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
       for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
     }
     document.getElementById('js_description_area')?.style.removeProperty('margin-top')
-    // 容器原生 padding（挂栏内归零的那对）撤掉，回原生位恢复微信自己的间距
+    // 容器原生 padding/border（挂栏内归零的那批）撤掉，回原生位恢复微信自己的
     sections.style.removeProperty('padding-top')
     sections.style.removeProperty('padding-bottom')
+    sections.style.removeProperty('border-top')
+    sections.style.removeProperty('border-bottom')
     // 容器回原位：原生父层 + 原生前兄弟锚点。父层断链 = 容器已被 Vue 换新
     //（旧容器随 rail 清除或由 applyConfigRail 弃，新容器本来就在原生位）
     if (configHomeParent != null && configHomeParent.isConnected) {
