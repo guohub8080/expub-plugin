@@ -327,8 +327,16 @@ export default defineContentScript({
       const orig = console[level].bind(console)
       console[level] = (...args: unknown[]) => {
         const first = args[0]
-        if (isString(first) && first.includes('__editor_batch_dialogs__')) {
-          try { document.dispatchEvent(new CustomEvent(BATCH_FLOW_EVENT, { detail: '{}' })) } catch { /* 尽力而为 */ }
+        if (isString(first)) {
+          // 流程信号：display = 批次弹窗现身（onOk 渲染前 70-200ms，先还原
+          // 竞速）；settle = setHistory（切换渲染落定，提前解除保持——否则
+          // 「微信流程进行中」提示要干等 8s，2026-10-16 用户嫌久）
+          let kind = ''
+          if (first.includes('__editor_batch_dialogs__')) kind = 'display'
+          else if (first.includes('setHistory')) kind = 'settle'
+          if (kind !== '') {
+            try { document.dispatchEvent(new CustomEvent(BATCH_FLOW_EVENT, { detail: JSON.stringify({ kind }) })) } catch { /* 尽力而为 */ }
+          }
         }
         if (import.meta.env.DEV) {
           try {

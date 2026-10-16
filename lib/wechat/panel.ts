@@ -852,14 +852,23 @@ export function createSidePanel(): PanelRefs {
       + ' 块数=' + defaultTo(area?.children.length, -1)
       + ' 标题「' + defaultTo(title?.value, '').slice(0, 16) + '」'
       + ' 编辑器面板=' + (document.querySelector('#editor_pannel') != null ? '在' : '无'))
-    unstowForNativeFlow('渲染报错抢救', 6000)
+    unstowForNativeFlow('渲染报错抢救', 4000)
   }
-  // 批次弹窗流程信号（page-bridge 嗅探 console 广播，生产也生效）——先软还原
-  // + 延长静默保持。16:10 实测信号**先于 onOk 渲染 70-200ms**（14.000 信号 →
-  // 14.072 渲染），同步链路（console 包装→CustomEvent→本监听→软还原）个位
-  // 数毫秒，竞速可胜——崩塌应在事前被拦下，而不是崩后抢救
-  document.addEventListener(BATCH_FLOW_EVENT, () => {
-    logRail('批次弹窗信号（console 嗅探）→ 先还原 + 延长保持 8s')
+  // 批次弹窗流程信号（page-bridge 嗅探 console 广播，生产也生效）。display：
+  // 弹窗现身，**先于 onOk 渲染 70-200ms**（16:10 实测），同步链路个位数毫秒
+  // ——竞速可胜，崩塌应在事前被拦下；保持延长 8s（弹窗内发呆时诚实等待）。
+  // settle（setHistory）：切换渲染**落定**——剩余保持砍到 1.2s，确认后约 2s
+  // 内容即回（2026-10-16 用户嫌 8s 干等太久）；安全性不变：后续若有渲染，
+  // 其 display 信号仍会提前还原
+  document.addEventListener(BATCH_FLOW_EVENT, (event) => {
+    let payload: { kind?: string } | undefined
+    try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+    if (payload?.kind === 'settle') {
+      if (nativeHoldUntil > Date.now()) logRail('流程落定信号（setHistory）→ 提前解除保持')
+      nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 1200)
+      return
+    }
+    logRail('批次弹窗信号（display）→ 先还原 + 保持 8s')
     nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 8000)
     unstowForNativeFlow('批次弹窗信号', 8000)
   })
@@ -1126,9 +1135,9 @@ export function createSidePanel(): PanelRefs {
   // 恢复时 applyConfigRail 清 minHeight（提示行被既有清场循环顺带删）。
   // 观察器照旧断开——微信流程中途的容器突变不能经观察器抢收回块。
   // holdMs：还原后的**静默保持**（批次弹窗不可探测，纯静默窗防中途抢收的
-  // 保底加长版——普通流程 6s、崩塌抢救 15s，16:01 日志实锤 2.5s 不够：
-  // 抢救后 3.4s 重新收纳、6s 后链继续又崩）
-  const unstowForNativeFlow = (reason: string, holdMs = 6000) => {
+  // 保底加长版——普通流程/崩塌抢救 4s；display 信号可延长、settle 信号可
+  // 提前解除，2026-10-16 用户嫌干等太久定则：宁可多一次先还原竞速，不久等）
+  const unstowForNativeFlow = (reason: string, holdMs = 4000) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
     if (document.getElementById(RAIL_HINT_ID) != null) return // 已是软还原态
