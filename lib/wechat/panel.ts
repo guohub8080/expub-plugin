@@ -875,17 +875,23 @@ export function createSidePanel(): PanelRefs {
       el.style.setProperty('margin-bottom', '0', 'important')
       el.style.setProperty('padding-bottom', '10px', 'important')
     })
-    // checkbox 系行内右对齐（2026-10-16 用户实测：合集/原文链接等行右值不贴右缘，
-    // origined 系原生 flex space-between 没问题；checkbox 系的 allow_click_opr 需要
-    // margin-left:auto 推到右端）
-    for (const opr of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .allow_click_opr')) {
-      opr.style.setProperty('margin-left', 'auto', 'important')
-    }
+    // checkbox 系行内右对齐（2026-10-16 用户定则：结构性对齐、不用像素计算——内容变
+    // 化自适应）：label 转 flex 全宽，值容器 margin-left:auto 推到行尾，同时清掉内件
+    // （icon、值 span）的原生 margin/padding 防微缩进
     for (const lbl of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .frm_checkbox_label')) {
       lbl.style.setProperty('display', 'flex', 'important')
       lbl.style.setProperty('align-items', 'center', 'important')
       lbl.style.setProperty('width', '100%', 'important')
       lbl.style.setProperty('box-sizing', 'border-box', 'important')
+    }
+    for (const opr of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .allow_click_opr')) {
+      opr.style.setProperty('margin-left', 'auto', 'important')
+      opr.style.setProperty('margin-right', '0', 'important')
+      opr.style.setProperty('padding-right', '0', 'important')
+    }
+    for (const icn of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .read-more__icon__more')) {
+      icn.style.setProperty('margin-right', '0', 'important')
+      icn.style.setProperty('padding-right', '0', 'important')
     }
   }
   const toggleConfigRail = (on: boolean) => {
