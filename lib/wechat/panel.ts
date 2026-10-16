@@ -48,6 +48,7 @@ import {
   combinedCoverCrops,
   normalizeCrop,
   probeImageAspect,
+  watchSquarePreview,
 } from '@lib/wechat/cover'
 
 export const EXPUB_PANEL_ID = 'expubgo-side-panel'
@@ -872,6 +873,9 @@ export function createSidePanel(): PanelRefs {
     sections.style.setProperty('display', 'none', 'important')
     // 封面行：统一配方（原生位/收纳位同观感），由 applyCoverRow 承载
     applyCoverRow()
+    // 换文章/新建时 #js_cover_area 是新节点——cover.ts 的观察器还盯着旧的，重调
+    // watchSquarePreview 让它观察到新节点（探测来源从 none 恢复到跟随新封面）
+    watchSquarePreview()
     // 副标题（摘要）区移出行外（原生在 content_main 内、会卡在两图之间）→ 封面组尾；
     // 输入盒与 textarea 行内撑满框宽（原生按 677 卡片定宽，窄框里会不满/溢出）
     const descArea = document.getElementById('js_description_area')
