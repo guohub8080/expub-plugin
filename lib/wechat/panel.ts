@@ -109,6 +109,22 @@ export function setPanelRefs(refs: PanelRefs | null) {
   panelRefs = refs
 }
 
+/** 导入/保存流程前置：把配置容器送回原生位并钉住——微信保存管线对封面
+ *  状态的读取按原生位做作用域查询，容器在挂栏（缩到左边）时封面不进草稿
+ *  （2026-10-16 用户实锤「用插件导入时缩到左边封面没保存上」）。流程结束
+ *  必须调 releaseNativeImportHold 释放；异常泄漏由 90s 上限兜底自愈 */
+export function holdNativeForImport(): void {
+  defaultTo(holdNativeForImportImpl, () => {})()
+}
+/** 释放导入钉住：保持砍短并直调对账，配置容器尽快收回挂栏 */
+export function releaseNativeImportHold(): void {
+  defaultTo(releaseNativeImportHoldImpl, () => {})()
+}
+// 模块级晚绑定桥：收纳机具活在 createSidePanel 闭包内，入口文件经这两个
+// 导出函数触发（impl 在面板创建时注入；面板未建时是安全 no-op）
+let holdNativeForImportImpl: (() => void) | null = null
+let releaseNativeImportHoldImpl: (() => void) | null = null
+
 export function createSidePanel(): PanelRefs {
   const panel = document.createElement('div')
   panel.id = EXPUB_PANEL_ID
@@ -973,6 +989,18 @@ export function createSidePanel(): PanelRefs {
     nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 2500)
     unstowForNativeFlow('批次弹窗信号', 2500)
   })
+  // 导入流程钉原生位桥注入（微信保存管线读封面状态按原生位作用域查询——
+  // 挂栏位封面不进草稿，2026-10-16 用户实锤）：钉 90s 上限防泄漏；已是软
+  // 还原态也要延长保持（unstowForNativeFlow 幂等早退，保持在外层先行拉满）
+  holdNativeForImportImpl = () => {
+    nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 90000)
+    unstowForNativeFlow('导入流程钉住原生位', 90000)
+  }
+  releaseNativeImportHoldImpl = () => {
+    logRail('导入流程结束，释放原生位钉住')
+    nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 200)
+    setTimeout(() => { reconcileConfigRail() }, 200)
+  }
   window.addEventListener('error', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
     recentErrors.push(line)

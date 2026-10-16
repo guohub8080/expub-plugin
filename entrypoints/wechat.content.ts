@@ -56,6 +56,8 @@ import {
   getPanelRefs,
   setFeedback,
   refreshStatus,
+  holdNativeForImport,
+  releaseNativeImportHold,
 } from '@lib/wechat/panel'
 
 export default defineContentScript({
@@ -189,6 +191,9 @@ export default defineContentScript({
       try {
         btn.textContent = '导入中…'
         btn.disabled = true
+        // 微信保存/封面管线按原生位读封面状态——收纳中（缩到左边）封面可能
+        // 不被保存（2026-10-16 实锤）：流程期间钉原生位，finally 释放
+        holdNativeForImport()
 
         const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
         if (!pendingInject) {
@@ -305,6 +310,8 @@ export default defineContentScript({
         setFeedback(status, `导入失败：${(err as Error).message}`, '#C62828')
         btn.textContent = original
         btn.disabled = false
+      } finally {
+        releaseNativeImportHold()
       }
     }
 
@@ -352,6 +359,8 @@ export default defineContentScript({
       try {
         goBtn.textContent = '导入中…'
         goBtn.disabled = true
+        // 封面保存管线按原生位读状态（2026-10-16 实锤）：流程期间钉原生位
+        holdNativeForImport()
         // 先清上一次的导入日志——流程中途失败时残留日志会冒充本次结果
         const refsReset = getPanelRefs()
         if (refsReset != null) resetDiffLog(refsReset)
@@ -445,6 +454,7 @@ export default defineContentScript({
           setFeedback(status, `手动导入失败：${(err as Error).message}`, '#C62828')
         }
       } finally {
+        releaseNativeImportHold()
         goBtn.textContent = original
         goBtn.disabled = false
       }
