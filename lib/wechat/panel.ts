@@ -918,11 +918,7 @@ export function createSidePanel(): PanelRefs {
       shellStyle.id = 'expubgo-hide-shell'
       document.head.appendChild(shellStyle)
     }
-    shellStyle.textContent = '.expubgo-stowed{display:none!important}'
-    // 给已搬走的块打标
-    for (const b of incoming) {
-      if (b instanceof HTMLElement) b.classList.add('expubgo-stowed')
-    }
+    shellStyle.textContent = '#article_setting_area:empty{display:none!important}'
     // 封面行：统一配方（原生位/收纳位同观感），由 applyCoverRow 承载
     applyCoverRow()
     // 换文章/新建时 #js_cover_area 是新节点——cover.ts 的观察器还盯着旧的，重调
@@ -1054,7 +1050,6 @@ export function createSidePanel(): PanelRefs {
       configObserver?.disconnect()
       configObserver = null
       document.getElementById('expubgo-hide-shell')?.remove()
-      // 移除搬走标记
       document.querySelectorAll('.expubgo-stowed').forEach((el) => el.classList.remove('expubgo-stowed'))
       {
         // 副标题区放回 content_main 原生位置
@@ -1160,8 +1155,6 @@ export function createSidePanel(): PanelRefs {
     if (coverGroup == null || home == null) return
     if (coverGroup.parentElement === home) return // 已在原位
     logRail('封面临时还原到编辑器')
-    // 从挂栏的隐藏标记中摘除
-    coverGroup.classList.remove('expubgo-stowed')
     home.insertBefore(coverGroup, home.firstChild)
   }
   const restoreCoverToRail = () => {
@@ -1170,8 +1163,6 @@ export function createSidePanel(): PanelRefs {
     if (rail == null || coverGroup == null) return
     if (coverGroup.parentElement === rail) return // 已在挂栏
     logRail('封面搬回挂栏')
-    coverGroup.classList.add('expubgo-stowed')
-    // 插到 head 之后
     const head = document.getElementById('expubgo-config-rail-head')
     if (head != null) rail.insertBefore(coverGroup, head.nextSibling)
     else rail.insertBefore(coverGroup, rail.firstChild)
