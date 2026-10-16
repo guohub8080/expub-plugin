@@ -1659,7 +1659,8 @@ export function createSidePanel(): PanelRefs {
     // 不 clear（2026-10-16 用户定则：clear 会擦掉微信自己的报错线索）
     console.info('[ExPubGo-Plugin][布局诊断]\n' + rows.join('\n'))
   }
-  thirdView.appendChild(btnDiag)
+  // 挂载点在 dev 视图（2026-10-16 用户定则：布局诊断属 dev 工具——dev 构建
+  // 的 devView 里 append；生产构建不显示）
   // 获取源码 = 反向通道（定位见 AGENTS.md：验证保存后会不会改写 DOM 的检
   // 验器）：刻意无视暂存与导入历史，只读编辑器现态——2026-10-13 与「导
   // 入并保存」组成连体按钮组（中间相连共边框）放其右侧，工具 tab 随之撤销
@@ -1950,6 +1951,8 @@ export function createSidePanel(): PanelRefs {
     devRow.appendChild(btnCopy)
     devRow.appendChild(btnClear)
     devView.appendChild(devRow)
+    // 布局诊断按钮也在 dev 视图（2026-10-16 用户定则：诊断属 dev 工具）
+    devView.appendChild(btnDiag)
     panel.appendChild(devView)
     const syncCopyLabel = () => { btnCopy.textContent = '复制全部 console（' + devBuf.length + '）' }
     btnCopy.onclick = async () => {
