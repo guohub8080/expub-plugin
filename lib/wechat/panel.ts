@@ -291,7 +291,9 @@ export function createSidePanel(): PanelRefs {
   importView.style.cssText = `display:none;flex-direction:column;gap:10px;`
   // 第三 tab 视图（骨架——内容待定，2026-10-13 用户要求先做框架）
   const thirdView = document.createElement('div')
-  thirdView.style.cssText = `display:none;flex-direction:column;gap:10px;`
+  // 界面优化 tab = 两列开关网格（2026-10-16 用户定则：一行两个对钩，可变
+  // 宽度在最后一个；滑动条整行跨两列，可变宽度未勾时整行不出现）
+  thirdView.style.cssText = `display:none;grid-template-columns:1fr 1fr;column-gap:10px;row-gap:10px;align-items:start;`
   // 顶栏优化开关：隐藏微信编辑器自带的顶部工具栏（图片/视频/音频/超链接等插入按钮 + 账号信息）
   // ——这些按钮对我们的工作流没用，藏掉省空间；控件是微信自家的，只隐藏不删除（关闭开关即恢复）
   const mkToggleRow = (label: string, tooltip: string, onToggle: (checked: boolean) => void) => {
@@ -1382,10 +1384,10 @@ export function createSidePanel(): PanelRefs {
     // 埋点：生效判定结果（两开关的勾选态 → 走哪条分支）
     logDebug('宽度', 'syncEditorWidth: active=' + active
       + '（新版顶栏=' + headerToggle.cb.checked + ' 可变宽度=' + fluidToggle.cb.checked + '）')
-    // 滑条可用性跟随生效态（打勾之后才能调整）
+    // 滑动条整行随生效态显隐（2026-10-16 用户定则：可变宽度 false 时滚动条
+    // 都不存在——不是置灰，是整行不出现）
     maxWSlider.disabled = !active
-    maxWSlider.style.opacity = active ? '1' : '0.45'
-    maxWSlider.style.cursor = active ? 'pointer' : 'not-allowed'
+    sliderRow.style.display = active ? 'flex' : 'none'
     if (active) {
       applyEditorFluid()
       startWidthGuard()
@@ -1407,7 +1409,8 @@ export function createSidePanel(): PanelRefs {
     if (persist) void browser.storage.local.set({ [EDITOR_MAXW_KEY]: px })
   }
   const sliderRow = document.createElement('div')
-  sliderRow.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12px;color:#333;'
+  // 滑动条整行跨两列（界面优化网格内）；可变宽度未勾时整行 display:none
+  sliderRow.style.cssText = 'grid-column:1 / -1;display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12px;color:#333;'
   const sliderLabel = document.createElement('span')
   sliderLabel.textContent = '编辑器宽度'
   sliderLabel.style.flex = 'none'
@@ -2107,7 +2110,7 @@ export function createSidePanel(): PanelRefs {
     if (devBtn != null) setTabActive(devBtn, tab === 'dev')
     stashView.style.display = tab === 'stash' ? 'block' : 'none'
     importView.style.display = tab === 'import' ? 'flex' : 'none'
-    thirdView.style.display = tab === 'third' ? 'flex' : 'none'
+    thirdView.style.display = tab === 'third' ? 'grid' : 'none'
     if (devView != null) devView.style.display = tab === 'dev' ? 'flex' : 'none'
   }
   tabStash.onclick = () => setTab('stash')
