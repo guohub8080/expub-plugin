@@ -260,6 +260,7 @@ mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为�
 
 - **WXT dev 重载扩展不重注入已开页面**——watcher 重编 ≠ 页面在跑新构建，**必须 F5**。判断新旧构建的记号：console 里 `panel.ts:NNN` 行号、新增诊断行是否存在；Preserve log 时旧条目残留，认页面加载时间戳（`[mp editor waterfalls timing] start` 那行）。
 - **dev watcher 会假死**（进程活着但不再构建，连续多轮测试跑旧包「什么都没变」）——验证：`.output/chrome-mv3-dev/content-scripts/wechat.js` 的 mtime 和 panel.ts 行号是否随提交变化；死了 kill 重起 `pnpm dev`。
+- **双实例叠加（2026-10-17 实锤，比假死更阴）**：watcher 的「reload 扩展」指令发出时 SW 恰在休眠 → 扩展没重载、MV3 动态注册不清空 → 新一轮注册叠加，**同一页面新旧两份 content script 同时注入**。症状：产物/源码全是新的，但页面行为停在旧版（如样式块缺新规则）；机制是幂等屏障——旧实例先建了旧版 `#expubgo-bar-native-style` 等幂等资源，新实例的 ensure 看到「已存在」直接 return，**新代码永不生效**，旧代码继续弹旧横幅。touch 入口、kill 重起 watcher 都救不了（注册在浏览器侧）；唯一解法：`edge://extensions` 手动点一次扩展「重新加载」清空全部动态注册，再 F5 页面。
 - **布局改动先量再改，不推演**：侧栏空隙先后被误判为「容器 padding」→「兄弟元素占位」，最后定位三件套（position=fixed）一锤定音。微信改版/分辨率/缩放变了，先点布局诊断再动手。
 - 同页对照测量：开关 ON/OFF 各点一次诊断即得原生 vs 优化对照，无需二次刷新。
 - **rect.top 全是视口坐标——跨会话对比数字先确认滚动状态**；要跨滚动状态比，用两元素的差值（同帧同滚、差值不变）。
