@@ -1076,42 +1076,21 @@ export function createSidePanel(): PanelRefs {
     stopTooltipGuard()
     formatMode = false
   }
-  // 格式模式 tooltip 抢救（2026-10-17 实测）：微信工具条 hover 提示是 fixed
-  // 定位的 .tooltip 单例，渲染在按钮**上方**——横条钉在视口顶后上方没有空间
-  // （实测 top:-12 裁出屏幕看不见）。翻到横条下方 56px（按钮底 ~39、横条底
-  // 51，56 起不压条；提示高 20 → 56..76 浮在编辑器区上沿）并藏掉指错方向
-  // 的箭头。事件驱动（mouseover 后 30ms 即翻，无先裁后跳的闪烁）+ 120ms
-  // 轮询兜底；inline !important 压制微信每次 hover 的重写；只在格式模式开
-  let tooltipGuard: ReturnType<typeof setInterval> | null = null
-  let tooltipHoverFlip: (() => void) | null = null
-  const flipTooltipDown = () => {
-    const tip = document.querySelector<HTMLElement>('.tooltip')
-    if (tip == null) return
-    const top = parseFloat(tip.style.top)
-    if (!Number.isNaN(top) && top < 8) {
-      // 同时钉死 fixed：实测该 tooltip 在 fixed/absolute 间漂移（两套机制），
-      // absolute 时 56px 按文档坐标算、页面滚动后照样出屏——钉回视口系
-      tip.style.setProperty('position', 'fixed', 'important')
-      tip.style.setProperty('top', '56px', 'important')
-      tip.querySelector<HTMLElement>('.tooltip_arrow')?.style.setProperty('display', 'none', 'important')
-    }
-  }
+  // 格式模式 tooltip 钉底（2026-10-17 终版）：微信工具条 hover 黑提示是页面级
+  // `.tooltip` 单例（fixed/absolute 漂移、top/transform 混用、且可能每次 hover
+  // 重建节点）——JS 判定式翻转打不全（用户实锤「还是在上面」）。改为格式模式
+  // 期间注入 CSS 无条件钉死：fixed + top:56px（横条底 51 下方）+ 废 transform，
+  // left 保留微信随按钮写的 x；箭头指错方向一并藏。CSS important 压制一切
+  // inline 写法，首帧即正确、零闪烁；退出格式模式移除样式块即还原
+  const TOOLTIP_FIX_STYLE_ID = 'expubgo-tooltip-fix'
   const startTooltipGuard = () => {
-    if (tooltipGuard != null) return
-    tooltipHoverFlip = () => { window.setTimeout(flipTooltipDown, 30) }
-    document.addEventListener('mouseover', tooltipHoverFlip, true)
-    tooltipGuard = setInterval(flipTooltipDown, 120)
+    if (document.getElementById(TOOLTIP_FIX_STYLE_ID) != null) return
+    const st = document.createElement('style')
+    st.id = TOOLTIP_FIX_STYLE_ID
+    st.textContent = '.tooltip{position:fixed!important;top:56px!important;transform:none!important}.tooltip_arrow{display:none!important}'
+    document.head.appendChild(st)
   }
-  const stopTooltipGuard = () => {
-    if (tooltipGuard != null) {
-      clearInterval(tooltipGuard)
-      tooltipGuard = null
-    }
-    if (tooltipHoverFlip != null) {
-      document.removeEventListener('mouseover', tooltipHoverFlip, true)
-      tooltipHoverFlip = null
-    }
-  }
+  const stopTooltipGuard = () => { document.getElementById(TOOLTIP_FIX_STYLE_ID)?.remove() }
   // dev 诊断埋点（2026-10-17 用户排障「字号/表情点击不弹」，自动化环境复现
   // 失败改为真实环境取证）：格式模式期间 ①捕获阶段监听 mousedown/mouseup/
   // click/mouseover，命中 fontsize/mpemotion 两颗钮（含其弹层）即打日志；
