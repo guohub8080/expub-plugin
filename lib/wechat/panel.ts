@@ -1615,9 +1615,48 @@ export function createSidePanel(): PanelRefs {
   let readMoreCaught: HTMLElement | null = null
   let readMoreSession = false
   let lastReadMoreClickAt = 0
+  // 样式锁（2026-10-17 九轮，12:41 追踪#7 实锤）：弹层实为 popover（非 weui
+  // dialog），微信的 popover 定位器在滚动/开合时**重写 inline left/top** 把它
+  // 拽回原生锚点（y=3637 瞬移）。锁 = 盯壳的 style/class 属性，微信一写就在
+  // microtask 里纠正回居中——下一帧绘制前完成，视觉无闪烁。微信写
+  // display:none（主动关闭）时不与之争，直接释放
+  let readMoreLock: MutationObserver | null = null
+  const READMORE_MODAL_PROPS: Array<[string, string]> = [
+    ['position', 'fixed'],
+    ['left', '50%'],
+    ['top', '50%'],
+    ['right', 'auto'],
+    ['bottom', 'auto'],
+    // 原生盒自带宽高（popover 500×150），translate 整体居中——不拉全屏壳、
+    // 不碰 display（避免干扰微信的开合状态机）
+    ['transform', 'translate(-50%, -50%)'],
+    ['max-width', 'none'],
+    ['z-index', '9999'],
+  ]
+  const applyReadMoreModal = (host: HTMLElement) => {
+    for (const [prop, val] of READMORE_MODAL_PROPS) host.style.setProperty(prop, val, 'important')
+  }
+  const engageReadMoreLock = (host: HTMLElement) => {
+    readMoreLock?.disconnect()
+    let applying = false
+    readMoreLock = new MutationObserver(() => {
+      if (applying) return
+      const attr = host.getAttribute('style') ?? ''
+      if (attr.includes('display: none') || attr.includes('display:none')) {
+        releaseReadMorePanel()
+        return
+      }
+      applying = true
+      applyReadMoreModal(host)
+      applying = false
+    })
+    readMoreLock.observe(host, { attributes: true, attributeFilter: ['style', 'class'] })
+  }
   const releaseReadMorePanel = () => {
+    readMoreLock?.disconnect()
+    readMoreLock = null
     if (readMoreCaught == null) return
-    for (const prop of ['position', 'left', 'right', 'top', 'bottom', 'display', 'align-items', 'justify-content', 'max-width', 'z-index']) readMoreCaught.style.removeProperty(prop)
+    for (const [prop] of READMORE_MODAL_PROPS) readMoreCaught.style.removeProperty(prop)
     logRail('原文链接弹层 modal 样式已释放')
     readMoreCaught = null
   }
@@ -1637,15 +1676,10 @@ export function createSidePanel(): PanelRefs {
     if (import.meta.env.DEV) {
       logRail('modal 化[' + reason + '] 目标壳 ' + descEl(host) + ' ' + descRect(host) + '（化前·微信算的坐标）')
     }
-    host.style.setProperty('position', 'fixed', 'important')
-    for (const prop of ['left', 'right', 'top', 'bottom']) host.style.setProperty(prop, '0', 'important')
-    host.style.setProperty('display', 'flex', 'important')
-    host.style.setProperty('align-items', 'center', 'important')
-    host.style.setProperty('justify-content', 'center', 'important')
-    host.style.setProperty('max-width', 'none', 'important')
-    host.style.setProperty('z-index', '9999', 'important')
+    applyReadMoreModal(host)
     readMoreCaught = host
-    logRail('原文链接弹层已 modal 化（视口居中）')
+    engageReadMoreLock(host)
+    logRail('原文链接弹层已 modal 化（视口居中·带样式锁）')
     if (import.meta.env.DEV) {
       logRail('modal 化后 壳 ' + descRect(host))
       for (const kid of [...host.children].slice(0, 4)) {
@@ -1655,17 +1689,15 @@ export function createSidePanel(): PanelRefs {
       const watch = setInterval(() => {
         sample += 1
         // 弹层一关闭（节点移除/隐藏）**立即释放 modal 样式**（2026-10-17 八轮
-        // 实锤「再点打不开」：释放原来只挂在还原原生位上，收纳态全程不还原 →
-        // display:flex !important 等样式残留在微信复用的弹窗壳上，干扰它自己
-        // 的开合状态机，下次打开失败）。60s 上限防泄漏
+        // 实锤「再点打不开」：样式残留在微信复用的弹层壳上，干扰它自己的开合
+        // 状态机，下次打开失败）。60s 上限防泄漏
         if (!host.isConnected || host.getClientRects().length === 0) {
           clearInterval(watch)
           releaseReadMorePanel()
           return
         }
         if (sample <= 8) {
-          const box = defaultTo(host.querySelector<HTMLElement>('.weui-desktop-dialog'), host)
-          logRail('  modal 追踪#' + sample + ' 内盒 ' + descRect(box) + (box !== host ? ' 壳 ' + descRect(host) : ''))
+          logRail('  modal 追踪#' + sample + ' 盒 ' + descRect(host))
         }
         if (sample > 200) clearInterval(watch)
       }, 300)
@@ -1868,9 +1900,12 @@ export function createSidePanel(): PanelRefs {
     }
     // 原文链接编辑会话豁免 v4（2026-10-17 五轮：会话制取代 caughtAlive/时间
     // 窗——多弹窗序列中 caughtAlive 在首层关闭的空档失效，11:54:15 点「取消」
-    // 仍穿透默认面还原）。会话期内任何 weui 弹窗壳内的点击（含遮罩）不还原
+    // 仍穿透默认面还原）。会话期内弹层内的点击（含遮罩）不还原。九轮补：
+    // 弹层实测是 **popover**（.popover / .popover_article_setting_large，确定/
+    // 取消是 A.btn.btn_primary）而非 weui dialog——选择器加 .popover 家族
+    // （12:41:40 点「确定」穿透实锤）
     if (readMoreSession) {
-      if (target.closest('.weui-desktop-dialog__wrp') != null) return
+      if (target.closest('.weui-desktop-dialog__wrp, .popover') != null) return
       if (readMoreCaught != null && readMoreCaught.contains(target)) return
     }
     // 默认面还原（2026-10-17 删除文章实锤收口）：旧版只认 #js_mp_sidemenu
