@@ -740,6 +740,18 @@ export function createSidePanel(): PanelRefs {
     insertSlot.id = 'expubgo-insert-slot'
     insertSlot.style.cssText = 'display:flex;align-items:center;flex:none;margin-left:12px;'
     bar.appendChild(insertSlot)
+    // 「格式」切换钮（2026-10-17 用户需求）：插入排 ↔ 原生格式工具条（字号/
+    // 加粗/颜色/行距那 31 项）一键互换——格式条平时用不上，要时点一下即换
+    const fmtToggle = document.createElement('button')
+    fmtToggle.type = 'button'
+    fmtToggle.id = 'expubgo-format-toggle'
+    fmtToggle.title = '切换到格式工具条（字号/加粗/颜色/行距等）'
+    fmtToggle.textContent = '格式'
+    fmtToggle.style.cssText = 'flex:none;height:26px;padding:0 10px;margin-left:6px;border:none;border-radius:4px;background:transparent;color:#333;font-size:12px;cursor:pointer;font-family:inherit;'
+    fmtToggle.onmouseenter = () => { if (!formatMode) fmtToggle.style.background = '#f0f2f5' }
+    fmtToggle.onmouseleave = () => { if (!formatMode) fmtToggle.style.background = 'transparent' }
+    fmtToggle.onclick = () => { toggleFormatBar() }
+    bar.appendChild(fmtToggle)
     const spacer = document.createElement('span')
     spacer.style.cssText = 'flex:1;'
     bar.appendChild(spacer)
@@ -852,6 +864,13 @@ export function createSidePanel(): PanelRefs {
     anchorTopBar()
     moveNativeLogo()
     moveNativeInsertBar()
+    // 格式模式断点续搬：微信若重建了工具条，保持当前模式的显隐状态
+    if (formatMode) {
+      moveFormatToolbar()
+      const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+      const strip = slot?.querySelector<HTMLElement>('.media_list_box')
+      if (strip != null) strip.style.display = 'none'
+    }
     moveNativeAccount()
     syncActionIcons()
   }
@@ -873,6 +892,8 @@ export function createSidePanel(): PanelRefs {
     }, 600)
     window.addEventListener('resize', debouncedAnchorTopBar)
     watchActionIcons()
+    ensureBarNativeStyle()
+    watchInsertStrip()
   }
   const hideTopBar = () => {
     if (topBarRetry != null) {
@@ -880,6 +901,8 @@ export function createSidePanel(): PanelRefs {
       topBarRetry = null
     }
     unwatchActionIcons()
+    unwatchInsertStrip()
+    removeBarNativeStyle()
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
   }
@@ -989,13 +1012,114 @@ export function createSidePanel(): PanelRefs {
     slot.appendChild(strip)
   }
   const restoreNativeInsertBar = () => {
+    // 槽里可能同时住着插入排与格式行（切换态），按类名取而非 firstElementChild
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
-    if (slot == null || slot.firstElementChild == null) return
-    const strip = slot.firstElementChild
+    const strip = slot?.querySelector<HTMLElement>('.media_list_box')
+    if (strip == null) return
     if (insertHomeParent == null) return
     if (insertHomeNext != null && insertHomeNext.parentElement === insertHomeParent) insertHomeParent.insertBefore(strip, insertHomeNext)
     else insertHomeParent.appendChild(strip)
+    strip.style.removeProperty('display')
   }
+  // ── 格式工具条切换（2026-10-17 用户需求：点一下换成原生第二行）──搬
+  // `.edui-toolbar` 行本体（31 项：撤销/字形/字号/颜色/对齐/行距/列表/表格/
+  // 引用/表情…）进插入槽。UEditor 是 jQuery 体系、工具条构建后不再整树重渲染
+  // ——比 Vue 管的插入排稳；字号/颜色等弹层（edui-popup）挂在各按钮内部，
+  // 随行搬家锚定不丢（实测行高 30px，整壳 44px）。切换 = 两行同槽互斥显隐
+  let formatMode = false
+  let formatHomeParent: Node | null = null
+  let formatHomeNext: Node | null = null
+  const moveFormatToolbar = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    if (slot == null) return
+    const row = document.querySelector<HTMLElement>('.edui-editor-toolbarboxouter .edui-toolbar')
+    if (row == null || row.parentElement === slot) return
+    if (formatHomeParent == null) {
+      formatHomeParent = row.parentElement
+      formatHomeNext = row.nextSibling
+    }
+    // UEditor 按钮是 float 布局：width:auto 容器里 float 不贡献宽（塌成 0），
+    // 钳 flex 让按钮变 flex item 横排——宽度收成内容宽、高度 30px 直落位
+    row.style.setProperty('margin', '0', 'important')
+    row.style.setProperty('display', 'flex', 'important')
+    row.style.setProperty('align-items', 'center', 'important')
+    row.style.setProperty('flex-wrap', 'nowrap', 'important')
+    row.style.setProperty('width', 'auto', 'important')
+    slot.appendChild(row)
+  }
+  const restoreNativeFormatToolbar = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const row = slot?.querySelector<HTMLElement>('.edui-toolbar')
+    if (row == null || formatHomeParent == null) return
+    if (formatHomeNext != null && formatHomeNext.parentElement === formatHomeParent) formatHomeParent.insertBefore(row, formatHomeNext)
+    else formatHomeParent.appendChild(row)
+    row.style.removeProperty('display')
+    row.style.removeProperty('align-items')
+    row.style.removeProperty('flex-wrap')
+    row.style.removeProperty('width')
+    row.style.removeProperty('margin')
+    formatMode = false
+  }
+  const toggleFormatBar = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    if (slot == null) return
+    formatMode = !formatMode
+    const btn = document.getElementById('expubgo-format-toggle')
+    if (btn != null) btn.style.background = formatMode ? '#e1e4e8' : 'transparent'
+    const strip = slot.querySelector<HTMLElement>('.media_list_box')
+    if (formatMode) {
+      moveFormatToolbar()
+      if (strip != null) strip.style.display = 'none'
+      const row = slot.querySelector<HTMLElement>('.edui-toolbar')
+      if (row != null) row.style.display = 'flex'
+    } else {
+      const row = slot.querySelector<HTMLElement>('.edui-toolbar')
+      if (row != null) row.style.display = 'none'
+      // 回插入排：显式回 flex（'' 会掉回默认块级、三子元素纵堆 54px 出框）
+      if (strip != null) strip.style.display = 'flex'
+    }
+  }
+  // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
+  // 其重渲染会**就地清空**子树（16 项一夜消失成空壳）——盯槽内 childList，
+  // 清空时先试重查重搬（#header 原位可能已重建新节点），查不到留痕提示 F5
+  let insertWatchdog: MutationObserver | null = null
+  const watchInsertStrip = () => {
+    if (insertWatchdog != null) return
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    if (slot == null) return
+    insertWatchdog = new MutationObserver(() => {
+      const strip = slot.querySelector<HTMLElement>('.media_list_box')
+      if (strip == null || strip.children.length > 0) return
+      const fresh = document.querySelector<HTMLElement>('#header .media_list_box')
+      if (fresh != null) {
+        logDebug('顶栏', '插入排被微信重渲染清空，原位已重建——弃空壳重搬')
+        strip.remove()
+        moveNativeInsertBar()
+      } else {
+        console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且原位未重建，F5 编辑器页即恢复')
+      }
+    })
+    insertWatchdog.observe(slot, { childList: true, subtree: true })
+  }
+  const unwatchInsertStrip = () => {
+    insertWatchdog?.disconnect()
+    insertWatchdog = null
+  }
+  // 横条内原生件去灰底（2026-10-17 用户需求）：插入排 chip / 账号区文档导入
+  // chip 的灰色底在白色横条上很难看——作用域样式块全部透明化，hover 留浅灰
+  // 反馈。随横条生灭（showTopBar 注入 / hideTopBar 移除）
+  const BAR_NATIVE_STYLE_ID = 'expubgo-bar-native-style'
+  const ensureBarNativeStyle = () => {
+    if (document.getElementById(BAR_NATIVE_STYLE_ID) != null) return
+    const st = document.createElement('style')
+    st.id = BAR_NATIVE_STYLE_ID
+    st.textContent = [
+      '#expubgo-top-bar .tpl_item,#expubgo-top-bar .media_list_box,#expubgo-top-bar .media_list_box_inner,#expubgo-top-bar .tpl_list,#expubgo-top-bar .media_extra_item,#expubgo-top-bar .media_extra_inner{background:transparent!important}',
+      '#expubgo-top-bar .tpl_item:hover{background:#f0f2f5!important}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  const removeBarNativeStyle = () => { document.getElementById(BAR_NATIVE_STYLE_ID)?.remove() }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
     const wrp = document.querySelector('.menu-pop__wrp')
@@ -1066,10 +1190,11 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
-      // 原生 Logo / 第一栏插入排 / 账号区搬回原处（横条删除会连带删掉槽位
-      // 内容）；三颗动作图标钮是自绘转调、真钮从未离开底栏，无需还原
+      // 原生 Logo / 第一栏插入排 / 格式工具条 / 账号区搬回原处（横条删除会
+      // 连带删掉槽位内容）；三颗动作图标钮是自绘转调、真钮从未离开底栏，无需还原
       restoreNativeLogo()
       restoreNativeInsertBar()
+      restoreNativeFormatToolbar()
       restoreNativeAccount()
       // 新版顶栏关闭后宽度是否保留由「编辑器可变宽度」决定（晚绑定引用，
       // 定义在滑动条区——运行期调用，TDZ 安全）
