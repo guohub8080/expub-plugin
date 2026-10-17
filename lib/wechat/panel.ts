@@ -1414,9 +1414,16 @@ export function createSidePanel(): PanelRefs {
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
-      // 与插件面板同宽（同容器）、样式对齐面板白卡；max-width+overflow 兜底
-      // （2026-10-17 用户定则）：限宽三件套治本，这里裁掉万一漏网的溢出内容
-      newRail.style.cssText = 'width:100%;max-width:100%;overflow:hidden;margin-top:10px;background:#fff;border:1px solid #ececec;border-radius:4px;padding:12px;box-sizing:border-box;'
+      // 定宽（2026-10-17 三轮实锤）：#js_mp_sidemenu 是 position:fixed + auto 宽
+      // = shrink-to-fit，挂栏 width:100% 的内在尺寸贡献 = 内容的 max-content——
+      // 原文链接行的长 URL 把整条侧栏撑到 686px、盖住编辑器（布局诊断 差值=-151
+      // 遮挡）。**定宽 px 的内在贡献就是该像素值**，链条从此内容无关；overflow
+      // 裁掉漏网溢出。宽度源 = 面板同款（读面板定宽，退「新建内容」卡片，再退
+      // 保守值 216——mountPanel 的既定方案）
+      const widthSrc = document.getElementById(EXPUB_PANEL_ID)
+      const cardEl = document.getElementById('add_appmsg_container')
+      const colW = Math.round(defaultTo(widthSrc?.getBoundingClientRect().width, 0)) || Math.round(defaultTo(cardEl?.getBoundingClientRect().width, 0)) || 216
+      newRail.style.cssText = 'width:' + colW + 'px;max-width:100%;overflow:hidden;margin-top:10px;background:#fff;border:1px solid #ececec;border-radius:4px;padding:12px;box-sizing:border-box;'
       // head：「公众号原生配置」+ 三叶草 SVG icon（2026-10-16 用户提供）
       const railHead = document.createElement('div')
       railHead.id = 'expubgo-config-rail-head'
@@ -1647,8 +1654,12 @@ export function createSidePanel(): PanelRefs {
     const before = sweepFloatingPanels()
     setTimeout(() => {
       const now = sweepFloatingPanels()
-      // 文字特征加权：原文链接 > 链接/URL > 其他，误抓页面上无关浮层时排序兜底
+      // 文字特征加权：原文链接 > 链接/URL > 其他，误抓页面上无关浮层时排序兜底；
+      // 与已捕获元素嵌套关系的壳跳过（11:43:42 双捕获实锤：336ms 内 wrp 与其
+      // 内层壳先后入网、同坐标 double-fixed 叠位）——微信换新节点时旧引用自然
+      // 失效，不受此限
       const fresh = [...now].filter((el) => !before.has(el))
+        .filter((el) => readMoreCaught == null || (!readMoreCaught.contains(el) && !el.contains(readMoreCaught)))
         .map((el) => {
           const txt = el.textContent ?? ''
           const score = txt.includes('原文链接') ? 2 : (txt.includes('链接') || txt.includes('http') ? 1 : 0)
@@ -1785,13 +1796,15 @@ export function createSidePanel(): PanelRefs {
       }
       return
     }
-    // 被挪到挂栏旁的原文链接弹层内的点击不还原（2026-10-17 二轮实锤 11:40:23：
-    // 点 .js_url 输入框 → 默认面还原 → 弹层定位被释放 + 容器跳回原生位，编辑
-    // 会话被打断）。连带弹层所属 weui dialog 壳——遮罩是壳内兄弟层，点遮罩
-    // 关闭也是合法交互
-    if (readMoreCaught != null) {
-      const caughtWrp = readMoreCaught.closest('.weui-desktop-dialog__wrp')
-      if (readMoreCaught.contains(target) || (caughtWrp != null && caughtWrp.contains(target))) return
+    // 被挪到挂栏旁的原文链接弹层会话豁免 v3（2026-10-17 三轮实锤 11:43:36：
+    // 点弹窗「取消」按钮仍穿透到默认面还原——弹层 DOM 是嵌套壳〔wrp/dialog/bd
+    // 分层〕，contains 判不全）。会话期内〔caughtAlive 或点击后 1.5s 窗〕**任何
+    // weui 弹窗壳内的点击**（含遮罩——wrp 全屏层，点遮罩关闭是合法交互）都不
+    // 还原；弹窗关闭后 caughtAlive 自然失效，豁免随之解除
+    const caughtAlive = readMoreCaught != null && readMoreCaught.isConnected && readMoreCaught.getClientRects().length > 0
+    if (caughtAlive || Date.now() - lastReadMoreClickAt < 1500) {
+      if (target.closest('.weui-desktop-dialog__wrp') != null) return
+      if (readMoreCaught != null && readMoreCaught.contains(target)) return
     }
     // 默认面还原（2026-10-17 删除文章实锤收口）：旧版只认 #js_mp_sidemenu
     // 内的点击，但删除链的「确定」在 **body 级弹窗**、悬停菜单也是 body 级
