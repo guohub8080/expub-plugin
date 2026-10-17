@@ -1319,6 +1319,9 @@ export function createSidePanel(): PanelRefs {
   const restoreBlocksToNative = (rail: HTMLElement) => {
     const sections = document.getElementById('article_setting_area')
     if (sections == null || sections.parentElement !== rail) return
+    // 被挪到挂栏旁的原文链接弹层先释放定位——容器回原生位后弹层要跟微信的
+    // 原生坐标走，行内 fixed 残留会错位
+    releaseReadMorePanel()
     {
       // 副标题区放回 content_main 原生位置
       const descBack = document.getElementById('js_description_area')
@@ -1590,6 +1593,83 @@ export function createSidePanel(): PanelRefs {
   // 上一篇的孤儿块（Vue 整体替换 #article_setting_area）。1s 对账把中间态
   // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
+  // ── 原文链接弹层就地捕获（2026-10-17 用户否决「点击即还原」：配置区整个
+  // 跳回原生位、用户要滚到页面底找框，体验烂）──改为：点击放行，微信把弹层
+  // 弹出后把它**抓到挂栏旁边**。微信节点只改定位（fixed + 贴挂栏坐标）不改
+  // 功能/结构——同底部按钮/Logo 真身搬家的项目先例；弹层的确定/取消照常
+  // 工作，微信 v-show/v-if 关闭不受位置影响。还原原生位时清掉定位。──
+  let readMoreCaught: HTMLElement | null = null
+  const releaseReadMorePanel = () => {
+    if (readMoreCaught == null) return
+    for (const prop of ['position', 'left', 'top', 'width', 'max-width', 'z-index']) readMoreCaught.style.removeProperty(prop)
+    logRail('原文链接弹层定位已释放')
+    readMoreCaught = null
+  }
+  const relayoutReadMorePanel = (el: HTMLElement, rail: HTMLElement) => {
+    const rr = rail.getBoundingClientRect()
+    // fixed 脱离挂栏 overflow:hidden 的裁剪（弹层在容器子树内被裁的形态）+
+    // 坐标贴挂栏右缘（弹出/漂到原生位的形态），max-width 防长内容
+    el.style.setProperty('position', 'fixed', 'important')
+    el.style.setProperty('left', Math.round(rr.right + 12) + 'px', 'important')
+    el.style.setProperty('top', Math.max(12, Math.round(rr.top)) + 'px', 'important')
+    el.style.setProperty('max-width', '340px', 'important')
+    el.style.setProperty('z-index', '9999', 'important')
+    readMoreCaught = el
+    logRail('原文链接弹层已挪至挂栏旁（' + Math.round(rr.right + 12) + ', ' + Math.max(12, Math.round(rr.top)) + '）')
+  }
+  // 悬浮壳普查：全页 input/textarea 向上找最近 fixed/absolute 祖先（弹层壳）
+  // ——input 数量少（标题/摘要/弹层内），比扫全 div 便宜且准；返回**当前可见**
+  // 的壳集合，点击前后各扫一次 diff 出「新可见」的就是刚弹出的弹层
+  const sweepFloatingPanels = (): Set<HTMLElement> => {
+    const out = new Set<HTMLElement>()
+    for (const inp of document.querySelectorAll<HTMLElement>('input, textarea')) {
+      let cur = inp.parentElement
+      while (cur != null && cur !== document.body) {
+        const pos = getComputedStyle(cur).position
+        if (pos === 'fixed' || pos === 'absolute') {
+          const cs = getComputedStyle(cur)
+          if (cs.display !== 'none' && cs.visibility !== 'hidden') out.add(cur)
+          break
+        }
+        cur = cur.parentElement
+      }
+    }
+    return out
+  }
+  const catchReadMorePanel = () => {
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    if (rail == null) return
+    const before = sweepFloatingPanels()
+    setTimeout(() => {
+      const now = sweepFloatingPanels()
+      // 文字特征加权：原文链接 > 链接/URL > 其他，误抓页面上无关浮层时排序兜底
+      const fresh = [...now].filter((el) => !before.has(el))
+        .map((el) => {
+          const txt = el.textContent ?? ''
+          const score = txt.includes('原文链接') ? 2 : (txt.includes('链接') || txt.includes('http') ? 1 : 0)
+          return { el, score }
+        })
+        .sort((a, b) => b.score - a.score)
+      if (fresh.length === 0) {
+        logRail('原文链接弹层未捕获（900ms 内无新增悬浮层）')
+        railReadMoreProbe('点击后900ms')
+        return
+      }
+      const panel = fresh[0]?.el
+      if (isNil(panel)) return
+      const rr = rail.getBoundingClientRect()
+      const pr = panel.getBoundingClientRect()
+      const insideRail = rail.contains(panel)
+      const clipped = pr.left < rr.left - 2 || pr.right > rr.right + 2 || pr.top < rr.top - 2 || pr.bottom > rr.bottom + 2
+      if (insideRail && !clipped) {
+        logRail('原文链接弹层 inline 展开在挂栏内，无需处理')
+        railReadMoreProbe('点击后900ms')
+        return
+      }
+      relayoutReadMorePanel(panel, rail)
+      railReadMoreProbe('挪弹层后')
+    }, 900)
+  }
   // 原文链接行探针（dev，2026-10-17「框漂移到不知道哪里」排障）：文字锚点找
   // 到行，拍行的几何 + 行内非静态定位子元素（弹层候选：挂行内还是容器外、
   // 坐标是否飘出行 rect）+ 行是否还在配置容器内——漂移发生在哪一跳直接可读
@@ -1686,20 +1766,15 @@ export function createSidePanel(): PanelRefs {
       }
       return
     }
-    // 原文链接行点击（2026-10-17 用户实锤「原文链接的框漂移到不知道哪里去了」）：
-    // 微信给原文链接渲染的编辑弹层按**原生位坐标**定位，收纳态点开 → 弹层出现
-    // 在编辑器列附近而不是挂栏里——用户对着挂栏点、再去满页找框。与封面同款
-    // 处理：先软还原，弹层在原生位弹出位置天然正确。⚠ 必须放在插件 UI 排除
-    // 判定**之前**——原文链接行在挂栏（#expubgo-config-rail）内，放后面会被
-    // 排除表吞掉永远走不到。挂栏内其他 checkbox 行（留言/赞赏等 inline 就地
-    // 交互、无弹层）不在此列，仍走挂栏内交互不还原。文字锚点判定（同
-    // findBubbleHosts 先例）：命中行文字含「原文链接」
+    // 原文链接行点击（2026-10-17 二版：用户否决「点击即还原」的跳屏体验）：
+    // 放行点击让微信原生展开/弹层，900ms 后把弹层**抓到挂栏旁**（fixed 重定位，
+    // 微信节点只挪位置不改功能——底部按钮/Logo 真身搬家同款先例）。挂栏内
+    // inline 正常展开则不动；万一弹层流程触发渲染崩，RENDER_ERROR 抢救钩子
+    // 兜底还原。文字锚点判定：命中行文字含「原文链接」。必须放在插件 UI
+    // 排除判定之前——行在挂栏内，放后面被排除表吞掉
     const readMoreRow = target.closest('.setting-group__checkbox-item')
     if (readMoreRow != null && (readMoreRow.textContent ?? '').includes('原文链接')) {
-      if (document.getElementById(CONFIG_RAIL_ID) != null) {
-        unstowForNativeFlow('原生流程前整体还原（原文链接）')
-        setTimeout(() => railReadMoreProbe('点击后600ms'), 600)
-      }
+      if (document.getElementById(CONFIG_RAIL_ID) != null) catchReadMorePanel()
       return
     }
     // 默认面还原（2026-10-17 删除文章实锤收口）：旧版只认 #js_mp_sidemenu
