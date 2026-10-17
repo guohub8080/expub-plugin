@@ -1089,11 +1089,6 @@ export function createSidePanel(): PanelRefs {
       row.appendChild(coverContent)
       row.appendChild(preview)
     }
-    coverContent.style.setProperty('flex', '1 1 auto', 'important')
-    coverContent.style.setProperty('min-width', '0', 'important')
-    preview.style.setProperty('flex-shrink', '0', 'important')
-    preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
-    preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
     preview.style.setProperty('display', 'block', 'important')
     preview.style.setProperty('margin-top', '0', 'important')
     preview.style.setProperty('padding', '0', 'important')
@@ -1111,6 +1106,27 @@ export function createSidePanel(): PanelRefs {
       squareKid.style.setProperty('height', '100%', 'important')
       squareKid.style.setProperty('flex-shrink', '0', 'important')
       squareKid.style.setProperty('border-radius', '0', 'important')
+    }
+    // 双配方（2026-10-17 用户定则）：收纳位维持 [2.35 原生 | 1:1 预览] 并排
+    // （calc 比例配方）；**不收纳（原生位）时 1:1 直接放封面 DOM 下面**、
+    // 高度限 120 别太高——原生卡 ~768 宽，30% 宽的方图会到 200+ 太占版面
+    const stowed = coverGroup.closest('#' + CONFIG_RAIL_ID) != null
+    if (stowed) {
+      row.style.setProperty('flex-direction', 'row', 'important')
+      row.style.setProperty('gap', '10px', 'important')
+      coverContent.style.setProperty('flex', '1 1 auto', 'important')
+      coverContent.style.setProperty('min-width', '0', 'important')
+      preview.style.setProperty('flex-shrink', '0', 'important')
+      preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
+      preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
+    } else {
+      row.style.setProperty('flex-direction', 'column', 'important')
+      row.style.setProperty('gap', '10px', 'important')
+      coverContent.style.setProperty('flex', 'none', 'important')
+      coverContent.style.setProperty('min-width', '0', 'important')
+      preview.style.setProperty('flex-shrink', '0', 'important')
+      preview.style.setProperty('width', '120px', 'important')
+      preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
     }
   }
   const applyConfigRail = () => {
@@ -1306,6 +1322,8 @@ export function createSidePanel(): PanelRefs {
       const anchor = configHomeNext != null && configHomeNext.parentElement === configHomeParent ? configHomeNext : null
       if (anchor != null) configHomeParent.insertBefore(sections, anchor)
       else configHomeParent.appendChild(sections)
+      // 回原生位后重排封面行（双配方的原生侧：1:1 放封面下、高度限 120）
+      applyCoverRow()
     }
   }
   // ── 软还原（2026-10-16 抗闪烁）：原生流程期间框驻留，只把块送回原位 ──
