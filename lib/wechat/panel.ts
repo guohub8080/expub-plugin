@@ -1564,7 +1564,12 @@ export function createSidePanel(): PanelRefs {
         '#header{height:54px!important}',
         '.weui-desktop-head{background:#fff!important;border-bottom:1px solid #ececec!important;box-shadow:0 1px 3px rgba(0,0,0,.04)!important;z-index:999!important}',
         '.media_header_placeholder{display:none!important}',
-        '.media_header_wrap{padding-top:9px!important;padding-bottom:9px!important;padding-left:16px!important;padding-right:16px!important}',
+        // 左内边距让出 logo 列（logo 占 30..146）；右收紧
+        '.media_header_wrap{padding-top:9px!important;padding-bottom:9px!important;padding-left:124px!important;padding-right:16px!important}',
+        // 追加件（动作钮组）靠右：margin-left:auto 吃掉中段剩余空间，紧贴账号区
+        '#header #expubgo-top-bar{margin-left:auto!important}',
+        // 账号区不参与 flex 生长（否则会把头像推离动作钮）
+        '#header .js_header_account{flex:0 0 auto!important}',
         // 其余容器归零（嵌套 padding 会叠加）；main 的 padding 不碰——微信 sticky 动态写它
         // （stylesheet 打不过 inline important），避让走 area 的 padding-top（applyEditorOffset，
         // 由 inline 拥有、此处不再归零）
