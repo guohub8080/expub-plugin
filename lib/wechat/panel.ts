@@ -1039,18 +1039,38 @@ export function createSidePanel(): PanelRefs {
   const moveNativeInsertBar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
     if (slot == null) return
-    const strip = document.querySelector<HTMLElement>('.media_list_box')
-    if (strip == null || strip.parentElement === slot) return
+    // 候选 = 非 decoy 的真身，或被微信回填了内容的 decoy（2026-10-17 终审：
+    // 微信 updatePluginViews 的 mount 目标是被搬走的容器 → appendChild on
+    // null 崩溃 → 连坐清空插入排——**页面加载 5 秒内必现**，与保存/预览无关）。
+    // 原位留同 class 替身给 mount 当挂载点，从源头防崩
+    const strip = [...document.querySelectorAll<HTMLElement>('.media_list_box')]
+      .find(el => el.parentElement !== slot && (!el.classList.contains('expubgo-decoy') || el.children.length > 0))
+    if (strip == null) return
+    const wasDecoy = strip.classList.contains('expubgo-decoy')
+    const home = strip.parentElement
     if (insertHomeParent == null) {
       insertHomeParent = strip.parentElement
       insertHomeNext = strip.nextSibling
     }
     for (const old of [...slot.children]) old.remove()
+    if (wasDecoy) {
+      strip.classList.remove('expubgo-decoy')
+      strip.style.removeProperty('display')
+    }
     strip.style.setProperty('margin', '0', 'important')
     strip.style.setProperty('min-width', '0', 'important')
     strip.style.setProperty('display', 'flex', 'important')
     strip.style.setProperty('align-items', 'center', 'important')
     slot.appendChild(strip)
+    // 原位替身（同 class 空壳、隐藏）：微信 mount 有挂载点不崩；若微信把内容
+    // 回填进替身，守望链按「有内容的 decoy」接回横条、再留新替身——自洽循环
+    if (home != null && home.querySelector(':scope > .media_list_box') == null) {
+      const decoy = document.createElement('div')
+      decoy.className = 'media_list_box expubgo-decoy'
+      decoy.style.display = 'none'
+      if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(decoy, insertHomeNext)
+      else home.appendChild(decoy)
+    }
   }
   const restoreNativeInsertBar = () => {
     // 槽里可能同时住着插入排与格式行（切换态），按类名取而非 firstElementChild
@@ -1058,6 +1078,8 @@ export function createSidePanel(): PanelRefs {
     const strip = slot?.querySelector<HTMLElement>('.media_list_box')
     if (strip == null) return
     if (insertHomeParent == null) return
+    // 先撤原位替身（还原时真身回原位，替身完成使命）
+    for (const decoy of document.querySelectorAll('.media_list_box.expubgo-decoy')) decoy.remove()
     if (insertHomeNext != null && insertHomeNext.parentElement === insertHomeParent) insertHomeParent.insertBefore(strip, insertHomeNext)
     else insertHomeParent.appendChild(strip)
     strip.style.removeProperty('display')
