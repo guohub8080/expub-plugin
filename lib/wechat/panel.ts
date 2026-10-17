@@ -1162,6 +1162,9 @@ export function createSidePanel(): PanelRefs {
       }
       document.getElementById(RAIL_HINT_ID)?.remove()
       rail.appendChild(sections)
+      // 每次实际搬入后拍几何快照（2026-10-17 排障：删除文章后挂栏偏移到
+      // 畸形上方——搬入后的落点必须留痕）
+      railGeometryProbe('收纳后')
     }
     // 容器原生 padding-top:40px（微信给编辑器原生位的上间距，诊断 v8 实锤：
     // head 底 713 → 封面组顶 754，41px 几乎全是它）——挂栏内归零，否则叠在
@@ -1613,20 +1616,27 @@ export function createSidePanel(): PanelRefs {
     // .js_imagedialog 等类名在编辑器工具栏（pop-opr「图片」按钮）同名复用，
     // 不限定则点工具栏图片按钮也会误触发还原（2026-10-16 弹窗普查连带发现）
     const isCoverFlow = target.closest('#js_cover_description_area') != null && target.closest(COVER_RESTORE_SEL) != null
-    // 侧栏（新建/切文章卡片——新建入口可能挂在文章列表外的侧栏头部，按
-    // 外层容器 #js_mp_sidemenu 兜住）：插件面板与挂栏自己也挂在这个容器
-    // 里，它们的点击不是「原生流程」，排除
-    const inSidemenu = target.closest('#js_mp_sidemenu') != null
-    const inPluginUI = target.closest('#' + EXPUB_PANEL_ID) != null
-    const inRail = target.closest('#' + CONFIG_RAIL_ID) != null
-    if (!isCoverFlow && (inPluginUI || inRail || !inSidemenu)) return
+    if (isCoverFlow) {
+      // 封面选择器（挂栏内的也算，先于插件 UI 排除判定）——微信封面弹窗
+      // 点确定靠 DOM 遍历找封面区，收纳位找不到就静默失败
+      if (document.getElementById(CONFIG_RAIL_ID) != null) {
+        unstowForNativeFlow('原生流程前整体还原（封面选择）')
+      }
+      return
+    }
+    // 默认面还原（2026-10-17 删除文章实锤收口）：旧版只认 #js_mp_sidemenu
+    // 内的点击，但删除链的「确定」在 **body 级弹窗**、悬停菜单也是 body 级
+    // popover——侧栏判定漏掉它们 → 挂栏态点确定 → select 渲染崩。改为排除
+    // 法：插件自家 UI（面板/挂栏/自绘横条）与编辑器本体（正文卡/标题/工具
+    // 条——编辑操作不涉设置区管线）之外**一律先还原**
+    if (target.closest('#' + EXPUB_PANEL_ID + ', #' + CONFIG_RAIL_ID + ', #' + TOPBAR_ID + ', #editor_pannel, #title, .edui-editor-toolbarbox') != null) return
     if (document.getElementById(CONFIG_RAIL_ID) == null) {
-      // 点了原生流程入口但块已在原生位（收纳没开/框已被移除）——留痕：
-      // 若 onOk 渲染随后仍崩，即证明崩因不是「还原缺失」而是「中途被抢收」
+      // 块已在原生位（收纳没开/框已被移除）——留痕：若 onOk 渲染随后仍
+      // 崩，即证明崩因不是「还原缺失」而是「中途被抢收」
       if (configToggle.cb.checked) logRail('点击原生入口（块已原生位）' + dialogCensus())
       return
     }
-    unstowForNativeFlow('原生流程前整体还原（' + (isCoverFlow ? '封面选择' : '文章列表') + '）')
+    unstowForNativeFlow('原生流程前整体还原（默认面）')
   }, true)
   // 弹窗出现的瞬间若块还收纳着 → 立即软还原（点击面猜不全的兜底：不管
   // 弹窗从哪个入口打开，出现即还原；用户点到弹窗内按钮至少还需数百毫秒，
@@ -1648,11 +1658,13 @@ export function createSidePanel(): PanelRefs {
     }
   }
   // 列表结构变更（删除文章后 Vue 重排/重建列表——面板挂载锚点与挂栏位置
-  // 都可能被冲掉）→ 去抖 300ms 拍几何快照
+  // 都可能被冲掉）→ 去抖 400ms 拍几何快照。⚠ 必须 subtree：文章卡在深层
+  // 子容器（appmsg_container_bd）里，首版只盯直接 childList 时删除卡后
+  // 探针一次都没触发（10:56 实锤，仅初始化拍了一张）
   const sideListHost = document.getElementById('js_side_article_list')
   if (sideListHost != null) {
-    const debouncedListProbe = debounce(() => { railGeometryProbe('列表变更') }, 300)
-    new MutationObserver(() => { debouncedListProbe() }).observe(sideListHost, { childList: true })
+    const debouncedListProbe = debounce(() => { railGeometryProbe('列表变更') }, 400)
+    new MutationObserver(() => { debouncedListProbe() }).observe(sideListHost, { childList: true, subtree: true })
   }
   const debouncedDialogGuard = debounce(() => {
     if (document.getElementById(CONFIG_RAIL_ID) == null) return
