@@ -938,7 +938,6 @@ export function createSidePanel(): PanelRefs {
     unwatchAccountChip()
     insertReflowObs?.disconnect()
     insertReflowObs = null
-    document.getElementById('expubgo-topbar-reset-banner')?.remove()
     stopTooltipGuard()
     stopPopupClampGuard()
     stopFormatDiag()
@@ -1395,14 +1394,14 @@ export function createSidePanel(): PanelRefs {
             moveNativeInsertBar()
             reflowInsertStrip()
           } else {
-            console.warn('[ExPubPlugin][topbar] 插入排内容未重建，点横幅恢复')
-            showTopbarResetBanner()
+            // 不再弹恢复横幅（2026-10-17 用户定则「非常笨」）：自愈失败静默，
+            // console 留痕 + 下一轮看门狗/钩子还会再试
+            console.warn('[ExPubPlugin][topbar] 插入排暂未重建（会持续重试），F5 可立即恢复')
           }
           finish()
         }, 600)
       } else {
-        console.warn('[ExPubPlugin][topbar] 插入排内容被收走且原位不可用，点横幅恢复')
-        showTopbarResetBanner()
+        console.warn('[ExPubPlugin][topbar] 插入排被收走且原位不可用（会持续重试），F5 可立即恢复')
         finish()
       }
     }, immediate ? 300 : 800)
@@ -1421,26 +1420,6 @@ export function createSidePanel(): PanelRefs {
       recoverInsertStrip()
     })
     insertWatchdog.observe(slot, { childList: true, subtree: true })
-  }
-  // 不可恢复清空的恢复横幅（2026-10-17 用户实锤「保存后中间没了」）：保存触发
-  // 微信重渲染清空插入排且原位无重建时，弹常驻小横幅一键刷新恢复——不自动
-  // reload（可能存在未保存内容，让用户显式点）；横幅随横条拆除消失
-  const RESET_BANNER_ID = 'expubgo-topbar-reset-banner'
-  const showTopbarResetBanner = () => {
-    if (document.getElementById(RESET_BANNER_ID) != null) return
-    const b = document.createElement('div')
-    b.id = RESET_BANNER_ID
-    b.style.cssText = 'position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:10000;background:#fff7e6;border:1px solid #ffb900;border-radius:6px;padding:8px 14px;font-size:12px;color:#333;box-shadow:0 2px 8px rgba(0,0,0,.12);display:flex;gap:10px;align-items:center;'
-    const label = document.createElement('span')
-    label.textContent = '微信重置了顶栏内容（保存等操作触发）'
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.textContent = '恢复（刷新页面）'
-    btn.style.cssText = 'border:none;border-radius:4px;background:#07c160;color:#fff;padding:4px 10px;font-size:12px;cursor:pointer;'
-    btn.onclick = () => { window.location.reload() }
-    b.appendChild(label)
-    b.appendChild(btn)
-    document.body.appendChild(b)
   }
   // ── 插入排响应式（2026-10-17 用户定则：左右固定、中间可变自适应）──
   // 槽 flex:1 可缩，空间不足按「低频优先」渐进隐藏 chip；空间回来按逆序恢复。
@@ -1494,6 +1473,11 @@ export function createSidePanel(): PanelRefs {
       // 工具条手型光标（2026-10-17 用户观察「箭头不像可点」）：UEditor 按钮原生
       // 不设 cursor（computed=auto 箭头），补 pointer 消除「看着不可点」的观感
       '#expubgo-top-bar .edui-toolbar > *{cursor:pointer!important}',
+      // 压制微信教育引导弹层（2026-10-17 用户实锤「支持添加话题卡片老是弹」）：
+      // education-dialog 是全屏遮罩引导，插入排反复搬动/重建让微信的「已展示」
+      // 状态失效、每轮重弹——横条激活期间一律不显示（其自过期日志 aiLayoutEdu
+      // Dialog: dialog expired 证明遮罩挡点击的危害真实存在过）
+      '.education-dialog{display:none!important}',
       // 账号区贴紧动作钮（2026-10-17 实测 95px 假间隙，两轮定位）：①死空间主凶
       // = tpl_header_extra 自带 margin-left:70px（微信原生用于把账号区从导入 chip
       // 旁推开）钳到 8；②头像前 operation-group_default 的 15px 钳 0；③块 padding/
