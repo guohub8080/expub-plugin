@@ -162,7 +162,7 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 2. DOM 兜底：`hideHeaderChildren` 隐藏 `.menu-pop__wrp` 里除侧栏外全部子元素；`applySidemenuTop` 重打 top。全部 `setProperty(..., 'important')`——微信样式表带 !important 会压过普通内联。
 3. MutationObserver（childList 盯 wrp + attributes 盯侧栏 style）持续补：新插子元素补隐藏 + 侧栏被整个换掉时重打 top + style 被整体重写时重断言（同值幂等不自激）。**侧栏 top 双保险**：内联 important 为主 + 样式表 `#expubgo-side-top`（ID 选择器 + important）兜底。开关关闭 = 移除 style 节点 + removeProperty + 恢复子元素 + 断 observer + 拆横条。
 
-**自绘横条（`#expubgo-top-bar`）**：50px 吸顶（视口顶常量 0——main 的 top 随微信状态漂移，测量锚定会留陈旧值）、横向铺满主区宽；首位 = 原生公众号 Logo 真身搬家（`.weui-desktop-logo` 整壳，h1 换 div + 等比缩）；其余内容避让留 TOPBAR_GAP=10。锚定随 resize 防抖重锚 + 挂载后 600ms×10 轮重试。
+**自绘横条（`#expubgo-top-bar`）**：50px 吸顶（视口顶常量 0——main 的 top 随微信状态漂移，测量锚定会留陈旧值）、横向铺满主区宽；首位 = 原生公众号 Logo 真身搬家（`.weui-desktop-logo` 整壳，h1 换 div + 等比缩）；**末位 = 原生第一栏账号区整块搬家（2026-10-17）**：`.js_header_account`（文档导入 + 模板合规项 + 头像/昵称/类型 + 账号下拉：账号详情/认证详情/功能设置/切换账号/退出登录）——整块搬而非逐项转调，下拉锚定随节点走不破坏；原生块三子元素纵向堆 54px 装不进 51px 横条，钳 `display:flex` 横排后 32px 落位（`moveNativeAccount`/`restoreNativeAccount`，同 logo 搬家生命周期挂 `applyBarLayout`）；其余内容避让留 TOPBAR_GAP=10。锚定随 resize 防抖重锚 + 挂载后 600ms×10 轮重试。
 
 **按钮 = 转调器**：图片/视频/音频/链接在 `.edui-editor-toolbarbox` 子树按文字/title 找**最深命中叶子** `.click()`；**三颗动作钮（发表 #js_send / 预览 #js_preview / 保存为草稿 #js_submit）= 自绘 feather 图标转调**（send/eye/save、stroke=currentColor、**无文字**——triggerWechatSave 文案匹配免疫自点回环；**span 壳内层 button 才是事件宿主**，nativeActionBtn 优先点内层）；真钮留在 `#js_button_area` 随 `#bottom_main` 整体隐藏（旧「真身搬家版」moveBottomButtons 已删）。状态同步 observer 盯真钮（style/disabled + 子树）→ 图标隐藏/置灰/tooltip 跟随。**点击必须先软还原**（见 §3.5 原生位纪律）。display:none 不影响 .click()；闪色反馈（绿=命中 / 红=没找到，800ms）。`triggerWechatSave` 加全量按钮回退（排除插件自建 `[id^="expubgo-"]` 防自点回环——isVisible 过滤会漏掉被藏的原生保存按钮）。
 

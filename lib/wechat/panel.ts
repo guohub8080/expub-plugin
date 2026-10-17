@@ -843,6 +843,14 @@ export function createSidePanel(): PanelRefs {
       actionSlot.appendChild(b)
     }
     bar.appendChild(actionSlot)
+    // 末位槽位：原生第一栏账号区整块搬家到此（moveNativeAccount）——第一栏
+    // 右侧整块 = .js_header_account（文档导入 + 模板合规项 + 头像/昵称/类型 +
+    // 账号下拉），整块搬保住锚定在该节点上的原生下拉交互（2026-10-17 用户
+    // 需求：第一栏并入新版顶栏）
+    const accountSlot = document.createElement('span')
+    accountSlot.id = 'expubgo-account-slot'
+    accountSlot.style.cssText = 'display:flex;align-items:center;flex:none;margin-left:8px;'
+    bar.appendChild(accountSlot)
     return bar
   }
   const anchorTopBar = () => {
@@ -863,6 +871,7 @@ export function createSidePanel(): PanelRefs {
   const applyBarLayout = () => {
     anchorTopBar()
     moveNativeLogo()
+    moveNativeAccount()
     syncActionIcons()
   }
   const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
@@ -941,6 +950,41 @@ export function createSidePanel(): PanelRefs {
     if (logoHomeNext != null && logoHomeNext.parentElement === logoHomeParent) logoHomeParent.insertBefore(logo, logoHomeNext)
     else logoHomeParent.appendChild(logo)
   }
+  // 原生第一栏账号区搬家（2026-10-17）：第一栏右侧整块 .js_header_account
+  // （文档导入 + 模板合规项 tpl_item.legalCheck + weui-desktop-account 头像/
+  // 昵称/类型 + 账号下拉：账号详情/认证详情/功能设置/切换账号/退出登录）从被
+  // 隐藏的 #header 搬进横条末位。整块搬而非逐项转调：账号下拉是锚定在该节点
+  // 上的原生交互，搬走节点锚点跟着走、功能原样——同 logo 搬家模式；原生块
+  // 实测 365×36，横条 50px 放得下，内部布局全留微信自己的，只钳外距
+  let accountHomeParent: Node | null = null
+  let accountHomeNext: Node | null = null
+  const moveNativeAccount = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-account-slot')
+    if (slot == null) return
+    const acct = document.querySelector<HTMLElement>('.js_header_account')
+    if (acct == null || acct.parentElement === slot) return
+    if (accountHomeParent == null) {
+      accountHomeParent = acct.parentElement
+      accountHomeNext = acct.nextSibling
+    }
+    for (const old of [...slot.children]) old.remove()
+    // 钳横排（2026-10-17 实测）：原生块三子元素按文档流纵向堆叠 = 54px 装不进
+    // 51px 横条（上冒 2px 下超 1.6px）；display:flex 横排后高取子项最大 32px，
+    // 文档导入 chip 与账号行并排居中，下拉锚定不受影响
+    acct.style.setProperty('margin', '0', 'important')
+    acct.style.setProperty('display', 'flex', 'important')
+    acct.style.setProperty('align-items', 'center', 'important')
+    acct.style.setProperty('gap', '10px', 'important')
+    slot.appendChild(acct)
+  }
+  const restoreNativeAccount = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-account-slot')
+    if (slot == null || slot.firstElementChild == null) return
+    const acct = slot.firstElementChild
+    if (accountHomeParent == null) return
+    if (accountHomeNext != null && accountHomeNext.parentElement === accountHomeParent) accountHomeParent.insertBefore(acct, accountHomeNext)
+    else accountHomeParent.appendChild(acct)
+  }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
     const wrp = document.querySelector('.menu-pop__wrp')
@@ -992,6 +1036,7 @@ export function createSidePanel(): PanelRefs {
       // 顶栏优化的另一半：自绘纤细横条上线（插入钮/三颗动作图标钮转调微信原生）
       showTopBar()
       moveNativeLogo()
+      moveNativeAccount()
     } else if (!hide && existing != null) {
       existing.remove()
       document.getElementById(SIDE_TOP_STYLE_ID)?.remove()
@@ -1009,9 +1054,10 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
-      // 原生 Logo 搬回原处（横条删除会连带删掉槽位内容）；三颗动作图标钮是
-      // 自绘转调、真钮从未离开底栏，无需还原
+      // 原生 Logo / 第一栏账号区搬回原处（横条删除会连带删掉槽位内容）；三颗
+      // 动作图标钮是自绘转调、真钮从未离开底栏，无需还原
       restoreNativeLogo()
+      restoreNativeAccount()
       // 新版顶栏关闭后宽度是否保留由「编辑器可变宽度」决定（晚绑定引用，
       // 定义在滑动条区——运行期调用，TDZ 安全）
       syncEditorWidth()
