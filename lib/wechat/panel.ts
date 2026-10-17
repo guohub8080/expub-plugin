@@ -1375,6 +1375,12 @@ export function createSidePanel(): PanelRefs {
       // 工具条手型光标（2026-10-17 用户观察「箭头不像可点」）：UEditor 按钮原生
       // 不设 cursor（computed=auto 箭头），补 pointer 消除「看着不可点」的观感
       '#expubgo-top-bar .edui-toolbar > *{cursor:pointer!important}',
+      // 弹层裁切根修（2026-10-17 终审实锤）：按钮壳 .edui-splitbutton/.edui-combox
+      // 通用 CSS 是 overflow:hidden（高仅 21px）——原生靠作用域限定的覆盖样式放行
+      // 弹层，该样式在跨域样式表且锚定 toolbarbox 祖先，搬出行后失配回落 hidden，
+      // 弹层被裁成钮内一小条「开了但看不见」（rect 完好/绘制没了，elementFromPoint
+      // 永远命不中）。横条内强制 visible 放行
+      '#expubgo-top-bar .edui-toolbar > *{overflow:visible!important}',
     ].join('\n')
     document.head.appendChild(st)
   }
