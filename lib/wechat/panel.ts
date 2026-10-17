@@ -751,7 +751,11 @@ export function createSidePanel(): PanelRefs {
     // （2026-10-17 用户定则：第一行的插入排才是重点，格式工具条不要）
     const insertSlot = document.createElement('span')
     insertSlot.id = 'expubgo-insert-slot'
-    insertSlot.style.cssText = 'display:flex;align-items:center;flex:none;margin-left:8px;'
+    // flex:1 可缩 + min-width:0（2026-10-17 用户定则：左右固定、中间可变响应
+    // 式）：空间不足时 reflowInsertStrip 按低频优先渐进隐藏 chip——不能用
+    // overflow 滚动/裁切（会把 y 轴折算成 auto，chip 锚定下拉/格式条弹层挂在
+    // 容器内会重演被裁的坑）
+    insertSlot.style.cssText = 'display:flex;align-items:center;flex:1 1 auto;min-width:0;margin-left:8px;'
     bar.appendChild(insertSlot)
     const spacer = document.createElement('span')
     spacer.style.cssText = 'flex:1;'
@@ -787,7 +791,10 @@ export function createSidePanel(): PanelRefs {
         // ret=200002「参数错误」）——先软还原再转调。预览/发表会弹**真**
         // 弹窗（hasOpenDialog 可见），对账在弹窗期间不抢收、关闭后自动
         // 收回；保存无弹窗，走默认 2.5s 保持
-        unstowForNativeFlow('动作钮转调 ' + def.title)
+        // 软还原失败不得阻断转调（2026-10-17 用户实锤「保存后预览窗口不弹」：
+        // 保存触发的微信重渲染会打断还原链——try 包住，还原尽人事、原生点击
+        // 必须照发）
+        try { unstowForNativeFlow('动作钮转调 ' + def.title) } catch { /* 重渲染后链断——跳过还原继续转调 */ }
         // 三钮统一转圈（2026-10-17 用户定则：旋转=正在处理，命中不用闪色）。
         // 完成信号按 spinWatch 分流（见 ACTION_BTNS 注释）；stopSpin 幂等，
         // 先到的收口、后到的空转
@@ -878,6 +885,7 @@ export function createSidePanel(): PanelRefs {
     }
     moveNativeAccount()
     syncActionIcons()
+    reflowInsertStrip()
   }
   const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
   let topBarRetry: ReturnType<typeof setInterval> | null = null
@@ -900,6 +908,12 @@ export function createSidePanel(): PanelRefs {
     ensureBarNativeStyle()
     watchInsertStrip()
     watchAccountChip()
+    // 响应式：横条宽度随视口变（fixed 双锚定）——盯 bar 尺寸变化即重排插入排
+    const barEl = document.getElementById(TOPBAR_ID)
+    if (barEl != null) {
+      insertReflowObs = new ResizeObserver(() => { reflowInsertStrip() })
+      insertReflowObs.observe(barEl)
+    }
   }
   const hideTopBar = () => {
     if (topBarRetry != null) {
@@ -909,6 +923,9 @@ export function createSidePanel(): PanelRefs {
     unwatchActionIcons()
     unwatchInsertStrip()
     unwatchAccountChip()
+    insertReflowObs?.disconnect()
+    insertReflowObs = null
+    document.getElementById('expubgo-topbar-reset-banner')?.remove()
     stopTooltipGuard()
     stopPopupClampGuard()
     stopFormatDiag()
@@ -1018,6 +1035,7 @@ export function createSidePanel(): PanelRefs {
     }
     for (const old of [...slot.children]) old.remove()
     strip.style.setProperty('margin', '0', 'important')
+    strip.style.setProperty('min-width', '0', 'important')
     strip.style.setProperty('display', 'flex', 'important')
     strip.style.setProperty('align-items', 'center', 'important')
     slot.appendChild(strip)
@@ -1031,6 +1049,9 @@ export function createSidePanel(): PanelRefs {
     if (insertHomeNext != null && insertHomeNext.parentElement === insertHomeParent) insertHomeParent.insertBefore(strip, insertHomeNext)
     else insertHomeParent.appendChild(strip)
     strip.style.removeProperty('display')
+    strip.style.removeProperty('min-width')
+    // 响应式隐藏的 chip 一并解除（回原生位要完整）
+    for (const item of strip.querySelectorAll<HTMLElement>('.tpl_item')) item.style.removeProperty('display')
   }
   // ── 格式工具条切换（2026-10-17 用户需求：点一下换成原生第二行）──搬
   // `.edui-toolbar` 行本体（31 项：撤销/字形/字号/颜色/对齐/行距/列表/表格/
@@ -1342,10 +1363,60 @@ export function createSidePanel(): PanelRefs {
         moveNativeInsertBar()
       } else {
         console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且原位未重建，F5 编辑器页即恢复')
+        showTopbarResetBanner()
       }
     })
     insertWatchdog.observe(slot, { childList: true, subtree: true })
   }
+  // 不可恢复清空的恢复横幅（2026-10-17 用户实锤「保存后中间没了」）：保存触发
+  // 微信重渲染清空插入排且原位无重建时，弹常驻小横幅一键刷新恢复——不自动
+  // reload（可能存在未保存内容，让用户显式点）；横幅随横条拆除消失
+  const RESET_BANNER_ID = 'expubgo-topbar-reset-banner'
+  const showTopbarResetBanner = () => {
+    if (document.getElementById(RESET_BANNER_ID) != null) return
+    const b = document.createElement('div')
+    b.id = RESET_BANNER_ID
+    b.style.cssText = 'position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:10000;background:#fff7e6;border:1px solid #ffb900;border-radius:6px;padding:8px 14px;font-size:12px;color:#333;box-shadow:0 2px 8px rgba(0,0,0,.12);display:flex;gap:10px;align-items:center;'
+    const label = document.createElement('span')
+    label.textContent = '微信重置了顶栏内容（保存等操作触发）'
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.textContent = '恢复（刷新页面）'
+    btn.style.cssText = 'border:none;border-radius:4px;background:#07c160;color:#fff;padding:4px 10px;font-size:12px;cursor:pointer;'
+    btn.onclick = () => { window.location.reload() }
+    b.appendChild(label)
+    b.appendChild(btn)
+    document.body.appendChild(b)
+  }
+  // ── 插入排响应式（2026-10-17 用户定则：左右固定、中间可变自适应）──
+  // 槽 flex:1 可缩，空间不足按「低频优先」渐进隐藏 chip；空间回来按逆序恢复。
+  // 不能用 overflow 滚动/裁切：y 轴会被折算成 auto，chip 锚定下拉与格式条弹层
+  // 都挂在容器内部，重演弹层被裁。格式条（UEditor 891px）不参与——临时态，
+  // 超窄随 spacer 溢出
+  const INSERT_HIDE_ORDER = ['收入变现', '礼物', '账号名片', '地理位置', '视频号', '问答', '搜索', '模板', '投票', '小程序']
+  const reflowInsertStrip = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const strip = slot?.querySelector<HTMLElement>('.media_list_box')
+    if (slot == null || strip == null) return
+    if (slot.querySelector('.edui-toolbar') != null) return
+    if (strip.children.length === 0) return
+    const items = [...strip.querySelectorAll<HTMLElement>('.tpl_item')]
+    const ordered = INSERT_HIDE_ORDER
+      .map(label => items.find(el => (el.textContent || '').trim().startsWith(label) && !el.classList.contains('tool-box')))
+      .filter((el): el is HTMLElement => el != null)
+    // 先全部恢复再按序藏到装得下（min-width:0 下 scrollWidth=自然内容宽、
+    // clientWidth=收缩后盒宽，两者之差就是要藏的量）
+    for (const el of items) el.style.removeProperty('display')
+    let i = 0
+    while (strip.scrollWidth > strip.clientWidth + 1 && i < ordered.length) {
+      const victim = ordered[i]
+      if (victim == null) break
+      victim.style.setProperty('display', 'none', 'important')
+      i += 1
+    }
+    if (i > 0) logDebug('顶栏', '响应式：空间不足，已隐藏低频 chip × ' + i)
+  }
+  let insertReflowObs: ResizeObserver | null = null
   const unwatchInsertStrip = () => {
     insertWatchdog?.disconnect()
     insertWatchdog = null
