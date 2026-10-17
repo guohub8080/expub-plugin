@@ -1585,6 +1585,11 @@ export function createSidePanel(): PanelRefs {
         '#header #expubgo-top-bar{margin-left:auto!important}',
         // 账号区不参与 flex 生长（否则会把头像推离动作钮）
         '#header .js_header_account{flex:0 0 auto!important}',
+        // Logo 缩到旧版尺寸（2026-10-18 用户反馈「再缩小一些，之前那个大小挺好」）：
+        // 旧自绘横条版是 150×25 contain 居中——原生 h1 116×44 带 12px 上内边距，
+        // 这里按同配方还原
+        '#header .weui-desktop-logo{height:25px!important;padding:0!important;margin:0!important;display:flex!important;align-items:center!important}',
+        '#header .weui-desktop-logo__inner{display:block!important;width:150px!important;height:25px!important;background-size:contain!important;background-repeat:no-repeat!important;background-position:center center!important}',
         // 其余容器归零（嵌套 padding 会叠加）；main 的 padding 不碰——微信 sticky 动态写它
         // （stylesheet 打不过 inline important），避让走 area 的 padding-top（applyEditorOffset，
         // 由 inline 拥有、此处不再归零）
