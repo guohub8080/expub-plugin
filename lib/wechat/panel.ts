@@ -1599,6 +1599,11 @@ export function createSidePanel(): PanelRefs {
   // 功能/结构——同底部按钮/Logo 真身搬家的项目先例；弹层的确定/取消照常
   // 工作，微信 v-show/v-if 关闭不受位置影响。还原原生位时清掉定位。──
   let readMoreCaught: HTMLElement | null = null
+  // 原文链接行最近一次点击时刻——URL 编辑器（weui dialog）在点击后 ~500ms 弹
+  // 出、捕获 900ms 才跑，弹窗守卫（~600ms 去抖）会先看到它；这个时间窗让守卫
+  // 知道「这是捕获目标，别抢」（2026-10-17 二轮实锤：守卫把它当普通弹窗触发
+  // 软还原，刚挪到挂栏旁的弹层半秒后被释放跳走）
+  let lastReadMoreClickAt = 0
   const releaseReadMorePanel = () => {
     if (readMoreCaught == null) return
     for (const prop of ['position', 'left', 'top', 'width', 'max-width', 'z-index']) readMoreCaught.style.removeProperty(prop)
@@ -1612,7 +1617,7 @@ export function createSidePanel(): PanelRefs {
     el.style.setProperty('position', 'fixed', 'important')
     el.style.setProperty('left', Math.round(rr.right + 12) + 'px', 'important')
     el.style.setProperty('top', Math.max(12, Math.round(rr.top)) + 'px', 'important')
-    el.style.setProperty('max-width', '340px', 'important')
+    el.style.setProperty('max-width', '420px', 'important')
     el.style.setProperty('z-index', '9999', 'important')
     readMoreCaught = el
     logRail('原文链接弹层已挪至挂栏旁（' + Math.round(rr.right + 12) + ', ' + Math.max(12, Math.round(rr.top)) + '）')
@@ -1774,8 +1779,19 @@ export function createSidePanel(): PanelRefs {
     // 排除判定之前——行在挂栏内，放后面被排除表吞掉
     const readMoreRow = target.closest('.setting-group__checkbox-item')
     if (readMoreRow != null && (readMoreRow.textContent ?? '').includes('原文链接')) {
-      if (document.getElementById(CONFIG_RAIL_ID) != null) catchReadMorePanel()
+      if (document.getElementById(CONFIG_RAIL_ID) != null) {
+        lastReadMoreClickAt = Date.now()
+        catchReadMorePanel()
+      }
       return
+    }
+    // 被挪到挂栏旁的原文链接弹层内的点击不还原（2026-10-17 二轮实锤 11:40:23：
+    // 点 .js_url 输入框 → 默认面还原 → 弹层定位被释放 + 容器跳回原生位，编辑
+    // 会话被打断）。连带弹层所属 weui dialog 壳——遮罩是壳内兄弟层，点遮罩
+    // 关闭也是合法交互
+    if (readMoreCaught != null) {
+      const caughtWrp = readMoreCaught.closest('.weui-desktop-dialog__wrp')
+      if (readMoreCaught.contains(target) || (caughtWrp != null && caughtWrp.contains(target))) return
     }
     // 默认面还原（2026-10-17 删除文章实锤收口）：旧版只认 #js_mp_sidemenu
     // 内的点击，但删除链的「确定」在 **body 级弹窗**、悬停菜单也是 body 级
@@ -1826,6 +1842,14 @@ export function createSidePanel(): PanelRefs {
   const debouncedDialogGuard = debounce(() => {
     if (document.getElementById(CONFIG_RAIL_ID) == null) return
     if (!hasOpenDialog()) return
+    // 原文链接弹层会话豁免（2026-10-17 二轮实锤：URL 编辑器本体就是 weui
+    // dialog，捕获挪到挂栏旁后本守卫把它当「弹窗出现」触发软还原——弹层定位
+    // 被 releaseReadMorePanel 释放、当场跳走。两条豁免线：① 已捕获且仍可见
+    // （编辑会话进行中）；② 原文链接行点击后 1.5s 内（弹窗 ~500ms 出现、捕获
+    // 900ms 才跑，守卫 ~600ms 去抖先看到，时间窗桥接到捕获完成）。真弹崩了有
+    // RENDER_ERROR 抢救钩子兜底，不靠本守卫
+    const caughtAlive = readMoreCaught != null && readMoreCaught.isConnected && readMoreCaught.getClientRects().length > 0
+    if (caughtAlive || Date.now() - lastReadMoreClickAt < 1500) return
     // 弹窗文案采集（2026-10-17）：可见弹窗的首 60 字——「是否删除xx」这类
     // 确认框是谁、何时出现，与几何快照对时
     const dialogEl = [...document.querySelectorAll<HTMLElement>('[class*="dialog" i], [class*="modal" i], [role=dialog]')]
