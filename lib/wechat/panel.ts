@@ -1415,18 +1415,42 @@ export function createSidePanel(): PanelRefs {
       } else {
         console.warn('[ExPubPlugin][topbar] 插入排原位不可用，直接守望')
       }
-      let waited = 0
-      const watch = setInterval(() => {
-        waited += 1
-        const inSlot = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
-        if (inSlot != null && inSlot.children.length > 0) { clearInterval(watch); insertRecovering = false; return }
-        if (tryRemount()) { clearInterval(watch); insertRecovering = false; return }
-        if (waited >= 16) {
-          clearInterval(watch)
-          console.warn('[ExPubPlugin][topbar] 插入排 8s 未回填——保存落盘后刷新兜底')
-          reloadAfterSave()
-        }
-      }, 500)
+      // 弹窗闸（2026-10-17 实锤：点预览→微信 destroyPluginViews 主动销毁插件
+      // 视图，**弹窗开启期间不重建**——守望若在弹窗期倒计时会白耗完再触发刷新，
+      // 用户关弹窗后反而要等保存+reload）：有弹窗就等它关闭再开始守望，重建窗口
+      // 就在关弹窗前后
+      const startWatch = () => {
+        let waited = 0
+        const watch = setInterval(() => {
+          waited += 1
+          const inSlot = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
+          if (inSlot != null && inSlot.children.length > 0) { clearInterval(watch); insertRecovering = false; return }
+          if (tryRemount()) { clearInterval(watch); insertRecovering = false; return }
+          if (waited >= 12) {
+            clearInterval(watch)
+            console.warn('[ExPubPlugin][topbar] 插入排 6s 未回填——保存落盘后刷新兜底')
+            reloadAfterSave()
+          }
+        }, 500)
+      }
+      if (hasOpenDialog()) {
+        logDebug('顶栏', '弹窗在场——守望挂起，等关弹窗再计时')
+        let waitedDialog = 0
+        const waitClose = setInterval(() => {
+          waitedDialog += 1
+          if (!hasOpenDialog()) {
+            clearInterval(waitClose)
+            logDebug('顶栏', '弹窗已关——开始守望微信重建')
+            startWatch()
+          } else if (waitedDialog >= 600) {
+            clearInterval(waitClose)
+            console.warn('[ExPubPlugin][topbar] 弹窗 5 分钟未关，放弃守望')
+            insertRecovering = false
+          }
+        }, 500)
+      } else {
+        startWatch()
+      }
     }, immediate ? 300 : 800)
   }
   // 自愈失败兜底（2026-10-17 用户定则「关预览要刷回来」）：微信销毁插入排后
