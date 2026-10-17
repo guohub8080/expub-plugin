@@ -1686,17 +1686,22 @@ export function createSidePanel(): PanelRefs {
         if (kid instanceof HTMLElement) logRail('  壳子层 ' + descEl(kid) + ' pos=' + getComputedStyle(kid).position + ' ' + descRect(kid))
       }
       let sample = 0
+      let seenAlive = host.getClientRects().length > 0
       const watch = setInterval(() => {
         sample += 1
+        const alive = host.isConnected && host.getClientRects().length > 0
+        if (alive) seenAlive = true
         // 弹层一关闭（节点移除/隐藏）**立即释放 modal 样式**（2026-10-17 八轮
         // 实锤「再点打不开」：样式残留在微信复用的弹层壳上，干扰它自己的开合
-        // 状态机，下次打开失败）。60s 上限防泄漏
-        if (!host.isConnected || host.getClientRects().length === 0) {
+        // 状态机，下次打开失败）。宽限：预置 modal 化的壳此刻可能还隐藏（微信
+        // ~100-300ms 后才开），没见过它可见之前不释放（10 拍宽限）。60s 上限
+        // 防泄漏
+        if (!alive && (seenAlive || sample >= 10)) {
           clearInterval(watch)
           releaseReadMorePanel()
           return
         }
-        if (sample <= 8) {
+        if (alive && sample <= 8) {
           logRail('  modal 追踪#' + sample + ' 盒 ' + descRect(host))
         }
         if (sample > 200) clearInterval(watch)
@@ -1726,6 +1731,16 @@ export function createSidePanel(): PanelRefs {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
     const before = sweepFloatingPanels()
+    // 预置 modal 化（2026-10-17 十轮：12:47 两会话实测捕获都落 [900ms] 兜底
+    // ——popover 是 v-show 型，节点常驻、开合只改 style/class，childList 观察
+    // 器够不着，弹层总要先在漂移位渲染 900ms 再跳居中＝「还是弹了一下」。
+    // 点击当拍直接 modal 化还隐藏着的目标（.js_url 输入框的 popover 壳），
+    // 微信打开它的第一帧就是居中——零漂移零跳；v-if 型（节点不存在）自然落
+    // 空，走下面的观察器/兜底）
+    const preHost = document.querySelector<HTMLElement>('input.js_url')?.closest<HTMLElement>('.popover')
+    if (preHost != null && readMoreCaught !== preHost) {
+      modalizeReadMorePanel(preHost, '预置')
+    }
     // 壳判定与处理（即时捕获 / 定时兜底共用）：diff 出新可见悬浮壳 → 文字特征
     // 加权排序 → inline 展开不动 / 越界 modal 化。返回是否已处理
     const attempt = (reason: string): boolean => {
@@ -1763,9 +1778,11 @@ export function createSidePanel(): PanelRefs {
     // 算的原生位坐标出现、捕获后才跳到居中，每次点击都可见地「跳一下」
     // （12:09 日志实锤：46.9 才 modal 化，之前 900ms 弹层在漂移位）。改为点击
     // 即挂 body 观察器，弹层节点一冒头当拍 modal 化（淡入 ~300ms，捕获在其间
-    // 完成，视觉上直接以居中形态出现）；900ms 兜底末试 + 未捕获留痕
+    // 完成，视觉上直接以居中形态出现）。**十轮补 attributes 通道**：v-show 型
+    // 弹层开合只改 style/class，childList 看不见（12:47 实测两次都落 900ms
+    // 兜底）；窗口只有 900ms，attributes 噪音可控。900ms 兜底末试 + 未捕获留痕
     const obs = new MutationObserver(() => { if (attempt('即时')) obs.disconnect() })
-    obs.observe(document.body, { childList: true, subtree: true })
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
     setTimeout(() => {
       obs.disconnect()
       if (!attempt('900ms')) {
