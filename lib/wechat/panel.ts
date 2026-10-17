@@ -575,8 +575,11 @@ export function createSidePanel(): PanelRefs {
   ]
   // 保存转圈（2026-10-17 用户需求）：保存期间图标换旋转弧圈，真钮观察器看到
   // 文案离开「保存中/发布中」即恢复原图标（6s 兜底防卡转）。keyframes 注入
-  // document.head 一次，横条拆除时留着无害（id 幂等）
-  const SPINNER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" style="pointer-events:none;animation:expubgo-spin 0.8s linear infinite;"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="40 17"/></svg>'
+  // document.head 一次，横条拆除时留着无害（id 幂等）。弧圈 stroke 钉死 #333
+  // 不用 currentColor：onclick 尾随的 flashTopBtn 命中闪绿会给钮灌 #07c160
+  // 800ms，currentColor 弧圈整个被染绿（2026-10-17 实测反馈）——转圈是
+  // 「保存进行中」的中性状态指示，不参与点击命中闪色
+  const SPINNER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" style="pointer-events:none;animation:expubgo-spin 0.8s linear infinite;"><circle cx="12" cy="12" r="9" fill="none" stroke="#333" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="40 17"/></svg>'
   const ensureSpinKeyframes = () => {
     if (document.getElementById('expubgo-spin-style') != null) return
     const st = document.createElement('style')
