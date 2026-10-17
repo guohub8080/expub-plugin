@@ -1121,11 +1121,12 @@ export function createSidePanel(): PanelRefs {
       preview.style.setProperty('flex-shrink', '0', 'important')
       preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
       preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
-      // 固定尺寸上限（2026-10-17 用户定则）：calc 配式的宽度基准是挂栏行宽，
-      // 长内容（原文链接 URL 等）一度把列撑爆、预览跟着炸——90px 上限与原生位
-      // 同天花板，基准被污染也兜得住
-      preview.style.setProperty('max-width', '90px', 'important')
-      preview.style.setProperty('max-height', '90px', 'important')
+      // 尺寸上限（2026-10-17 四轮修正：三轮设的 90px 在挂栏定宽后开始咬合——
+      // 行宽 349 的配方 calc((100%-10)/3.35)≈101，被钳到 90 导致两格 [102,90]
+      // 不等高「又小一块」。定宽修复已消除宽度污染根源，上限只作兜底：抬到
+      // 120（原生位同天花板），配方在正常列宽〔≤380〕下自然生效、两格等高
+      preview.style.setProperty('max-width', '120px', 'important')
+      preview.style.setProperty('max-height', '120px', 'important')
     } else {
       row.style.setProperty('flex-direction', 'column', 'important')
       row.style.setProperty('gap', '10px', 'important')
