@@ -1357,11 +1357,10 @@ export function createSidePanel(): PanelRefs {
     importChipObs?.disconnect()
     importChipObs = null
   }
-  // 插入排自愈主流程 v3（2026-10-17 用户定则「不要整页 reload」+ 日志实锤微信
-  // 会多波重渲染：23:37:39 原位重建重搬成功、23:37:40 又被二波清空——churn 期
-  // 重建随时会来）：清空后 ①原位已有重建即弃壳重搬 ②无重建则空壳送回原位
-  // 并**守望 45s**（每 1s 查：壳被回填 or 原位出新节点 → 立即重搬，全程零刷
-  // 新）③45s 仍空才走保存落盘+刷新兜底（微信彻底崩了的最后手段）
+  // 插入排自愈主流程 v4（2026-10-17）：清空后 ①原位已有重建即重搬 ②空壳送回
+  // 原位**守望 8s、每 500ms 查**（日志实锤微信回填都是秒级——多波 churn 在
+  // 几秒内平息，守望半秒粒度接回）③8s 仍空才保存落盘+刷新兜底。全程零刷新
+  // 直到兜底那一步
   let insertRecovering = false
   const recoverInsertStrip = (immediate = false) => {
     if (insertRecovering) return
@@ -1400,12 +1399,12 @@ export function createSidePanel(): PanelRefs {
         const inSlot = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
         if (inSlot != null && inSlot.children.length > 0) { clearInterval(watch); insertRecovering = false; return }
         if (tryRemount()) { clearInterval(watch); insertRecovering = false; return }
-        if (waited >= 45) {
+        if (waited >= 16) {
           clearInterval(watch)
-          console.warn('[ExPubPlugin][topbar] 插入排 45s 未回填——保存落盘后刷新兜底')
+          console.warn('[ExPubPlugin][topbar] 插入排 8s 未回填——保存落盘后刷新兜底')
           reloadAfterSave()
         }
-      }, 1000)
+      }, 500)
     }, immediate ? 300 : 800)
   }
   // 自愈失败兜底（2026-10-17 用户定则「关预览要刷回来」）：微信销毁插入排后
