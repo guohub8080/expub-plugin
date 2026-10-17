@@ -718,19 +718,14 @@ export function createSidePanel(): PanelRefs {
     }, 300)
   })
   const buildTopBar = (): HTMLElement => {
+    // C 方案（2026-10-18）：不再搬任何微信原生节点——插入排/logo/账号区全部
+    // 留在原生页头（.weui-desktop-head 本身就是 fixed 54px 横条），本容器只装
+    // 「追加件」：格式切换钮 + 格式行宿主 + 三颗动作钮，挂进 .media_header_wrap。
+    // 缘由（A/B 实锤，见 AGENTS.md）：插入排是微信插件视图（Vue 实例绑事件），
+    // 搬家后点预览即被 destroyPluginViews 销毁且不重建；节点原地不动才安全
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
-    // overflow 不能 hidden（2026-10-17 实测）：末位账号区的原生下拉向下展开、
-    // 超出 50px 横条底边的部分会被裁掉；而 overflow-x:hidden + overflow-y:visible
-    // 组合里 visible 被规范折算成 auto，单放竖向不可能——只能整个不裁。横向
-    // 由 spacer（flex:1）吸收，实际宽度远有余量
-    bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;`
-    // 首位槽位：原生公众号 Logo 搬家到此（moveNativeLogo）——左缘第一项是微信自家
-    // Logo 而非文字标（2026-10-15 用户定则）
-    const logoSlot = document.createElement('span')
-    logoSlot.id = 'expubgo-logo-slot'
-    logoSlot.style.cssText = 'display:flex;align-items:center;flex:none;'
-    bar.appendChild(logoSlot)
+    bar.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin-left:8px;'
     // 「格式」切换钮（2026-10-17 用户定则）：钉在 logo 之后——其后插入排↔格式条
     // 互换不影响钮位，位置恒定好找；图标 = iconfont 双向切换箭头（用户换图，
     // 200 归一 16、清 t/class/p-id 杂属性，fill #333 随 path 自带）
@@ -744,22 +739,12 @@ export function createSidePanel(): PanelRefs {
     fmtToggle.onmouseleave = () => { if (!formatMode) fmtToggle.style.background = 'transparent' }
     fmtToggle.onclick = () => { toggleFormatBar() }
     bar.appendChild(fmtToggle)
-    // 次位槽位：原生第一栏插入排整排搬家到此（moveNativeInsertBar）——
-    // .media_list_box（图片/视频/音频/超链接/投票/小程序/视频号/搜索/模板），
-    // 图片/音频是锚定下拉（tpl_item_dropdown），只有整排搬才保得住弹层锚定；
-    // 自绘四颗转调钮（图片/视频/音频/链接）随之下线——原生排全覆盖且带真下拉
-    // （2026-10-17 用户定则：第一行的插入排才是重点，格式工具条不要）
-    const insertSlot = document.createElement('span')
-    insertSlot.id = 'expubgo-insert-slot'
-    // flex:1 可缩 + min-width:0（2026-10-17 用户定则：左右固定、中间可变响应
-    // 式）：空间不足时 reflowInsertStrip 按低频优先渐进隐藏 chip——不能用
-    // overflow 滚动/裁切（会把 y 轴折算成 auto，chip 锚定下拉/格式条弹层挂在
-    // 容器内会重演被裁的坑）
-    insertSlot.style.cssText = 'display:flex;align-items:center;flex:1 1 auto;min-width:0;margin-left:8px;'
-    bar.appendChild(insertSlot)
-    const spacer = document.createElement('span')
-    spacer.style.cssText = 'flex:1;'
-    bar.appendChild(spacer)
+    // 格式行宿主：UEditor 工具条（.edui-toolbar）搬入处，平时为空。
+    // 工具条是 jQuery 体系、非 Vue 插件视图，搬家安全（预览实测无影响）
+    const formatHost = document.createElement('div')
+    formatHost.id = 'expubgo-format-host'
+    formatHost.style.cssText = 'display:flex;align-items:center;flex:none;min-width:0;'
+    bar.appendChild(formatHost)
     // 三颗动作钮 = 自绘图标 + 转调原生（2026-10-16 用户定则：图标化自绘、
     // 不影响原生功能）——真钮留在 #js_button_area（随 #bottom_main 整体隐藏），
     // 图标点击 .click() 真钮（span 壳内层 button 才是事件宿主，优先点它），
@@ -812,9 +797,6 @@ export function createSidePanel(): PanelRefs {
             const baseline = await getEditorHtml()
             const res = await triggerWechatSave(15000, baseline === '' ? void 0 : baseline)
             stopSpin(b, def.svg)
-            // 保存落定即自愈（2026-10-17）：保存必触发状态刷新清空插入排——
-            // outcome 落定后主动抢救，不等看门狗被动发现
-            window.setTimeout(() => { recoverInsertStrip(true) }, 600)
             logDebug('动作钮', '保存结果 outcome=' + res.outcome + ' toast=' + res.toast + (res.notes.length > 0 ? ' notes=' + res.notes.join('｜') : ''))
             if (res.outcome === 'saved') {
               b.innerHTML = OK_SVG
@@ -836,16 +818,7 @@ export function createSidePanel(): PanelRefs {
             if (b.dataset.spinning !== '1' || hasOpenDialog()) {
               clearInterval(spinPoll)
               stopSpin(b, def.svg)
-              // 关弹窗即刷回（2026-10-17 用户需求「关预览要自动恢复而不是傻
-              // 等」）：弹窗流程后微信必刷状态、插入排常被清空——盯到弹窗关
-              // 闭（hasOpenDialog 翻 false，轮询 300ms、60s 上限）即触发自愈
-              const closePoll = setInterval(() => {
-                if (!hasOpenDialog()) {
-                  clearInterval(closePoll)
-                  window.setTimeout(() => { recoverInsertStrip(true) }, 400)
-                }
-              }, 300)
-              window.setTimeout(() => { clearInterval(closePoll) }, 60000)
+              // C 方案下插入排原地不动、预览不再破坏它——关弹窗无需任何恢复动作
             }
           }, 150)
         }
@@ -866,45 +839,48 @@ export function createSidePanel(): PanelRefs {
     bar.appendChild(accountSlot)
     return bar
   }
+  // 追加件挂载（C 方案）：只做「追加」不做「搬家」——挂进原生页头的 flex 行，
+  // 排在账号区之前（动作钮/格式钮位于插入排与头像之间）。Vue 重渲染若把它摘掉，
+  // 重试循环/resize/observer 会再次挂回（幂等）
   const anchorTopBar = () => {
     const bar = document.getElementById(TOPBAR_ID)
     if (bar == null) return
-    const mainArea = document.querySelector('.weui-desktop-layout__main')
-    const rect = defaultTo(mainArea?.getBoundingClientRect(), null)
-    if (rect == null) return
-    // 吸顶 = 视口顶常量 0（main 的 top 随微信状态漂移，不测量）；横向 left+right 双锚定、
-    // right=0 贯穿到屏幕右缘（2026-10-15 定则：横条整体贯穿，按钮的右缘留白由槽位的
-    // important 级 margin 归零 + 横条自身 padding 提供——之前贴边真凶是 tool_bar 类的
-    // 负 margin 带 !important，普通内联样式压不过）
-    bar.style.top = '0'
-    bar.style.left = Math.round(rect.left) + 'px'
-    bar.style.width = 'auto'
-    bar.style.right = '0'
+    const wrap = document.querySelector<HTMLElement>('.media_header_wrap')
+    if (wrap == null) return
+    if (bar.parentElement === wrap) return
+    const account = wrap.querySelector<HTMLElement>('.js_header_account')
+    if (account != null) wrap.insertBefore(bar, account)
+    else wrap.appendChild(bar)
+    logDebug('顶栏', '追加件已挂入原生页头（格式钮 + 动作钮）')
   }
   const applyBarLayout = () => {
     anchorTopBar()
-    moveNativeLogo()
-    moveNativeInsertBar()
     // 格式模式断点续搬：微信若重建了工具条，保持当前模式的显隐状态
     if (formatMode) {
       moveFormatToolbar()
       moveImportChip()
-      const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
-      const strip = slot?.querySelector<HTMLElement>('.media_list_box')
-      if (strip != null) strip.style.display = 'none'
+      const strip = document.querySelector<HTMLElement>('.media_header_wrap .media_list_box')
+      if (strip != null) strip.style.setProperty('display', 'none', 'important')
     } else {
-      // 插入模式：账号区导入 chip 一律藏（初始态 + Vue 重建兜底），仅格式模式出现
+      // 插入模式：账号区导入 chip 藏起（仅格式模式出现，2026-10-17 用户定则）
       suppressAccountImportChip()
     }
-    moveNativeAccount()
     syncActionIcons()
-    reflowInsertStrip()
   }
   const debouncedAnchorTopBar = debounce(applyBarLayout, 200)
   let topBarRetry: ReturnType<typeof setInterval> | null = null
   const showTopBar = () => {
     if (document.getElementById(TOPBAR_ID) != null) return
-    document.body.appendChild(buildTopBar())
+    const wrap = document.querySelector<HTMLElement>('.media_header_wrap')
+    const slot = buildTopBar()
+    if (wrap != null) {
+      const account = wrap.querySelector<HTMLElement>('.js_header_account')
+      if (account != null) wrap.insertBefore(slot, account)
+      else wrap.appendChild(slot)
+    } else {
+      // 页头还没渲染出来——临时挂 body，重试循环里 anchorTopBar 会迁入
+      document.body.appendChild(slot)
+    }
     anchorTopBar()
     // 编辑器分片异步渲染——挂载时卡片可能还没出现（锚定落兜底值），重试几轮校准
     let rounds = 0
@@ -919,15 +895,7 @@ export function createSidePanel(): PanelRefs {
     window.addEventListener('resize', debouncedAnchorTopBar)
     watchActionIcons()
     ensureBarNativeStyle()
-    watchInsertStrip()
-    watchHomeBox()
     watchAccountChip()
-    // 响应式：横条宽度随视口变（fixed 双锚定）——盯 bar 尺寸变化即重排插入排
-    const barEl = document.getElementById(TOPBAR_ID)
-    if (barEl != null) {
-      insertReflowObs = new ResizeObserver(() => { reflowInsertStrip() })
-      insertReflowObs.observe(barEl)
-    }
   }
   const hideTopBar = () => {
     if (topBarRetry != null) {
@@ -1125,7 +1093,7 @@ export function createSidePanel(): PanelRefs {
   let formatHomeParent: Node | null = null
   let formatHomeNext: Node | null = null
   const moveFormatToolbar = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
     if (slot == null) return
     const row = document.querySelector<HTMLElement>('.edui-editor-toolbarboxouter .edui-toolbar')
     if (row == null || row.parentElement === slot) return
@@ -1146,7 +1114,7 @@ export function createSidePanel(): PanelRefs {
     slot.appendChild(row)
   }
   const restoreNativeFormatToolbar = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
     const row = slot?.querySelector<HTMLElement>('.edui-toolbar')
     if (row == null || formatHomeParent == null) return
     if (formatHomeNext != null && formatHomeNext.parentElement === formatHomeParent) formatHomeParent.insertBefore(row, formatHomeNext)
@@ -1250,7 +1218,7 @@ export function createSidePanel(): PanelRefs {
   }
   const widenComboxHotArea = () => {
     unwidenComboxHotArea()
-    const row = document.querySelector<HTMLElement>('#expubgo-insert-slot .edui-toolbar')
+    const row = document.querySelector<HTMLElement>('#expubgo-format-host .edui-toolbar')
     if (row == null) return
     for (const combox of [...row.querySelectorAll<HTMLElement>('.edui-combox')]) {
       const forward = (ev: MouseEvent) => {
@@ -1283,7 +1251,7 @@ export function createSidePanel(): PanelRefs {
   const startPopupClampGuard = () => {
     if (popupClampGuard != null) return
     popupClampGuard = setInterval(() => {
-      const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+      const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
       if (slot == null) return
       for (const p of slot.querySelectorAll<HTMLElement>('.edui-popup')) {
         if (getComputedStyle(p).display === 'none') {
@@ -1304,12 +1272,13 @@ export function createSidePanel(): PanelRefs {
     }, 120)
   }
   const toggleFormatBar = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
     if (slot == null) return
     formatMode = !formatMode
     const btn = document.getElementById('expubgo-format-toggle')
     if (btn != null) btn.style.background = formatMode ? '#e1e4e8' : 'transparent'
-    const strip = slot.querySelector<HTMLElement>('.media_list_box')
+    // 原生插入排原地显隐（C 方案：只改 display，不搬节点——搬动会被预览销毁）
+    const nativeStrip = document.querySelector<HTMLElement>('.media_header_wrap .media_list_box')
     if (formatMode) {
       moveFormatToolbar()
       moveImportChip()
@@ -1317,7 +1286,7 @@ export function createSidePanel(): PanelRefs {
       startPopupClampGuard()
       instrumentFormatDiag()
       widenComboxHotArea()
-      if (strip != null) strip.style.display = 'none'
+      if (nativeStrip != null) nativeStrip.style.setProperty('display', 'none', 'important')
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'flex'
     } else {
@@ -1328,8 +1297,7 @@ export function createSidePanel(): PanelRefs {
       if (row != null) row.style.display = 'none'
       const chip = slot.querySelector<HTMLElement>('.media_extra_list')
       if (chip != null) chip.style.setProperty('display', 'none', 'important')
-      // 回插入排：显式回 flex（'' 会掉回默认块级、三子元素纵堆 54px 出框）
-      if (strip != null) strip.style.display = 'flex'
+      if (nativeStrip != null) nativeStrip.style.removeProperty('display')
     }
   }
   // 文档导入 chip 挪进格式模式（2026-10-17 用户定则）：`.media_extra_list`
@@ -1338,10 +1306,9 @@ export function createSidePanel(): PanelRefs {
   let importHomeParent: Node | null = null
   let importHomeNext: Node | null = null
   const moveImportChip = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
     if (slot == null) return
-    const chip = document.querySelector<HTMLElement>('#expubgo-account-slot .media_extra_list')
-      ?? document.querySelector<HTMLElement>('.js_header_account .media_extra_list')
+    const chip = document.querySelector<HTMLElement>('.js_header_account .media_extra_list')
     if (chip == null) return
     // display 用 inline !important 压制：chip 仍归微信 Vue 管，v-show 类绑定在
     // 重渲染时会就地写回 display:none（普通内联写法打不过，实测被写回隐藏）
@@ -1365,7 +1332,7 @@ export function createSidePanel(): PanelRefs {
     slot.appendChild(chip)
   }
   const restoreNativeImportChip = () => {
-    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
     const chip = slot?.querySelector<HTMLElement>('.media_extra_list')
     if (chip == null || importHomeParent == null) return
     if (importHomeNext != null && importHomeNext.parentElement === importHomeParent) importHomeParent.insertBefore(chip, importHomeNext)
@@ -1383,14 +1350,14 @@ export function createSidePanel(): PanelRefs {
   // 器盯账号区重建，格式模式则自动搬最新进槽
   const suppressAccountImportChip = () => {
     if (formatMode) return
-    for (const chip of document.querySelectorAll<HTMLElement>('#expubgo-account-slot .media_extra_list')) {
+    for (const chip of document.querySelectorAll<HTMLElement>('.js_header_account .media_extra_list')) {
       chip.style.setProperty('display', 'none', 'important')
     }
   }
   let importChipObs: MutationObserver | null = null
   const watchAccountChip = () => {
     if (importChipObs != null) return
-    const slot = document.querySelector<HTMLElement>('#expubgo-account-slot')
+    const slot = document.querySelector<HTMLElement>('.js_header_account')
     if (slot == null) return
     importChipObs = new MutationObserver(() => {
       const chip = slot.querySelector<HTMLElement>('.media_extra_list')
@@ -1545,17 +1512,18 @@ export function createSidePanel(): PanelRefs {
     if (document.getElementById(BAR_NATIVE_STYLE_ID) != null) return
     const st = document.createElement('style')
     st.id = BAR_NATIVE_STYLE_ID
+    // C 方案：作用域改为原生页头（#header）——插入排/账号区原地不动
     st.textContent = [
-      '#expubgo-top-bar .tpl_item,#expubgo-top-bar .media_list_box,#expubgo-top-bar .media_list_box_inner,#expubgo-top-bar .tpl_list,#expubgo-top-bar .media_extra_item,#expubgo-top-bar .media_extra_inner{background:transparent!important}',
-      '#expubgo-top-bar .tpl_item:hover{background:#f0f2f5!important}',
+      '#header .tpl_item,#header .media_list_box,#header .media_list_box_inner,#header .tpl_list,#header .media_extra_item,#header .media_extra_inner{background:transparent!important}',
+      '#header .tpl_item:hover{background:#f0f2f5!important}',
       // 「更多」钮三个点自绘（2026-10-17 实测）：#editor_showmore 的图标节点是
       // Vue 条件渲染、当前状态下是空注释（<!---->）——原生深色栏里那颗白点
       // 图标在我们白色横条上既不存在也不可见，钮成 44×36 空白隐身。::before
       // 画深色 ··· 兜底，hover 由上面 tpl_item 规则带
-      '#expubgo-top-bar #editor_showmore::before{content:"···";color:#333;font-size:15px;font-weight:700;letter-spacing:1px;line-height:36px;padding:0 6px;}',
+      '#header #editor_showmore::before{content:"···";color:#333;font-size:15px;font-weight:700;letter-spacing:1px;line-height:36px;padding:0 6px;}',
       // 工具条手型光标（2026-10-17 用户观察「箭头不像可点」）：UEditor 按钮原生
       // 不设 cursor（computed=auto 箭头），补 pointer 消除「看着不可点」的观感
-      '#expubgo-top-bar .edui-toolbar > *{cursor:pointer!important}',
+      '#header .edui-toolbar > *{cursor:pointer!important}',
       // 压制微信教育引导弹层（2026-10-17 用户实锤「支持添加话题卡片老是弹」）：
       // education-dialog 是全屏遮罩引导，插入排反复搬动/重建让微信的「已展示」
       // 状态失效、每轮重弹——横条激活期间一律不显示（其自过期日志 aiLayoutEdu
@@ -1566,16 +1534,16 @@ export function createSidePanel(): PanelRefs {
       // 旁推开）钳到 8；②头像前 operation-group_default 的 15px 钳 0；③块 padding/
       // gap 归零 + 藏空 tpl_list 占位（仅装模板合规项且 0 宽，导入 chip 查找不受
       // 影响）。合计 95px → ~16px
-      '#expubgo-top-bar .js_header_account{padding:0!important;gap:0!important}',
-      '#expubgo-top-bar .js_header_account .tpl_list{display:none!important}',
-      '#expubgo-top-bar .js_header_account .tpl_header_extra{margin-left:8px!important}',
-      '#expubgo-top-bar .js_header_account .weui-desktop-operation-group_default{margin-left:0!important}',
+      '#header .js_header_account{padding:0!important;gap:0!important}',
+      '#header .js_header_account .tpl_list{display:none!important}',
+      '#header .js_header_account .tpl_header_extra{margin-left:8px!important}',
+      '#header .js_header_account .weui-desktop-operation-group_default{margin-left:0!important}',
       // 弹层裁切根修（2026-10-17 终审实锤）：按钮壳 .edui-splitbutton/.edui-combox
       // 通用 CSS 是 overflow:hidden（高仅 21px）——原生靠作用域限定的覆盖样式放行
       // 弹层，该样式在跨域样式表且锚定 toolbarbox 祖先，搬出行后失配回落 hidden，
       // 弹层被裁成钮内一小条「开了但看不见」（rect 完好/绘制没了，elementFromPoint
       // 永远命不中）。横条内强制 visible 放行
-      '#expubgo-top-bar .edui-toolbar > *{overflow:visible!important}',
+      '#header .edui-toolbar > *{overflow:visible!important}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -1588,9 +1556,15 @@ export function createSidePanel(): PanelRefs {
       const st = document.createElement('style')
       st.id = STYLE_ID
       st.textContent = [
-        // #bottom_main = 底部操作条（已保存提示/字数/发表/预览/保存为草稿）——随顶栏优化一并
-        // 隐藏，三颗主按钮已转调到自绘横条（2026-10-15）
-        '#header,.edui-editor-toolbarbox,.editor-toolbarbox-placeholder,#bottom_main{display:none!important}',
+        // C 方案（2026-10-18）：**不隐藏 #header**——原生页头本身就是 fixed 54px
+        // 横条（.weui-desktop-head），插入排/logo/账号区原地不动（搬动会让微信
+        // 插件视图在点预览时被 destroyPluginViews 销毁且不重建，A/B 实锤）。
+        // 这里只做样式整形：压高、白底、收紧 padding、隐藏空占位（让出 339px）
+        '.edui-editor-toolbarbox,.editor-toolbarbox-placeholder,#bottom_main{display:none!important}',
+        '#header{height:54px!important}',
+        '.weui-desktop-head{background:#fff!important;border-bottom:1px solid #ececec!important;box-shadow:0 1px 3px rgba(0,0,0,.04)!important;z-index:999!important}',
+        '.media_header_placeholder{display:none!important}',
+        '.media_header_wrap{padding-top:9px!important;padding-bottom:9px!important;padding-left:16px!important;padding-right:16px!important}',
         // 其余容器归零（嵌套 padding 会叠加）；main 的 padding 不碰——微信 sticky 动态写它
         // （stylesheet 打不过 inline important），避让走 area 的 padding-top（applyEditorOffset，
         // 由 inline 拥有、此处不再归零）
@@ -1628,11 +1602,8 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.setProperty('margin-top', '0', 'important')
         sidemenu.style.setProperty('padding-top', '0', 'important')
       }
-      // 顶栏优化的另一半：自绘纤细横条上线（三颗动作图标钮转调微信原生）
+      // 追加件（格式钮 + 动作钮）挂入原生页头——只追加、不搬原生节点
       showTopBar()
-      moveNativeLogo()
-      moveNativeInsertBar()
-      moveNativeAccount()
     } else if (!hide && existing != null) {
       existing.remove()
       document.getElementById(SIDE_TOP_STYLE_ID)?.remove()
@@ -1650,14 +1621,10 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
-      // 原生 Logo / 第一栏插入排 / 格式工具条 / 文档导入 chip / 账号区搬回
-      // 原处（横条删除会连带删掉槽位内容）；三颗动作图标钮是自绘转调、真钮
-      // 从未离开底栏，无需还原
-      restoreNativeLogo()
-      restoreNativeInsertBar()
+      // C 方案下没有搬动任何原生节点：只需撤追加件/样式；格式工具条若被借走
+      // 搬回原位、导入 chip 解除压制
       restoreNativeFormatToolbar()
       restoreNativeImportChip()
-      restoreNativeAccount()
       // 新版顶栏关闭后宽度是否保留由「编辑器可变宽度」决定（晚绑定引用，
       // 定义在滑动条区——运行期调用，TDZ 安全）
       syncEditorWidth()
