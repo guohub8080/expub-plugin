@@ -551,13 +551,17 @@ export default defineContentScript({
       refs.panel.style.width = `${cardWidth > 0 ? cardWidth : 216}px`
       refs.panel.style.maxWidth = '100%'
       // 插入锚点：remain_modify_count（历史区上方的间隔条）之前；找不到就
-      // 追加到侧栏末尾
+      // 追加到侧栏末尾。埋点（2026-10-17 删除文章排障）：重挂时刻的插入
+      // 模式与落点——列表重排后面板被冲掉重插，位置漂移的第一现场
       const anchor = sideList.querySelector('.remain_modify_count') ?? sideList.querySelector('#js_editor_history_bar')?.parentElement
       if (anchor && anchor.parentElement === sideList) {
         sideList.insertBefore(refs.panel, anchor)
       } else {
         sideList.appendChild(refs.panel)
       }
+      logDebug('mount', '面板重挂: 插入=' + (anchor && anchor.parentElement === sideList ? '间隔条之前' : '列表末尾 append')
+        + '（anchor=' + (anchor != null ? '.' + String(anchor.className).split(' ')[0] : '无') + '）'
+        + ' 落点top=' + Math.round(refs.panel.getBoundingClientRect().top))
       refs.btn.onclick = () => void doImport(refs.btn, refs.status)
       // 清空编辑器已迁「手动导入」tab（导入并保存左边）——反馈落本 tab
       refs.btnClear.onclick = () => void doClearEditor(refs.statusManual)

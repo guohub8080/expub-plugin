@@ -1632,10 +1632,44 @@ export function createSidePanel(): PanelRefs {
   // 弹窗从哪个入口打开，出现即还原；用户点到弹窗内按钮至少还需数百毫秒，
   // onOk 渲染时块必已回原生位）。批次弹窗的 onClose→onOk 链是单次点击连
   // 锁驱动，还原必须发生在链首之前——本守卫保证链首（首弹窗出现）时已原生
+  // 挂栏几何探针（2026-10-17 用户排障：收纳中点删除文章 → 确认弹窗 → 布局
+  // 「偏移到畸形上方」）：面板/挂栏/列表三者的 top/h/父层 + 列表子元素顺序，
+  // 任何列表变更/弹窗开合都拍一张——位置漂移发生在哪一跳一目了然
+  const railGeometryProbe = (reason: string) => {
+    const list = document.getElementById('js_side_article_list')
+    const panel = document.getElementById(EXPUB_PANEL_ID)
+    const rail = document.getElementById(CONFIG_RAIL_ID)
+    const fmt = (el: HTMLElement | null): string => el == null
+      ? '无'
+      : 'top=' + Math.round(el.getBoundingClientRect().top) + ' h=' + Math.round(el.getBoundingClientRect().height) + ' 在列表第' + defaultTo(list?.children != null ? [...list.children].indexOf(el) : -1, -1) + '位'
+    logRail('几何[' + reason + '] 面板(' + fmt(panel) + ') 挂栏(' + fmt(rail) + ') 列表top=' + (list != null ? Math.round(list.getBoundingClientRect().top) : '无'))
+    if (list != null) {
+      logRail('几何[' + reason + '] 子元素: ' + [...list.children].map((c) => c.id || String(c.className).split(' ')[0]).join(',').slice(0, 220))
+    }
+  }
+  // 列表结构变更（删除文章后 Vue 重排/重建列表——面板挂载锚点与挂栏位置
+  // 都可能被冲掉）→ 去抖 300ms 拍几何快照
+  const sideListHost = document.getElementById('js_side_article_list')
+  if (sideListHost != null) {
+    const debouncedListProbe = debounce(() => { railGeometryProbe('列表变更') }, 300)
+    new MutationObserver(() => { debouncedListProbe() }).observe(sideListHost, { childList: true })
+  }
   const debouncedDialogGuard = debounce(() => {
     if (document.getElementById(CONFIG_RAIL_ID) == null) return
     if (!hasOpenDialog()) return
+    // 弹窗文案采集（2026-10-17）：可见弹窗的首 60 字——「是否删除xx」这类
+    // 确认框是谁、何时出现，与几何快照对时
+    const dialogEl = [...document.querySelectorAll<HTMLElement>('[class*="dialog" i], [class*="modal" i], [role=dialog]')]
+      .find((el) => el instanceof HTMLElement && el.getClientRects().length > 0)
+    const dialogText = defaultTo(dialogEl?.textContent, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    railGeometryProbe('弹窗出现「' + dialogText + '」')
     unstowForNativeFlow('弹窗出现' + dialogCensus())
+    // 弹窗关闭后补拍一张（确认删除 → 列表重排 → 位置漂移的主嫌疑现场）
+    const afterClose = debounce(() => {
+      if (hasOpenDialog()) { afterClose.cancel != null && afterClose(); return }
+      railGeometryProbe('弹窗关闭后')
+    }, 800)
+    afterClose()
   }, 300)
   new MutationObserver(debouncedDialogGuard).observe(document.body, { childList: true, subtree: true })
   // 对账等待原因迁移留痕（dev）：被挡时只在原因**变化**那一刻打一行（含弹窗
