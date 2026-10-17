@@ -1416,35 +1416,48 @@ export function createSidePanel(): PanelRefs {
   const reloadAfterSave = () => {
     if (reloadArmed) return
     reloadArmed = true
+    // 可见提示（2026-10-17 用户实锤「关弹窗后干等无反馈」）：顶部小蓝条告知
+    // 恢复进行中，reload 即消失；放弃路径 3s 后自动移除
+    const hint = document.createElement('div')
+    hint.id = 'expubgo-reload-hint'
+    hint.textContent = '正在恢复编辑器…'
+    hint.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;background:#1565C0;color:#fff;border-radius:4px;padding:4px 14px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.18);'
+    document.body.appendChild(hint)
+    const giveUp = (why: string) => {
+      console.warn('[ExPubPlugin][topbar] ' + why)
+      window.setTimeout(() => { hint.remove() }, 3000)
+      reloadArmed = false
+    }
     void (async () => {
       try {
         // 弹窗在场（预览/发表等）绝不自动刷新（2026-10-17 实锤：点预览→弹窗
         // 开→兜底立即 reload 把预览弹窗强杀，预览功能被废）。等弹窗全关（轮询
-        // 500ms、上限 5 分钟）再保存+reload——恰好实现「关闭预览弹窗后自动恢复」
+        // 500ms、上限 5 分钟）再保存+reload——恰好实现「关闭预览弹窗后自动恢复」。
+        // 等待途中若插入排已被微信重建重搬成功（日志实锤会发生），视为虚惊立
+        // 即放弃刷新——「恢复了还刷屏」是纯浪费
         const waitDialogClose = () => new Promise<boolean>((resolve) => {
           const started = Date.now()
           const poll = setInterval(() => {
-            if (!hasOpenDialog()) { clearInterval(poll); resolve(true) }
+            const s = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
+            if (s != null && s.children.length > 0) { clearInterval(poll); resolve(false) }
+            else if (!hasOpenDialog()) { clearInterval(poll); resolve(true) }
             else if (Date.now() - started > 300000) { clearInterval(poll); resolve(false) }
           }, 500)
         })
-        const closed = await waitDialogClose()
-        if (!closed) {
-          console.warn('[ExPubPlugin][topbar] 弹窗长时间未关，放弃自动刷新——手动 F5 恢复顶栏')
-          reloadArmed = false
-          return
-        }
-        const res = await triggerWechatSave(10000)
+        const shouldReload = await waitDialogClose()
+        if (!shouldReload) { giveUp('插入排已自行恢复——取消自动刷新'); return }
+        // 保存确认 4s（原 10s 实测拖长关弹窗→恢复到 14s）：保存点击后 4s 无
+        // 拒绝 toast 即按落盘处理，微信保存管线 4s 足够
+        const res = await triggerWechatSave(4000)
         if (res.outcome === 'saved' || res.outcome === 'clicked') {
           logDebug('顶栏', '自愈失败→弹窗已关→保存落盘(' + res.outcome + ')→reload 恢复顶栏')
           window.location.reload()
           return
         }
-        console.warn('[ExPubPlugin][topbar] 保存未确认（' + res.outcome + '），不自动刷新——手动 F5 恢复顶栏')
+        giveUp('保存未确认（' + res.outcome + '），不自动刷新——手动 F5 恢复顶栏')
       } catch {
-        console.warn('[ExPubPlugin][topbar] 兜底保存异常，不自动刷新——手动 F5 恢复顶栏')
+        giveUp('兜底保存异常，不自动刷新——手动 F5 恢复顶栏')
       }
-      reloadArmed = false
     })()
   }
   // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
