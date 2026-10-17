@@ -1384,9 +1384,11 @@ export function createSidePanel(): PanelRefs {
   // 观察器照旧断开——微信流程中途的容器突变不能经观察器抢收回块。
   // holdMs：还原后的**静默保持**。安全性已不靠它——display 信号先于每次
   // 会崩的渲染 70-200ms（先还原竞速兜底），保持只是防「无信号的渲染」的
-  // 保险层：2026-10-16 用户连续嫌久，全面砍短（2.5s/抢救 3s）——弹窗内浏览
+  // 保险层。2026-10-17 十二轮用户再嫌慢：防线已叠四层（settle 信号/批次嗅探/
+  // 弹窗守卫/渲染崩抢救），默认 2.5s 过度保守——砍到 **1.2s**，且到点**直调
+  // 对账**（不再干等最多 1s 的对账节拍，提示停留 ≈1.3s 即收回）；弹窗内浏览
   // 时内容先回栏，下一次 display 信号再送回原生位，框驻留无布局跳动
-  const unstowForNativeFlow = (reason: string, holdMs = 2500) => {
+  const unstowForNativeFlow = (reason: string, holdMs = 1200) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
     if (document.getElementById(RAIL_HINT_ID) != null) return // 已是软还原态
@@ -1400,6 +1402,9 @@ export function createSidePanel(): PanelRefs {
     // 残留去抖必须一并取消（15:46 日志实锤的二次坑：断开前已排定的 200ms
     // 尾随调用在抢救后 142ms 把块又搬回挂栏，链继续时二次崩、重试耗尽）
     debouncedApplyConfig.cancel()
+    // 到点直调对账（十二轮）：静默保持到期的那一拍立刻尝试收回，省掉对账
+    // 循环最多 1s 的节拍延迟——弹窗在场/区空等门照旧拦着，不会误抢
+    setTimeout(() => { reconcileConfigRail() }, holdMs + 60)
     const hint = document.createElement('div')
     hint.id = RAIL_HINT_ID
     hint.textContent = '微信流程进行中，稍后自动恢复'
@@ -2009,9 +2014,10 @@ export function createSidePanel(): PanelRefs {
   new MutationObserver(debouncedDialogGuard).observe(document.body, { childList: true, subtree: true })
   // 对账等待原因迁移留痕（dev）：被挡时只在原因**变化**那一刻打一行（含弹窗
   // 普查）——弹窗判定再失手，下一份日志直接点名谁没被认出来/谁在误挡
-  // 静默窗 2.5s（2026-10-16 调参）：实测切文流程 1.6s 落定；批次弹窗未必被
-  // 弹窗判定命中（15:07 日志普查全程 可见:无），静默窗是防中途抢收的保底
-  const NATIVE_QUIET_MS = 2500
+  // 静默窗（十二轮 2.5s→1s）：静默保持到期直调对账的那一拍必须放行——保持
+  // 1.2s + 静默窗 1s，提示停留 ≈1.3s 即收回；批次链安全不靠它（批次嗅探路径
+  // 显式传 2.5s 保持），弹窗在场门照旧拦误抢
+  const NATIVE_QUIET_MS = 1000
   let lastBlockReason = ''
   const reconcileConfigRail = () => {
     // 原文链接编辑会话收口（2026-10-17 五轮）：弹窗全关 + 捕获层不可见 + 距
