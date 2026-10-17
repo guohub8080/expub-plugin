@@ -36,7 +36,7 @@
  * 会戳出侧栏）。
  */
 import { browser } from 'wxt/browser'
-import { isNil, isNotNil } from 'es-toolkit/predicate'
+import { isNil, isNotNil, isString } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import { debounce } from 'es-toolkit'
 import {
@@ -45,6 +45,7 @@ import {
   CONSOLE_PULL_EVENT,
   CONSOLE_PULL_RESULT_EVENT,
   BATCH_FLOW_EVENT,
+  PREVIEW_URL_EVENT,
   type PendingInject,
 } from '@lib/messages'
 import {
@@ -653,6 +654,80 @@ export function createSidePanel(): PanelRefs {
     actionIconObs?.disconnect()
     actionIconObs = null
   }
+  // ── 预览弹窗链接钮（2026-10-17 用户需求：「打开链接/复制链接」）──机理：
+  // 「预览」弹窗（扫码模式）打开时微信自己发 previewdraft?action=scan，响应
+  // redirect_url 即二维码内容、普通浏览器直接打开就是文章预览页（实测：QR
+  // 解码与响应逐字相同）。page-bridge 捕获后广播 PREVIEW_URL_EVENT，这里把
+  // 链接钉进闭包变量并往弹窗内容尾部注入两钮。重开弹窗会重新发 scan → 新
+  // URL 覆盖变量（按钮点击时现读变量，天然跟随最新会话）；「公众号列表预览」
+  // 模式不发 scan，自然无钮。两钮长在 .weui-desktop-dialog__wrp 内，点击
+  // 天然豁免配置收纳的默认面还原（§3.5 弹层内点击豁免）
+  const PREVIEW_LINK_ROW_ID = 'expubgo-preview-link-row'
+  let previewLinkUrl = ''
+  const injectPreviewLinkRow = () => {
+    if (previewLinkUrl === '') return
+    const host = document.querySelector<HTMLElement>('.js_preview_dialog_content')
+    // 可见性判定用 getClientRects（display:none 无布局盒；不用 offsetParent，
+    // fixed 恒 null——同 hasOpenDialog 的定则）
+    if (host == null || host.getClientRects().length === 0) return
+    if (document.getElementById(PREVIEW_LINK_ROW_ID) != null) return
+    const row = document.createElement('div')
+    row.id = PREVIEW_LINK_ROW_ID
+    row.style.cssText = 'display:flex;justify-content:center;gap:10px;margin:14px 0 4px;'
+    const mkLinkBtn = (label: string, primary: boolean, run: (btn: HTMLButtonElement) => void) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.textContent = label
+      btn.style.cssText = 'flex:none;height:30px;padding:0 18px;border-radius:4px;cursor:pointer;font-size:13px;font-family:inherit;'
+        + (primary ? 'border:1px solid #06ad56;background:#07c160;color:#fff;' : 'border:1px solid #dcdfe6;background:#fff;color:#333;')
+      btn.onmouseenter = () => { if (!primary) btn.style.borderColor = '#c0c4cc' }
+      btn.onmouseleave = () => { if (!primary) btn.style.borderColor = '#dcdfe6' }
+      btn.onclick = () => { run(btn) }
+      return btn
+    }
+    row.appendChild(mkLinkBtn('打开链接', true, () => { window.open(previewLinkUrl, '_blank', 'noopener') }))
+    row.appendChild(mkLinkBtn('复制链接', false, async (btn) => {
+      // 剪贴板双路线：navigator.clipboard 优先（点击自带用户激活），execCommand
+      // + 离屏 textarea 兜底——同「获取源码」的既有写法
+      let ok = false
+      try {
+        await navigator.clipboard.writeText(previewLinkUrl)
+        ok = true
+      } catch { ok = false }
+      if (!ok) {
+        try {
+          const ta = document.createElement('textarea')
+          ta.value = previewLinkUrl
+          ta.style.cssText = 'position:fixed;left:-9999px;top:0;'
+          document.body.appendChild(ta)
+          ta.select()
+          ok = document.execCommand('copy')
+          ta.remove()
+        } catch { ok = false }
+      }
+      const prev = defaultTo(btn.textContent, '复制链接')
+      btn.textContent = ok ? '已复制' : '复制失败'
+      window.setTimeout(() => { btn.textContent = prev }, 1000)
+    }))
+    host.appendChild(row)
+    logDebug('预览链接', '弹窗链接钮已注入 url=' + previewLinkUrl.slice(0, 60) + '…')
+  }
+  document.addEventListener(PREVIEW_URL_EVENT, (event) => {
+    try {
+      const detail = JSON.parse((event as CustomEvent<string>).detail) as { url?: unknown }
+      if (!isString(detail.url) || detail.url.length === 0) return
+      previewLinkUrl = detail.url
+    } catch { return }
+    // scan 响应到达时弹窗必已开（请求就是弹窗发的），但内容区渲染可能再晚
+    // 一拍——立即试注入，未命中再补几轮（弹窗被 Vue 重建后旧钮随容器消失）
+    injectPreviewLinkRow()
+    let rounds = 0
+    const retry = setInterval(() => {
+      rounds += 1
+      injectPreviewLinkRow()
+      if (document.getElementById(PREVIEW_LINK_ROW_ID) != null || rounds >= 6) clearInterval(retry)
+    }, 300)
+  })
   const buildTopBar = (): HTMLElement => {
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID

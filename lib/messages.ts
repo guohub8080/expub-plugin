@@ -151,6 +151,13 @@ export const CONSOLE_TAP_EVENT = 'expubgo-console-tap'
     **先于 onOk 渲染 70-200ms**（16:10 日志实测）。page-bridge 嗅探 console
     命中即广播本事件（无载荷），隔离世界据此先软还原 + 延长静默保持 */
 export const BATCH_FLOW_EVENT = 'expubgo-batch-flow'
+/** 预览链接捕获（2026-10-17，生产也生效）：编辑器「预览」弹窗（扫码模式）打开
+ *  时页面自己会发 GET /cgi-bin/previewdraft?action=scan 创建扫码会话，响应 JSON
+ *  的 redirect_url 即二维码内容——实测与二维码解码结果逐字相同，且在普通浏览器
+ *  直接打开就是文章预览页（「此为临时预览链接，将在短期内失效」，无需扫码/
+ *  发微信消息）。page-bridge hook 捕获后广播，detail 为 JSON {url}，隔离世界
+ *  在弹窗里注入「打开链接/复制链接」两钮（panel.ts） */
+export const PREVIEW_URL_EVENT = 'expubgo-preview-url'
 /** dev 专属 console 缓冲拉取（2026-10-16）：面板「复制全部 console」按需向
     page-bridge 拉主世界权威缓冲——主世界从 document_start（先于页面脚本）
     就在记录，面板侧缓冲起点晚（document_idle 挂载）会丢加载期日志；请求带

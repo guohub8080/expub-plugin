@@ -38,6 +38,7 @@ import {
   CONSOLE_PULL_EVENT,
   CONSOLE_PULL_RESULT_EVENT,
   BATCH_FLOW_EVENT,
+  PREVIEW_URL_EVENT,
   type MpInvokeRequest,
   type MpResult,
   type MpApiName,
@@ -157,6 +158,23 @@ export default defineContentScript({
       return url.includes('cropimage') && url.includes('crop_multi')
     }
 
+    // ── 预览链接捕获（只读旁路；机理见 @lib/messages PREVIEW_URL_EVENT 注释）──
+    // previewdraft?action=scan 的响应 redirect_url = 二维码内容 = 浏览器可开的
+    // 预览页链接（2026-10-17 实测：二维码解码与响应逐字相同、普通浏览器直接
+    // 渲染文章预览页）
+    function isPreviewScanUrl(url: string): boolean {
+      return url.includes('previewdraft') && url.includes('action=scan')
+    }
+    function broadcastPreviewUrl(text: string) {
+      try {
+        const data = JSON.parse(text) as { redirect_url?: unknown }
+        if (!isString(data.redirect_url) || data.redirect_url.length === 0) return
+        document.dispatchEvent(new CustomEvent(PREVIEW_URL_EVENT, {
+          detail: JSON.stringify({ url: data.redirect_url }),
+        }))
+      } catch { /* 响应非 JSON（页面改版/错误页）——静默忽略 */ }
+    }
+
     // hook XHR（编辑器前端是 jQuery 体系，$.ajax 走 XHR）——document_start 早于
     // 页面脚本执行，包得住。挂在 prototype 上一次性覆盖所有实例。
     interface XhrTagged extends XMLHttpRequest { __expubgoUrl?: string }
@@ -178,6 +196,8 @@ export default defineContentScript({
     XMLHttpRequest.prototype.send = function (this: XhrTagged, ...args: Parameters<typeof rawSend>) {
       if (isCropMultiUrl(defaultTo(this.__expubgoUrl, ''))) {
         this.addEventListener('load', () => cacheFromCropResponse(this.responseText))
+      } else if (isPreviewScanUrl(defaultTo(this.__expubgoUrl, ''))) {
+        this.addEventListener('load', () => broadcastPreviewUrl(this.responseText))
       }
       return rawSend.apply(this, args)
     }
@@ -190,6 +210,8 @@ export default defineContentScript({
         try {
           if (isCropMultiUrl(String(args[0]))) {
             void response.clone().text().then(cacheFromCropResponse).catch(() => {})
+          } else if (isPreviewScanUrl(String(args[0]))) {
+            void response.clone().text().then(broadcastPreviewUrl).catch(() => {})
           }
         } catch { /* 旁路失败不影响原响应 */ }
         return response
