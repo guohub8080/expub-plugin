@@ -1372,6 +1372,9 @@ export function createSidePanel(): PanelRefs {
       // 图标在我们白色横条上既不存在也不可见，钮成 44×36 空白隐身。::before
       // 画深色 ··· 兜底，hover 由上面 tpl_item 规则带
       '#expubgo-top-bar #editor_showmore::before{content:"···";color:#333;font-size:15px;font-weight:700;letter-spacing:1px;line-height:36px;padding:0 6px;}',
+      // 工具条手型光标（2026-10-17 用户观察「箭头不像可点」）：UEditor 按钮原生
+      // 不设 cursor（computed=auto 箭头），补 pointer 消除「看着不可点」的观感
+      '#expubgo-top-bar .edui-toolbar > *{cursor:pointer!important}',
     ].join('\n')
     document.head.appendChild(st)
   }
