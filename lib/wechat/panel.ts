@@ -1453,6 +1453,7 @@ export function createSidePanel(): PanelRefs {
       if (document.getElementById(RAIL_HINT_ID) != null) {
         logRail('软还原结束（用户硬关）· 本次共 ' + ((Date.now() - lastNativeRestoreAt) / 1000).toFixed(1) + 's')
       }
+      readMoreSession = false
       configObserver?.disconnect()
       configObserver = null
       debouncedApplyConfig.cancel()
@@ -1601,34 +1602,38 @@ export function createSidePanel(): PanelRefs {
   // 上一篇的孤儿块（Vue 整体替换 #article_setting_area）。1s 对账把中间态
   // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
-  // ── 原文链接弹层就地捕获（2026-10-17 用户否决「点击即还原」：配置区整个
-  // 跳回原生位、用户要滚到页面底找框，体验烂）──改为：点击放行，微信把弹层
-  // 弹出后把它**抓到挂栏旁边**。微信节点只改定位（fixed + 贴挂栏坐标）不改
-  // 功能/结构——同底部按钮/Logo 真身搬家的项目先例；弹层的确定/取消照常
-  // 工作，微信 v-show/v-if 关闭不受位置影响。还原原生位时清掉定位。──
+  // ── 原文链接编辑层 modal 化（2026-10-17 五轮定案，用户提议「popover 全改
+  // modal」）──popover 的位置依赖锚点（微信按原生位坐标算锚，收纳态满页漂）；
+  // modal 的位置只依赖视口（居中，收纳与否无关）。捕获到的编辑层一律 modal
+  // 化：壳层 fixed 全屏 + flex 居中——对本来就是居中 modal 的是无害归一，对
+  // popover 锚定形态的强制归中；微信节点只改呈现不改功能/结构，确定/取消照常
+  // 工作，v-show/v-if 关闭不受影响。还原原生位时清掉样式。
+  // **会话制**（同轮定案）：行点击开启会话，到「弹窗全关 + 捕获层不可见 + 距
+  // 点击 >3s」才结束（reconcile 收口）——多弹窗序列（先弹小层再弹编辑器）中
+  // caughtAlive 会在首层关闭的空档瞬间失效，单靠它守卫/点击豁免被打穿
+  // （11:54:14 守卫抢还原、11:54:15 取消穿透，两连跳实锤）
   let readMoreCaught: HTMLElement | null = null
-  // 原文链接行最近一次点击时刻——URL 编辑器（weui dialog）在点击后 ~500ms 弹
-  // 出、捕获 900ms 才跑，弹窗守卫（~600ms 去抖）会先看到它；这个时间窗让守卫
-  // 知道「这是捕获目标，别抢」（2026-10-17 二轮实锤：守卫把它当普通弹窗触发
-  // 软还原，刚挪到挂栏旁的弹层半秒后被释放跳走）
+  let readMoreSession = false
   let lastReadMoreClickAt = 0
   const releaseReadMorePanel = () => {
     if (readMoreCaught == null) return
-    for (const prop of ['position', 'left', 'top', 'width', 'max-width', 'z-index']) readMoreCaught.style.removeProperty(prop)
-    logRail('原文链接弹层定位已释放')
+    for (const prop of ['position', 'left', 'right', 'top', 'bottom', 'display', 'align-items', 'justify-content', 'max-width', 'z-index']) readMoreCaught.style.removeProperty(prop)
+    logRail('原文链接弹层 modal 样式已释放')
     readMoreCaught = null
   }
-  const relayoutReadMorePanel = (el: HTMLElement, rail: HTMLElement) => {
-    const rr = rail.getBoundingClientRect()
-    // fixed 脱离挂栏 overflow:hidden 的裁剪（弹层在容器子树内被裁的形态）+
-    // 坐标贴挂栏右缘（弹出/漂到原生位的形态），max-width 防长内容
-    el.style.setProperty('position', 'fixed', 'important')
-    el.style.setProperty('left', Math.round(rr.right + 12) + 'px', 'important')
-    el.style.setProperty('top', Math.max(12, Math.round(rr.top)) + 'px', 'important')
-    el.style.setProperty('max-width', '420px', 'important')
-    el.style.setProperty('z-index', '9999', 'important')
-    readMoreCaught = el
-    logRail('原文链接弹层已挪至挂栏旁（' + Math.round(rr.right + 12) + ', ' + Math.max(12, Math.round(rr.top)) + '）')
+  const modalizeReadMorePanel = (el: HTMLElement) => {
+    // 优先 modal 化整个 dialog 壳（wrp 全屏层自带遮罩）；无 wrp 的裸 popover
+    // 直接归中
+    const host = defaultTo(el.closest<HTMLElement>('.weui-desktop-dialog__wrp'), el)
+    host.style.setProperty('position', 'fixed', 'important')
+    for (const prop of ['left', 'right', 'top', 'bottom']) host.style.setProperty(prop, '0', 'important')
+    host.style.setProperty('display', 'flex', 'important')
+    host.style.setProperty('align-items', 'center', 'important')
+    host.style.setProperty('justify-content', 'center', 'important')
+    host.style.setProperty('max-width', 'none', 'important')
+    host.style.setProperty('z-index', '9999', 'important')
+    readMoreCaught = host
+    logRail('原文链接弹层已 modal 化（视口居中）')
   }
   // 悬浮壳普查：全页 input/textarea 向上找最近 fixed/absolute 祖先（弹层壳）
   // ——input 数量少（标题/摘要/弹层内），比扫全 div 便宜且准；返回**当前可见**
@@ -1683,8 +1688,8 @@ export function createSidePanel(): PanelRefs {
         railReadMoreProbe('点击后900ms')
         return
       }
-      relayoutReadMorePanel(panel, rail)
-      railReadMoreProbe('挪弹层后')
+      modalizeReadMorePanel(panel)
+      railReadMoreProbe('modal 化后')
     }, 900)
   }
   // 原文链接行探针（dev，2026-10-17「框漂移到不知道哪里」排障）：文字锚点找
@@ -1792,18 +1797,16 @@ export function createSidePanel(): PanelRefs {
     const readMoreRow = target.closest('.setting-group__checkbox-item')
     if (readMoreRow != null && (readMoreRow.textContent ?? '').includes('原文链接')) {
       if (document.getElementById(CONFIG_RAIL_ID) != null) {
+        readMoreSession = true
         lastReadMoreClickAt = Date.now()
         catchReadMorePanel()
       }
       return
     }
-    // 被挪到挂栏旁的原文链接弹层会话豁免 v3（2026-10-17 三轮实锤 11:43:36：
-    // 点弹窗「取消」按钮仍穿透到默认面还原——弹层 DOM 是嵌套壳〔wrp/dialog/bd
-    // 分层〕，contains 判不全）。会话期内〔caughtAlive 或点击后 1.5s 窗〕**任何
-    // weui 弹窗壳内的点击**（含遮罩——wrp 全屏层，点遮罩关闭是合法交互）都不
-    // 还原；弹窗关闭后 caughtAlive 自然失效，豁免随之解除
-    const caughtAlive = readMoreCaught != null && readMoreCaught.isConnected && readMoreCaught.getClientRects().length > 0
-    if (caughtAlive || Date.now() - lastReadMoreClickAt < 1500) {
+    // 原文链接编辑会话豁免 v4（2026-10-17 五轮：会话制取代 caughtAlive/时间
+    // 窗——多弹窗序列中 caughtAlive 在首层关闭的空档失效，11:54:15 点「取消」
+    // 仍穿透默认面还原）。会话期内任何 weui 弹窗壳内的点击（含遮罩）不还原
+    if (readMoreSession) {
       if (target.closest('.weui-desktop-dialog__wrp') != null) return
       if (readMoreCaught != null && readMoreCaught.contains(target)) return
     }
@@ -1856,14 +1859,12 @@ export function createSidePanel(): PanelRefs {
   const debouncedDialogGuard = debounce(() => {
     if (document.getElementById(CONFIG_RAIL_ID) == null) return
     if (!hasOpenDialog()) return
-    // 原文链接弹层会话豁免（2026-10-17 二轮实锤：URL 编辑器本体就是 weui
-    // dialog，捕获挪到挂栏旁后本守卫把它当「弹窗出现」触发软还原——弹层定位
-    // 被 releaseReadMorePanel 释放、当场跳走。两条豁免线：① 已捕获且仍可见
-    // （编辑会话进行中）；② 原文链接行点击后 1.5s 内（弹窗 ~500ms 出现、捕获
-    // 900ms 才跑，守卫 ~600ms 去抖先看到，时间窗桥接到捕获完成）。真弹崩了有
-    // RENDER_ERROR 抢救钩子兜底，不靠本守卫
-    const caughtAlive = readMoreCaught != null && readMoreCaught.isConnected && readMoreCaught.getClientRects().length > 0
-    if (caughtAlive || Date.now() - lastReadMoreClickAt < 1500) return
+    // 原文链接编辑会话豁免（2026-10-17 五轮会话制：多弹窗序列中 caughtAlive
+    // 会在首层关闭的空档失效，11:54:14 守卫抢还原实锤）。会话由行点击开启、
+    // reconcile 收口（弹窗全关 + 捕获层不可见 + 距点击 >3s）——会话期不还原，
+    // 配置区全程安稳收纳；URL 编辑在收纳态功能完全正常（11:54 五轮实测：打
+    // 字、行更新全成功），真崩还有 RENDER_ERROR 抢救钩子兜底
+    if (readMoreSession) return
     // 弹窗文案采集（2026-10-17）：可见弹窗的首 60 字——「是否删除xx」这类
     // 确认框是谁、何时出现，与几何快照对时
     const dialogEl = [...document.querySelectorAll<HTMLElement>('[class*="dialog" i], [class*="modal" i], [role=dialog]')]
@@ -1886,6 +1887,15 @@ export function createSidePanel(): PanelRefs {
   const NATIVE_QUIET_MS = 2500
   let lastBlockReason = ''
   const reconcileConfigRail = () => {
+    // 原文链接编辑会话收口（2026-10-17 五轮）：弹窗全关 + 捕获层不可见 + 距
+    // 点击 >3s → 会话结束，守卫/点击豁免随之解除（没有这一步，会话开着守卫
+    // 被永久跳过）
+    if (readMoreSession && !hasOpenDialog()
+      && (readMoreCaught == null || !readMoreCaught.isConnected || readMoreCaught.getClientRects().length === 0)
+      && Date.now() - lastReadMoreClickAt > 3000) {
+      readMoreSession = false
+      logRail('原文链接会话结束')
+    }
     if (!configToggle.cb.checked) return
     const rail = document.getElementById(CONFIG_RAIL_ID)
     const area = document.getElementById('article_setting_area')
