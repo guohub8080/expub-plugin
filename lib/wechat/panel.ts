@@ -1356,15 +1356,45 @@ export function createSidePanel(): PanelRefs {
     insertWatchdog = new MutationObserver(() => {
       const strip = slot.querySelector<HTMLElement>('.media_list_box')
       if (strip == null || strip.children.length > 0) return
-      const fresh = document.querySelector<HTMLElement>('#header .media_list_box')
-      if (fresh != null) {
-        logDebug('顶栏', '插入排被微信重渲染清空，原位已重建——弃空壳重搬')
-        strip.remove()
-        moveNativeInsertBar()
-      } else {
-        console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且原位未重建，F5 编辑器页即恢复')
-        showTopbarResetBanner()
-      }
+      // 升级自愈（2026-10-17 用户实锤保存/预览后反复清空）：①等 800ms 给微信
+      // 重建窗口；②原位有重建即弃壳重搬；③无重建则把空壳**送回原位**（恢复
+      // Vue 期望的 DOM 位置，显著提高后续重渲染重建后找回的概率）并清钳制，
+      // 600ms 后再查——重建即重搬；④仍无则横幅兜底。防抖：处理中重复触发
+      // 由 healing 标记挡住
+      if (strip.dataset.healing === '1') return
+      strip.dataset.healing = '1'
+      window.setTimeout(() => {
+        delete strip.dataset.healing
+        const fresh = document.querySelector<HTMLElement>('#header .media_list_box')
+        if (fresh != null && fresh !== strip) {
+          logDebug('顶栏', '插入排被清空，原位已重建——弃空壳重搬')
+          strip.remove()
+          moveNativeInsertBar()
+          return
+        }
+        const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : null
+        if (home != null && strip.parentElement === slot) {
+          strip.style.removeProperty('display')
+          strip.style.removeProperty('min-width')
+          if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(strip, insertHomeNext)
+          else home.appendChild(strip)
+          logDebug('顶栏', '插入排空壳已送回原位，等微信重建')
+          window.setTimeout(() => {
+            const rebuilt = document.querySelector<HTMLElement>('#header .media_list_box')
+            if (rebuilt != null && rebuilt.children.length > 0) {
+              logDebug('顶栏', '原位重建完成——重搬入横条')
+              moveNativeInsertBar()
+              reflowInsertStrip()
+              return
+            }
+            console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且未重建，点横幅恢复')
+            showTopbarResetBanner()
+          }, 600)
+        } else {
+          console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且原位不可用，点横幅恢复')
+          showTopbarResetBanner()
+        }
+      }, 800)
     })
     insertWatchdog.observe(slot, { childList: true, subtree: true })
   }
