@@ -536,31 +536,8 @@ export function createSidePanel(): PanelRefs {
     b.style.color = ok ? '#07c160' : '#e64340'
     window.setTimeout(() => { b.style.color = prev }, 800)
   }
-  // 在微信原生子树里按 文字/title 找最深的命中叶子并代点——display:none 不影响 .click()
-  const proxyClickNative = (scopeSel: string, labels: string[]): boolean => {
-    const scope = document.querySelector(scopeSel)
-    if (scope == null) return false
-    const hits = [...scope.querySelectorAll<HTMLElement>('a,button,span,div,li,i')]
-      .filter((el) => {
-        const text = defaultTo(el.textContent?.trim(), '')
-        const title = defaultTo(el.getAttribute('title'), defaultTo(el.getAttribute('data-original-title'), ''))
-        return labels.includes(text) || labels.includes(title)
-      })
-    const leaf = hits.find((el) => !hits.some((other) => other !== el && el.contains(other)))
-    if (leaf == null) return false
-    leaf.click()
-    return true
-  }
-  const mkTopBtn = (label: string, run: () => boolean) => {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.textContent = label
-    b.style.cssText = 'flex:none;height:28px;padding:0 10px;border:none;border-radius:4px;background:transparent;color:#333;font-size:13px;cursor:pointer;font-family:inherit;'
-    b.onmouseenter = () => { b.style.background = '#f0f2f5' }
-    b.onmouseleave = () => { b.style.background = 'transparent' }
-    b.onclick = () => { flashTopBtn(b, run()) }
-    return b
-  }
+  // （2026-10-17 下线）proxyClickNative + mkTopBtn：四颗插入转调文字钮的历史
+  // 实现——原生第一栏插入排整排搬进横条后全覆盖且带真下拉，不再需要
   // ── 三颗动作钮定义（图标转调版，2026-10-16）──顺序随原生底栏：发表/预览/保存为草稿。
   // 图标为**完整自包含 `<svg>` 字符串**（2026-10-17 起）——换图标源（iconfont 等）
   // 时整段替换 svg 字段即可，viewBox/填充/描边属性随图标自带，渲染侧不再包壳。
@@ -743,26 +720,29 @@ export function createSidePanel(): PanelRefs {
   const buildTopBar = (): HTMLElement => {
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
-    bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;overflow:hidden;`
+    // overflow 不能 hidden（2026-10-17 实测）：末位账号区的原生下拉向下展开、
+    // 超出 50px 横条底边的部分会被裁掉；而 overflow-x:hidden + overflow-y:visible
+    // 组合里 visible 被规范折算成 auto，单放竖向不可能——只能整个不裁。横向
+    // 由 spacer（flex:1）吸收，实际宽度远有余量
+    bar.style.cssText = `position:fixed;display:flex;align-items:center;gap:2px;height:${TOPBAR_H}px;background:#fff;border-bottom:1px solid #ececec;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:0 16px;z-index:999;`
     // 首位槽位：原生公众号 Logo 搬家到此（moveNativeLogo）——左缘第一项是微信自家
     // Logo 而非文字标（2026-10-15 用户定则）
     const logoSlot = document.createElement('span')
     logoSlot.id = 'expubgo-logo-slot'
     logoSlot.style.cssText = 'display:flex;align-items:center;flex:none;'
     bar.appendChild(logoSlot)
+    // 次位槽位：原生第一栏插入排整排搬家到此（moveNativeInsertBar）——
+    // .media_list_box（图片/视频/音频/超链接/投票/小程序/视频号/搜索/模板），
+    // 图片/音频是锚定下拉（tpl_item_dropdown），只有整排搬才保得住弹层锚定；
+    // 自绘四颗转调钮（图片/视频/音频/链接）随之下线——原生排全覆盖且带真下拉
+    // （2026-10-17 用户定则：第一行的插入排才是重点，格式工具条不要）
+    const insertSlot = document.createElement('span')
+    insertSlot.id = 'expubgo-insert-slot'
+    insertSlot.style.cssText = 'display:flex;align-items:center;flex:none;margin-left:12px;'
+    bar.appendChild(insertSlot)
     const spacer = document.createElement('span')
     spacer.style.cssText = 'flex:1;'
     bar.appendChild(spacer)
-    const addProxy = (label: string, labels: string[]) => {
-      bar.appendChild(mkTopBtn(label, () => proxyClickNative('.edui-editor-toolbarbox', labels)))
-    }
-    addProxy('图片', ['图片', '插入图片'])
-    addProxy('视频', ['视频', '插入视频'])
-    addProxy('音频', ['音频', '插入音频'])
-    addProxy('链接', ['超链接', '插入超链接'])
-    const divider = document.createElement('span')
-    divider.style.cssText = 'flex:none;width:1px;height:14px;background:#e5e5e5;margin:0 4px;'
-    bar.appendChild(divider)
     // 三颗动作钮 = 自绘图标 + 转调原生（2026-10-16 用户定则：图标化自绘、
     // 不影响原生功能）——真钮留在 #js_button_area（随 #bottom_main 整体隐藏），
     // 图标点击 .click() 真钮（span 壳内层 button 才是事件宿主，优先点它），
@@ -871,6 +851,7 @@ export function createSidePanel(): PanelRefs {
   const applyBarLayout = () => {
     anchorTopBar()
     moveNativeLogo()
+    moveNativeInsertBar()
     moveNativeAccount()
     syncActionIcons()
   }
@@ -985,6 +966,36 @@ export function createSidePanel(): PanelRefs {
     if (accountHomeNext != null && accountHomeNext.parentElement === accountHomeParent) accountHomeParent.insertBefore(acct, accountHomeNext)
     else accountHomeParent.appendChild(acct)
   }
+  // 原生第一栏插入排搬家（2026-10-17 用户定则：第一行的插入排才是重点）：
+  // .media_list_box（图片/视频/音频/超链接/投票/小程序/视频号/搜索/模板）从被
+  // 隐藏的 #header 搬进横条次位。图片/音频是 tpl_item_dropdown 锚定下拉——
+  // 代理点击会把弹层甩到隐藏钮的 0,0 锚点，只有整排搬才保得住锚定与功能。
+  // 全排 9 项带图标文字，实测高 ~32px，50px 横条直落位，内部布局全留原生
+  let insertHomeParent: Node | null = null
+  let insertHomeNext: Node | null = null
+  const moveNativeInsertBar = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    if (slot == null) return
+    const strip = document.querySelector<HTMLElement>('.media_list_box')
+    if (strip == null || strip.parentElement === slot) return
+    if (insertHomeParent == null) {
+      insertHomeParent = strip.parentElement
+      insertHomeNext = strip.nextSibling
+    }
+    for (const old of [...slot.children]) old.remove()
+    strip.style.setProperty('margin', '0', 'important')
+    strip.style.setProperty('display', 'flex', 'important')
+    strip.style.setProperty('align-items', 'center', 'important')
+    slot.appendChild(strip)
+  }
+  const restoreNativeInsertBar = () => {
+    const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+    if (slot == null || slot.firstElementChild == null) return
+    const strip = slot.firstElementChild
+    if (insertHomeParent == null) return
+    if (insertHomeNext != null && insertHomeNext.parentElement === insertHomeParent) insertHomeParent.insertBefore(strip, insertHomeNext)
+    else insertHomeParent.appendChild(strip)
+  }
   const toggleHeader = (hide: boolean) => {
     const existing = document.getElementById(STYLE_ID)
     const wrp = document.querySelector('.menu-pop__wrp')
@@ -1033,9 +1044,10 @@ export function createSidePanel(): PanelRefs {
         sidemenu.style.setProperty('margin-top', '0', 'important')
         sidemenu.style.setProperty('padding-top', '0', 'important')
       }
-      // 顶栏优化的另一半：自绘纤细横条上线（插入钮/三颗动作图标钮转调微信原生）
+      // 顶栏优化的另一半：自绘纤细横条上线（三颗动作图标钮转调微信原生）
       showTopBar()
       moveNativeLogo()
+      moveNativeInsertBar()
       moveNativeAccount()
     } else if (!hide && existing != null) {
       existing.remove()
@@ -1054,9 +1066,10 @@ export function createSidePanel(): PanelRefs {
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('margin-top')
-      // 原生 Logo / 第一栏账号区搬回原处（横条删除会连带删掉槽位内容）；三颗
-      // 动作图标钮是自绘转调、真钮从未离开底栏，无需还原
+      // 原生 Logo / 第一栏插入排 / 账号区搬回原处（横条删除会连带删掉槽位
+      // 内容）；三颗动作图标钮是自绘转调、真钮从未离开底栏，无需还原
       restoreNativeLogo()
+      restoreNativeInsertBar()
       restoreNativeAccount()
       // 新版顶栏关闭后宽度是否保留由「编辑器可变宽度」决定（晚绑定引用，
       // 定义在滑动条区——运行期调用，TDZ 安全）
@@ -1064,7 +1077,7 @@ export function createSidePanel(): PanelRefs {
       hideTopBar()
     }
   }
-  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubPlugin 横条（插入按钮与发表/预览/保存为草稿图标钮均转调微信原生功能，状态实时同步）', toggleHeader)
+  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubPlugin 横条：Logo、插入排（图片/视频/音频等）、账号区整排搬入原生可用，发表/预览/保存为草稿图标转调原生并实时同步状态', toggleHeader)
   thirdView.appendChild(headerToggle.row)
   // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
   // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
