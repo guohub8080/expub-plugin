@@ -565,16 +565,16 @@ export function createSidePanel(): PanelRefs {
   // 时整段替换 svg 字段即可，viewBox/填充/描边属性随图标自带，渲染侧不再包壳。
   // 图标钮无文字——triggerWechatSave 的文案匹配永远命不中它们（自点回环免疫）
   const ACTION_BTNS: Array<{ sel: string; title: string; svg: string; spin?: boolean }> = [
-    { sel: '#js_send', title: '发表', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;display:block;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' },
-    { sel: '#js_preview', title: '预览', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;display:block;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' },
+    { sel: '#js_send', title: '发表', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;display:flex;justify-content:center;align-items:center;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' },
+    { sel: '#js_preview', title: '预览', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;display:flex;justify-content:center;align-items:center;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' },
     // 保存 = iconfont 软盘（2026-10-17 用户提供；清掉 t/class/p-id 杂属性、
     // 尺寸归 20，viewBox 1024 原样——分层填充式画法，不随 currentColor）
-    { sel: '#js_submit', title: '保存为草稿', spin: true, svg: '<svg width="20" height="20" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;display:block;"><path d="M807.88 394.41L635.17 221H219.16v582h588.72V394.41z" fill="#333333"/><path d="M289.95 541h447.14v262H289.95z" fill="#D3D3D3"/><path d="M290.17 317h144.71v68.01H290.17z" fill="#FFFFFF"/></svg>' },
+    { sel: '#js_submit', title: '保存为草稿', spin: true, svg: '<svg width="20" height="20" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;display:flex;justify-content:center;align-items:center;"><path d="M807.88 394.41L635.17 221H219.16v582h588.72V394.41z" fill="#333333"/><path d="M289.95 541h447.14v262H289.95z" fill="#D3D3D3"/><path d="M290.17 317h144.71v68.01H290.17z" fill="#FFFFFF"/></svg>' },
   ]
   // 保存转圈（2026-10-17 用户需求）：保存期间图标换旋转弧圈，真钮观察器看到
   // 文案离开「保存中/发布中」即恢复原图标（6s 兜底防卡转）。keyframes 注入
   // document.head 一次，横条拆除时留着无害（id 幂等）
-  const SPINNER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" style="pointer-events:none;display:block;animation:expubgo-spin 0.8s linear infinite;"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="40 17"/></svg>'
+  const SPINNER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" style="pointer-events:none;display:flex;justify-content:center;align-items:center;animation:expubgo-spin 0.8s linear infinite;"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="40 17"/></svg>'
   const ensureSpinKeyframes = () => {
     if (document.getElementById('expubgo-spin-style') != null) return
     const st = document.createElement('style')
