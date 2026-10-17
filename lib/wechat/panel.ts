@@ -717,12 +717,19 @@ export function createSidePanel(): PanelRefs {
       if (document.getElementById(PREVIEW_LINK_ROW_ID) != null || rounds >= 6) clearInterval(retry)
     }, 300)
   })
-  const buildTopBar = (): HTMLElement => {
+  const buildTopBar = (): { left: HTMLElement; right: HTMLElement } => {
     // C 方案（2026-10-18）：不再搬任何微信原生节点——插入排/logo/账号区全部
     // 留在原生页头（.weui-desktop-head 本身就是 fixed 54px 横条），本容器只装
     // 「追加件」：格式切换钮 + 格式行宿主 + 三颗动作钮，挂进 .media_header_wrap。
     // 缘由（A/B 实锤，见 AGENTS.md）：插入排是微信插件视图（Vue 实例绑事件），
     // 搬家后点预览即被 destroyPluginViews 销毁且不重建；节点原地不动才安全
+    // 左组（格式钮 + 格式行）：钉在 logo 之后、插入排之前——切换时格式条
+    // 就在插入排的位置展开（2026-10-18 用户反馈「一点切换出来一大堆、逻辑乱」：
+    // 旧实现把格式行塞进右侧追加件，891px 工具条在右边炸开）
+    const left = document.createElement('div')
+    left.id = 'expubgo-left-slot'
+    left.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin-right:8px;'
+    // 右组（三颗动作钮）：margin-left:auto 靠右，紧贴账号区头像
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
     bar.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin-left:8px;'
@@ -738,13 +745,13 @@ export function createSidePanel(): PanelRefs {
     fmtToggle.onmouseenter = () => { if (!formatMode) fmtToggle.style.background = '#f0f2f5' }
     fmtToggle.onmouseleave = () => { if (!formatMode) fmtToggle.style.background = 'transparent' }
     fmtToggle.onclick = () => { toggleFormatBar() }
-    bar.appendChild(fmtToggle)
+    left.appendChild(fmtToggle)
     // 格式行宿主：UEditor 工具条（.edui-toolbar）搬入处，平时为空。
     // 工具条是 jQuery 体系、非 Vue 插件视图，搬家安全（预览实测无影响）
     const formatHost = document.createElement('div')
     formatHost.id = 'expubgo-format-host'
     formatHost.style.cssText = 'display:flex;align-items:center;flex:none;min-width:0;'
-    bar.appendChild(formatHost)
+    left.appendChild(formatHost)
     // 三颗动作钮 = 自绘图标 + 转调原生（2026-10-16 用户定则：图标化自绘、
     // 不影响原生功能）——真钮留在 #js_button_area（随 #bottom_main 整体隐藏），
     // 图标点击 .click() 真钮（span 壳内层 button 才是事件宿主，优先点它），
@@ -833,25 +840,28 @@ export function createSidePanel(): PanelRefs {
     // 右侧整块 = .js_header_account（文档导入 + 模板合规项 + 头像/昵称/类型 +
     // 账号下拉），整块搬保住锚定在该节点上的原生下拉交互（2026-10-17 用户
     // 需求：第一栏并入新版顶栏）
-    const accountSlot = document.createElement('span')
-    accountSlot.id = 'expubgo-account-slot'
-    accountSlot.style.cssText = 'display:flex;align-items:center;flex:none;margin-left:8px;'
-    bar.appendChild(accountSlot)
-    return bar
+    return { left, right: bar }
   }
   // 追加件挂载（C 方案）：只做「追加」不做「搬家」——挂进原生页头的 flex 行，
   // 排在账号区之前（动作钮/格式钮位于插入排与头像之间）。Vue 重渲染若把它摘掉，
   // 重试循环/resize/observer 会再次挂回（幂等）
   const anchorTopBar = () => {
-    const bar = document.getElementById(TOPBAR_ID)
-    if (bar == null) return
     const wrap = document.querySelector<HTMLElement>('.media_header_wrap')
     if (wrap == null) return
-    if (bar.parentElement === wrap) return
-    const account = wrap.querySelector<HTMLElement>('.js_header_account')
-    if (account != null) wrap.insertBefore(bar, account)
-    else wrap.appendChild(bar)
-    logDebug('顶栏', '追加件已挂入原生页头（格式钮 + 动作钮）')
+    const strip = wrap.querySelector<HTMLElement>('.media_list_box')
+    const left = document.getElementById('expubgo-left-slot')
+    if (left != null && left.parentElement !== wrap) {
+      if (strip != null) wrap.insertBefore(left, strip)
+      else wrap.insertBefore(left, wrap.firstChild)
+      logDebug('顶栏', '左组（格式钮 + 格式行）已挂入页头')
+    }
+    const bar = document.getElementById(TOPBAR_ID)
+    if (bar != null && bar.parentElement !== wrap) {
+      const account = wrap.querySelector<HTMLElement>('.js_header_account')
+      if (account != null) wrap.insertBefore(bar, account)
+      else wrap.appendChild(bar)
+      logDebug('顶栏', '右组（动作钮）已挂入页头')
+    }
   }
   const applyBarLayout = () => {
     anchorTopBar()
@@ -872,14 +882,18 @@ export function createSidePanel(): PanelRefs {
   const showTopBar = () => {
     if (document.getElementById(TOPBAR_ID) != null) return
     const wrap = document.querySelector<HTMLElement>('.media_header_wrap')
-    const slot = buildTopBar()
+    const built = buildTopBar()
     if (wrap != null) {
+      const strip = wrap.querySelector<HTMLElement>('.media_list_box')
+      if (strip != null) wrap.insertBefore(built.left, strip)
+      else wrap.insertBefore(built.left, wrap.firstChild)
       const account = wrap.querySelector<HTMLElement>('.js_header_account')
-      if (account != null) wrap.insertBefore(slot, account)
-      else wrap.appendChild(slot)
+      if (account != null) wrap.insertBefore(built.right, account)
+      else wrap.appendChild(built.right)
     } else {
       // 页头还没渲染出来——临时挂 body，重试循环里 anchorTopBar 会迁入
-      document.body.appendChild(slot)
+      document.body.appendChild(built.left)
+      document.body.appendChild(built.right)
     }
     anchorTopBar()
     // 编辑器分片异步渲染——挂载时卡片可能还没出现（锚定落兜底值），重试几轮校准
@@ -915,6 +929,7 @@ export function createSidePanel(): PanelRefs {
     removeBarNativeStyle()
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
+    document.getElementById('expubgo-left-slot')?.remove()
   }
   // 原生公众号 Logo 搬家：.weui-desktop-logo 整壳（含 weui-desktop-logo__inner 锚点）从
   // 被隐藏的页头搬进横条首位；点击回 MP 首页的原生行为原样保留（节点搬家，同底栏按钮）
