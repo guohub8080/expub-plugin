@@ -895,7 +895,7 @@ export function createSidePanel(): PanelRefs {
       }
     }
   }
-  const bubbleToggle = mkToggleRow('冒泡隐藏', '隐藏编辑器浮动的一键排版 / 文章设置 / 问题反馈（按文字锚点定位，微信改版换 class 也不怕）', toggleBubbles)
+  const bubbleToggle = mkToggleRow('隐藏浮动面板', '隐藏编辑器浮动的一键排版 / 文章设置 / 问题反馈（按文字锚点定位，微信改版换 class 也不怕）', toggleBubbles)
   thirdView.appendChild(bubbleToggle.row)
   const BUBBLE_TOGGLE_KEY = 'expubgoHideBubbles'
   bubbleToggle.cb.addEventListener('change', () => {
@@ -1125,7 +1125,7 @@ export function createSidePanel(): PanelRefs {
       coverContent.style.setProperty('flex', 'none', 'important')
       coverContent.style.setProperty('min-width', '0', 'important')
       preview.style.setProperty('flex-shrink', '0', 'important')
-      preview.style.setProperty('width', '120px', 'important')
+      preview.style.setProperty('width', '90px', 'important')
       preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
     }
   }
@@ -1405,7 +1405,7 @@ export function createSidePanel(): PanelRefs {
       configHomeNext = null
     }
   }
-  const configToggle = mkToggleRow('配置收纳', '把文章配置块收进面板正下方、与面板同宽的框（内容原生，封面行 2.35+1:1 等高并排），关闭即原样归位', toggleConfigRail)
+  const configToggle = mkToggleRow('编辑器配置收纳到侧边', '把文章配置块收进面板正下方、与面板同宽的框（内容原生，封面行 2.35+1:1 等高并排），关闭即原样归位', toggleConfigRail)
   thirdView.appendChild(configToggle.row)
   const CONFIG_TOGGLE_KEY = 'expubgoSideConfig'
   // 编辑器宽度滑动条（2026-10-16 范围 300–730、步进 10）：调节编辑卡 max-width——
