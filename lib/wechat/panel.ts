@@ -910,6 +910,7 @@ export function createSidePanel(): PanelRefs {
     unwatchInsertStrip()
     unwatchAccountChip()
     stopTooltipGuard()
+    stopPopupClampGuard()
     stopFormatDiag()
     unwidenComboxHotArea()
     removeBarNativeStyle()
@@ -1189,6 +1190,41 @@ export function createSidePanel(): PanelRefs {
       comboxHotCleanups.push(() => combox.removeEventListener('click', forward))
     }
   }
+  // 格式模式弹层视口钳制（2026-10-17 排查「点表情看不到弹窗」）：表情面板
+  // 473px 宽 top-right 锚定向右展开，窄视口（< ~1500px）下右缘开在屏外——
+  // 「开了但看不见」。轮询行内可见弹层，右/下缘越出视口即平移回屏（只改
+  // left/top 呈现，不动微信开合状态机）；弹层关闭时清掉我们的钳制——
+  // inline important 会盖住微信下次开层写的新坐标，不清会残留错位
+  let popupClampGuard: ReturnType<typeof setInterval> | null = null
+  const stopPopupClampGuard = () => {
+    if (popupClampGuard != null) {
+      clearInterval(popupClampGuard)
+      popupClampGuard = null
+    }
+  }
+  const startPopupClampGuard = () => {
+    if (popupClampGuard != null) return
+    popupClampGuard = setInterval(() => {
+      const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+      if (slot == null) return
+      for (const p of slot.querySelectorAll<HTMLElement>('.edui-popup')) {
+        if (getComputedStyle(p).display === 'none') {
+          if (p.style.getPropertyPriority('left') === 'important') p.style.removeProperty('left')
+          if (p.style.getPropertyPriority('top') === 'important') p.style.removeProperty('top')
+          continue
+        }
+        const r = p.getBoundingClientRect()
+        if (r.width === 0 || r.height === 0) continue
+        if (r.right > window.innerWidth) {
+          p.style.setProperty('left', Math.max(8, window.innerWidth - r.width - 12) + 'px', 'important')
+          logDebug('格式诊断', '弹层右缘出屏 ' + Math.round(r.right - window.innerWidth) + 'px，已钳回屏内')
+        }
+        if (r.bottom > window.innerHeight) {
+          p.style.setProperty('top', Math.max(52, window.innerHeight - r.height - 12) + 'px', 'important')
+        }
+      }
+    }, 120)
+  }
   const toggleFormatBar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
     if (slot == null) return
@@ -1200,6 +1236,7 @@ export function createSidePanel(): PanelRefs {
       moveFormatToolbar()
       moveImportChip()
       startTooltipGuard()
+      startPopupClampGuard()
       instrumentFormatDiag()
       widenComboxHotArea()
       if (strip != null) strip.style.display = 'none'
@@ -1207,6 +1244,7 @@ export function createSidePanel(): PanelRefs {
       if (row != null) row.style.display = 'flex'
     } else {
       stopTooltipGuard()
+      stopPopupClampGuard()
       unwidenComboxHotArea()
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'none'
