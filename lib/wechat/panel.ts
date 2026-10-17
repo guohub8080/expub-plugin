@@ -561,12 +561,13 @@ export function createSidePanel(): PanelRefs {
     return b
   }
   // ── 三颗动作钮定义（图标转调版，2026-10-16）──顺序随原生底栏：发表/预览/保存为草稿。
-  // svg 用 feather 系线性图标（stroke=currentColor，随按钮色），图标钮无文字——
-  // triggerWechatSave 的文案匹配永远命不中它们（自点回环免疫）
+  // 图标为**完整自包含 `<svg>` 字符串**（2026-10-17 起）——换图标源（iconfont 等）
+  // 时整段替换 svg 字段即可，viewBox/填充/描边属性随图标自带，渲染侧不再包壳。
+  // 图标钮无文字——triggerWechatSave 的文案匹配永远命不中它们（自点回环免疫）
   const ACTION_BTNS: Array<{ sel: string; title: string; svg: string }> = [
-    { sel: '#js_send', title: '发表', svg: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>' },
-    { sel: '#js_preview', title: '预览', svg: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' },
-    { sel: '#js_submit', title: '保存为草稿', svg: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>' },
+    { sel: '#js_send', title: '发表', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' },
+    { sel: '#js_preview', title: '预览', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' },
+    { sel: '#js_submit', title: '保存为草稿', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>' },
   ]
   // 真钮的点击宿主：span 壳（#js_submit 等）内层才是 <button> 事件宿主——点壳
   // 不一定触发微信 handler，优先点内层 button，没有再点壳本身
@@ -644,8 +645,10 @@ export function createSidePanel(): PanelRefs {
       b.type = 'button'
       b.title = def.title
       b.dataset.action = def.sel
-      b.style.cssText = 'flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:28px;border:none;border-radius:4px;background:transparent;color:#333;cursor:pointer;padding:0;font-family:inherit;'
-      b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;">' + def.svg + '</svg>'
+      // 核心三钮放大（2026-10-17 用户定则：发表/预览/保存是核心按钮）：40×34
+      // 钮 + 20px 图标（其余工具钮仍 28px 高 13px 字），svg 自包含整段注入
+      b.style.cssText = 'flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:34px;border:none;border-radius:6px;background:transparent;color:#333;cursor:pointer;padding:0;font-family:inherit;'
+      b.innerHTML = def.svg
       b.onmouseenter = () => { b.style.background = '#f0f2f5' }
       b.onmouseleave = () => { b.style.background = 'transparent' }
       b.onclick = () => {
