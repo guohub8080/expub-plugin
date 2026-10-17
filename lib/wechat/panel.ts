@@ -1658,12 +1658,10 @@ export function createSidePanel(): PanelRefs {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
     const before = sweepFloatingPanels()
-    setTimeout(() => {
+    // 壳判定与处理（即时捕获 / 定时兜底共用）：diff 出新可见悬浮壳 → 文字特征
+    // 加权排序 → inline 展开不动 / 越界 modal 化。返回是否已处理
+    const attempt = (reason: string): boolean => {
       const now = sweepFloatingPanels()
-      // 文字特征加权：原文链接 > 链接/URL > 其他，误抓页面上无关浮层时排序兜底；
-      // 与已捕获元素嵌套关系的壳跳过（11:43:42 双捕获实锤：336ms 内 wrp 与其
-      // 内层壳先后入网、同坐标 double-fixed 叠位）——微信换新节点时旧引用自然
-      // 失效，不受此限
       const fresh = [...now].filter((el) => !before.has(el))
         .filter((el) => readMoreCaught == null || (!readMoreCaught.contains(el) && !el.contains(readMoreCaught)))
         .map((el) => {
@@ -1672,24 +1670,34 @@ export function createSidePanel(): PanelRefs {
           return { el, score }
         })
         .sort((a, b) => b.score - a.score)
-      if (fresh.length === 0) {
-        logRail('原文链接弹层未捕获（900ms 内无新增悬浮层）')
-        railReadMoreProbe('点击后900ms')
-        return
-      }
-      const panel = fresh[0]?.el
-      if (isNil(panel)) return
+      const first = fresh[0]?.el
+      if (isNil(first)) return false
       const rr = rail.getBoundingClientRect()
-      const pr = panel.getBoundingClientRect()
-      const insideRail = rail.contains(panel)
+      const pr = first.getBoundingClientRect()
+      const insideRail = rail.contains(first)
       const clipped = pr.left < rr.left - 2 || pr.right > rr.right + 2 || pr.top < rr.top - 2 || pr.bottom > rr.bottom + 2
       if (insideRail && !clipped) {
-        logRail('原文链接弹层 inline 展开在挂栏内，无需处理')
-        railReadMoreProbe('点击后900ms')
-        return
+        logRail('原文链接弹层 inline 展开在挂栏内，无需处理（' + reason + '）')
+        railReadMoreProbe('点击后' + reason)
+        return true
       }
-      modalizeReadMorePanel(panel)
+      modalizeReadMorePanel(first)
       railReadMoreProbe('modal 化后')
+      return true
+    }
+    // 即时捕获（2026-10-17 六轮）：旧版固定 900ms 延迟捕获——期间弹层先以微信
+    // 算的原生位坐标出现、捕获后才跳到居中，每次点击都可见地「跳一下」
+    // （12:09 日志实锤：46.9 才 modal 化，之前 900ms 弹层在漂移位）。改为点击
+    // 即挂 body 观察器，弹层节点一冒头当拍 modal 化（淡入 ~300ms，捕获在其间
+    // 完成，视觉上直接以居中形态出现）；900ms 兜底末试 + 未捕获留痕
+    const obs = new MutationObserver(() => { if (attempt('即时')) obs.disconnect() })
+    obs.observe(document.body, { childList: true, subtree: true })
+    setTimeout(() => {
+      obs.disconnect()
+      if (!attempt('900ms')) {
+        logRail('原文链接弹层未捕获（900ms 内无新增悬浮层）')
+        railReadMoreProbe('点击后900ms')
+      }
     }, 900)
   }
   // 原文链接行探针（dev，2026-10-17「框漂移到不知道哪里」排障）：文字锚点找
