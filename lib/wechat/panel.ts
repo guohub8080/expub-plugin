@@ -678,7 +678,9 @@ export function createSidePanel(): PanelRefs {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.textContent = label
-      btn.style.cssText = 'flex:none;height:30px;padding:0 18px;border-radius:4px;cursor:pointer;font-size:13px;font-family:inherit;'
+      // 定宽 92px（2026-10-17 用户定则）：反馈文案换成「已复制/复制失败」时
+      // 不许缩短（四字 13px + 原 18px×2 内边距 ≈ 88px，92 留余量），两钮同宽对称
+      btn.style.cssText = 'flex:none;width:92px;height:30px;padding:0;border-radius:4px;cursor:pointer;font-size:13px;font-family:inherit;text-align:center;'
         + (primary ? 'border:1px solid #06ad56;background:#07c160;color:#fff;' : 'border:1px solid #dcdfe6;background:#fff;color:#333;')
       btn.onmouseenter = () => { if (!primary) btn.style.borderColor = '#c0c4cc' }
       btn.onmouseleave = () => { if (!primary) btn.style.borderColor = '#dcdfe6' }
