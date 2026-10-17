@@ -1654,10 +1654,21 @@ export function createSidePanel(): PanelRefs {
       let sample = 0
       const watch = setInterval(() => {
         sample += 1
-        if (sample > 8 || !host.isConnected) { clearInterval(watch); return }
-        const box = defaultTo(host.querySelector<HTMLElement>('.weui-desktop-dialog'), host)
-        logRail('  modal 追踪#' + sample + ' 内盒 ' + descRect(box) + (box !== host ? ' 壳 ' + descRect(host) : ''))
-      }, 150)
+        // 弹层一关闭（节点移除/隐藏）**立即释放 modal 样式**（2026-10-17 八轮
+        // 实锤「再点打不开」：释放原来只挂在还原原生位上，收纳态全程不还原 →
+        // display:flex !important 等样式残留在微信复用的弹窗壳上，干扰它自己
+        // 的开合状态机，下次打开失败）。60s 上限防泄漏
+        if (!host.isConnected || host.getClientRects().length === 0) {
+          clearInterval(watch)
+          releaseReadMorePanel()
+          return
+        }
+        if (sample <= 8) {
+          const box = defaultTo(host.querySelector<HTMLElement>('.weui-desktop-dialog'), host)
+          logRail('  modal 追踪#' + sample + ' 内盒 ' + descRect(box) + (box !== host ? ' 壳 ' + descRect(host) : ''))
+        }
+        if (sample > 200) clearInterval(watch)
+      }, 300)
     }
   }
   // 悬浮壳普查：全页 input/textarea 向上找最近 fixed/absolute 祖先（弹层壳）
@@ -1750,6 +1761,19 @@ export function createSidePanel(): PanelRefs {
       parts.push(el.tagName + '.' + [...el.classList].slice(0, 2).join('.') + '(' + pos + ' x=' + Math.round(er.left) + ' y=' + Math.round(er.top) + ' w=' + Math.round(er.width) + ' h=' + Math.round(er.height) + ')')
     }
     logRail('原文链接[' + reason + '] ' + parts.join(' | '))
+    // 行内展开形态（h>60，2026-10-17 八轮「URL 已存在再点→未捕获但行变高」）：
+    // 行内可见子元素全量拍出——展开区在行内是什么结构、有没有被挂栏裁掉，直接
+    // 可读（弹窗形态不需要这段，弹窗由 modal 化侧的探针负责）
+    if (rect.height > 60) {
+      const kids: string[] = []
+      for (const el of row.querySelectorAll<HTMLElement>('*')) {
+        if (kids.length >= 12) break
+        const er = el.getBoundingClientRect()
+        if (er.width === 0 && er.height === 0) continue
+        kids.push(el.tagName + '.' + [...el.classList].slice(0, 2).join('.') + '[' + Math.round(er.left) + ',' + Math.round(er.top) + ' ' + Math.round(er.width) + '×' + Math.round(er.height) + ']')
+      }
+      logRail('原文链接[行内展开] ' + kids.join(' | '))
+    }
   }
   let lastNativeRestoreAt = 0
   // 静默保持期（软还原/抢救后到允许重新收纳之间；见 unstowForNativeFlow 注释）
@@ -1933,6 +1957,9 @@ export function createSidePanel(): PanelRefs {
       && (readMoreCaught == null || !readMoreCaught.isConnected || readMoreCaught.getClientRects().length === 0)
       && Date.now() - lastReadMoreClickAt > 3000) {
       readMoreSession = false
+      // 兜底释放：弹层关闭的即时释放（modal 追踪 interval）万一失手，这里再
+      // 兜一次——样式残留在微信复用的弹窗壳上会破坏下次打开
+      releaseReadMorePanel()
       logRail('原文链接会话结束')
     }
     if (!configToggle.cb.checked) return
