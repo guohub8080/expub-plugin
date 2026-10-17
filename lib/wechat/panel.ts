@@ -906,6 +906,7 @@ export function createSidePanel(): PanelRefs {
     unwatchInsertStrip()
     stopTooltipGuard()
     stopFormatDiag()
+    unwidenComboxHotArea()
     removeBarNativeStyle()
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
@@ -1146,6 +1147,35 @@ export function createSidePanel(): PanelRefs {
     formatDiagCleanups.push(() => bodyObs.disconnect())
     logDebug('格式诊断', '埋点就绪：事件捕获 ×4 + fontsize/mpemotion 属性观察 + body 新增监控')
   }
+  // combox 热区扩展（2026-10-17 真实环境日志实锤）：字号等 combox 的开合只
+  // 绑在右侧 edui-arrow 小箭头（几像素），中部 edui-wx-input 区点击被吞——
+  // 点中部「不弹出」即此。整钮点击转发箭头（微信自己的 handler 保语义）；
+  // 只管 combox（字号/对齐/列表/图片浮动，中部纯显示当前值），splitbutton
+  // （颜色/表情，主体有独立命令）与 menubutton 不动。随格式模式挂/摘
+  let comboxHotCleanups: Array<() => void> = []
+  const unwidenComboxHotArea = () => {
+    for (const fn of comboxHotCleanups) fn()
+    comboxHotCleanups = []
+  }
+  const widenComboxHotArea = () => {
+    unwidenComboxHotArea()
+    const row = document.querySelector<HTMLElement>('#expubgo-insert-slot .edui-toolbar')
+    if (row == null) return
+    for (const combox of [...row.querySelectorAll<HTMLElement>('.edui-combox')]) {
+      const forward = (ev: MouseEvent) => {
+        // 箭头自身点击走微信原生 handler，不转发防双触发
+        if (ev.target instanceof Element && ev.target.closest('.edui-arrow') != null) return
+        const arrow = combox.querySelector<HTMLElement>('.edui-arrow')
+        if (arrow == null) return
+        logDebug('格式诊断', 'combox 热区转发 → arrow（原命中=' + String((ev.target as HTMLElement).className).slice(0, 30) + '）')
+        arrow.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+        arrow.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        arrow.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      }
+      combox.addEventListener('click', forward)
+      comboxHotCleanups.push(() => combox.removeEventListener('click', forward))
+    }
+  }
   const toggleFormatBar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
     if (slot == null) return
@@ -1158,11 +1188,13 @@ export function createSidePanel(): PanelRefs {
       moveImportChip()
       startTooltipGuard()
       instrumentFormatDiag()
+      widenComboxHotArea()
       if (strip != null) strip.style.display = 'none'
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'flex'
     } else {
       stopTooltipGuard()
+      unwidenComboxHotArea()
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'none'
       const chip = slot.querySelector<HTMLElement>('.media_extra_list')
