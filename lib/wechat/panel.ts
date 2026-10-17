@@ -710,6 +710,16 @@ export function createSidePanel(): PanelRefs {
       window.setTimeout(() => { btn.textContent = prev }, 1000)
     }))
     host.appendChild(row)
+    // 白框定高出框根修（2026-10-17 实测：.weui-desktop-dialog 钉 388px，内容
+    // 区 overflow:visible，加行后底边越框 11.6px）——高度改 auto、用改前的
+    // 实测高兜 min-height：不小于微信原设计（留白保持），只在装不下时变高。
+    // 纯呈现改动；弹窗关闭随 DOM 销毁，幂等防重复取值（auto 后 rect 已非原高）
+    const box = host.closest<HTMLElement>('.weui-desktop-dialog')
+    if (box != null && box.style.height !== 'auto') {
+      const designed = Math.round(box.getBoundingClientRect().height)
+      box.style.setProperty('height', 'auto')
+      if (designed > 0) box.style.setProperty('min-height', designed + 'px')
+    }
     logDebug('预览链接', '弹窗链接钮已注入 url=' + previewLinkUrl.slice(0, 60) + '…')
   }
   document.addEventListener(PREVIEW_URL_EVENT, (event) => {
