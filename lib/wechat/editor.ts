@@ -356,7 +356,7 @@ export async function writeBody(html: string): Promise<WriteBodyOutcome> {
     const result = await invokeMpEditorApi('mp_editor_set_content', { content: html }, 8000)
     if (result.ok) return { route: 'jsapi' }
     // JSAPI 在位但明确拒绝（≠ 不可用）：记录原文后仍走回退，错误交调用方展示
-    console.warn('[ExPubGo-Plugin][import] set_content 被拒，转 DOM+代码锁回退：', result.error)
+    console.warn('[ExPubPlugin][import] set_content 被拒，转 DOM+代码锁回退：', result.error)
     armStrictLock(html)
     return { route: 'lock', jsapiError: defaultTo(result.error, '未知错误') }
   }
@@ -392,7 +392,7 @@ export function logTs(scope: string, ...args: unknown[]): void {
   const now = new Date()
   const pad = (n: number, w: number): string => String(n).padStart(w, '0')
   const t = `${pad(now.getHours(), 2)}:${pad(now.getMinutes(), 2)}:${pad(now.getSeconds(), 2)}.${pad(now.getMilliseconds(), 3)}`
-  console.info(`[ExPubGo-Plugin][${t}]${scope !== '' ? `[${scope}]` : ''}`, ...args)
+  console.info(`[ExPubPlugin][${t}]${scope !== '' ? `[${scope}]` : ''}`, ...args)
 }
 
 /** 开发模式（pnpm dev）专属详细痕迹：轮询读数 / toast 扫描候选 / 写入
@@ -404,7 +404,7 @@ export function logDebug(scope: string, ...args: unknown[]): void {
   const now = new Date()
   const pad = (n: number, w: number): string => String(n).padStart(w, '0')
   const t = `${pad(now.getHours(), 2)}:${pad(now.getMinutes(), 2)}:${pad(now.getSeconds(), 2)}.${pad(now.getMilliseconds(), 3)}`
-  console.info(`[ExPubGo-Plugin-Dev][${t}][${scope}]`, ...args)
+  console.info(`[ExPubPlugin-Dev][${t}][${scope}]`, ...args)
 }
 
 export interface SaveTriggerResult {
@@ -460,7 +460,7 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
     .filter((el) => !isPluginOwned(el))
   const btn = defaultTo(matchSaveBtn(visibleButtons), matchSaveBtn(allButtons))
   if (btn == null) {
-    console.warn('[ExPubGo-Plugin][save] 未找到保存按钮；当前全量按钮：', allButtons
+    console.warn('[ExPubPlugin][save] 未找到保存按钮；当前全量按钮：', allButtons
       .map((el) => labelOf(el)).filter((l) => l !== '').slice(0, 30).join(' | '))
     return { outcome: 'no-button', toast: '', notes: [] }
   }
@@ -472,7 +472,7 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
     + ' 可见=' + (btn.offsetParent !== null ? '✓' : '✗（隐藏，.click() 照常派发）')
     + ' 所在=' + (btn.closest('#expubgo-top-bar') != null ? '自绘横条槽位（真钮搬家处）' : btn.closest('#bottom_main') != null ? '原生底栏' : '其它'))
   btn.click()
-  console.info('[ExPubGo-Plugin][save] 已点击保存控件：', labelOf(btn))
+  console.info('[ExPubPlugin][save] 已点击保存控件：', labelOf(btn))
   // 内容早退（2026-10-13 实测：保存成功常无任何提示，纯等 toast 会傻等
   // 满 20s 超时）：传了基线（导入后现态）就并行监视内容——变化且下一轮
   // 仍稳定 = 保存完成；连续 8 轮（约 3.2s）无变化也早退（保存无改动或

@@ -143,7 +143,7 @@ export default defineContentScript({
         if (isNotNil(squareUrl) || isNotNil(wideUrl)) {
           cropCache.squareUrl = squareUrl
           cropCache.wideUrl = wideUrl
-          console.info('[ExPubGo-Plugin][cover] crop_multi 捕获：square=%s wide=%s', squareUrl, wideUrl)
+          console.info('[ExPubPlugin][cover] crop_multi 捕获：square=%s wide=%s', squareUrl, wideUrl)
           // 主动广播：裁剪响应常晚于大图预览的 DOM 变化——只靠 DOM observer
           // 的同步会停在旧方图，收到本事件的隔离世界再补一次（见 messages.ts）
           try {
@@ -271,7 +271,7 @@ export default defineContentScript({
         }
         reply({ source: 'none', wideUrl: cropCache.wideUrl })
       } catch (err) {
-        console.warn('[ExPubGo-Plugin][cover] 探测异常，走降级', err)
+        console.warn('[ExPubPlugin][cover] 探测异常，走降级', err)
         reply({ source: 'none' })
       }
     })

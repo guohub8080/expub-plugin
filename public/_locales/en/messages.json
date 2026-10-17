@@ -1,6 +1,6 @@
 {
   "extensionName": {
-    "message": "ExPubGo Assistant",
+    "message": "ExPubPlugin",
     "description": "Extension name shown in store listings and the browser's extension page. No \"WeChat\" — the extension is a general companion for ExPubGo; the WeChat editor is one capability among others (decided 2026-10-12)"
   },
   "extensionDescription": {

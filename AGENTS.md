@@ -1,4 +1,4 @@
-# AGENTS.md — ExPubGo助手（Chrome 扩展）
+# AGENTS.md — ExPubPlugin（Chrome 扩展，2026-10-17 由「ExPubGo助手」更名）
 
 ## 项目定位
 
@@ -150,4 +150,5 @@ Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一
 - **路径别名**：`@lib/...` → 仓库 `lib/`（在 wxt.config.ts 的 vite.resolve.alias 配置）；`@/` 是 WXT 内置的 srcDir 别名；禁止超过两层的相对路径（`../../../`）
 - 侧栏面板**全内联样式自绘**（`all:unset` 切断微信样式渗入），不复用微信任何 class；主色微信绿 `#07c160`。
 - 命名前缀统一 `expubgo-`：消息类型（`expubgo-plugin-inject` / `expubgo-plugin-inject-ack` / `expubgo-plugin-hello` / `expubgo-plugin-hello-ack`）、桥接层事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（background 用 `[expubgo-helper]`，content-wechat 用 `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）——不要用 `expub-` 前缀。
+- **品牌名与内部标识符分离（2026-10-17 更名定则）**：插件**品牌名 = ExPubPlugin**（注意大小写；2026-10-17 由「ExPubGo助手 / ExPubGo Assistant」更名）——品牌展示面（locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案里的横条/面板自称）一律用 ExPubPlugin；**内部标识符（消息协议 / 存储键 / DOM id / 事件名的 `expubgo-` 前缀）永不同步改名**——消息协议是与 expubgo 外壳项目共享的外部契约（改名要两边同步 + bump protocolVersion），存储键改名会丢用户存量设置。文中的「ExPubGo」指 expubgo 产品本身（插件服务的对象），产品名不变。商店素材 dev/store-assets 里的旧名截图未重渲（promo-tile 手工维护），下次重制素材时一并更新。
 - DOM 锚点全是微信页面的内部结构（类名/id），微信改版即失效——改选择器时优先在真实页面上用 CDP 验证确认。

@@ -63,7 +63,7 @@ export default defineBackground(async () => {
       }])
       console.log('[expubgo-helper] no-referrer 持久注册完成（SW 无关，浏览器接管注入）')
     } catch (err) {
-      console.warn('[ExPubGo-Plugin][helper] no-referrer 持久注册失败：', err)
+      console.warn('[ExPubPlugin][helper] no-referrer 持久注册失败：', err)
     }
   }
   await ensureNoReferrerRegistration()
@@ -82,7 +82,7 @@ export default defineBackground(async () => {
         + `（mmbiz.qpic.cn / mmbiz.qlogo.cn，initiator 白名单见 lib/referer-rules.ts）`,
       )
     } catch (err) {
-      console.error('[ExPubGo-Plugin][helper] 规则注册失败:', err)
+      console.error('[ExPubPlugin][helper] 规则注册失败:', err)
     }
   }
 

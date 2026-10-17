@@ -5,7 +5,7 @@
  * - lib/wechat/editor.ts —— 编辑器交互（DOM 锚点 / JSAPI 客户端 / 代码锁 /
  *   正文读写），含全部「改 wechat.content.ts 前必读」的攻防背景注释
  * - lib/wechat/cover.ts —— 封面数学（裁剪几何 / 组合图智能默认）+ 方图预览卡
- * - lib/wechat/panel.ts —— 侧栏面板「ExPubGo草稿箱」UI（创建 / 反馈 / 快照刷新）
+ * - lib/wechat/panel.ts —— 侧栏面板「ExPubPlugin草稿箱」UI（创建 / 反馈 / 快照刷新）
  *
  * 本文件保留：动作编排（导入 / 手动粘贴导入 / 清空 / 取消暂存 / 获取源码 /
  * 尽力清封面）、面板挂载与接线、storage 实时联动、启动 observer。
@@ -118,7 +118,7 @@ export default defineContentScript({
         await delay(600)
       }
       const stillThere = extractBgUrl(document.querySelector('#js_cover_area .js_cover_preview_new'))
-      console.info('[ExPubGo-Plugin][clear] 封面移除探测：点击了候选控件，结果 =', stillThere ? '未生效' : '已移除')
+      console.info('[ExPubPlugin][clear] 封面移除探测：点击了候选控件，结果 =', stillThere ? '未生效' : '已移除')
       return stillThere ? 'failed' : 'removed'
     }
 
@@ -170,7 +170,7 @@ export default defineContentScript({
         // 反馈自清（暂存胶囊/封面快照是独立区域，不受影响）
         setTimeout(() => { setFeedback(status, '') }, 3000)
       } catch (err) {
-        console.error('[ExPubGo-Plugin][clear]', err)
+        console.error('[ExPubPlugin][clear]', err)
         setFeedback(status, `清空失败：${(err as Error).message}`, '#C62828')
       } finally {
         releaseNativeImportHold()
@@ -193,7 +193,7 @@ export default defineContentScript({
         setFeedback(status, '已取消暂存（编辑器内容未动）', '#1976D2')
         setTimeout(() => { setFeedback(status, '') }, 3000)
       } catch (err) {
-        console.error('[ExPubGo-Plugin][cancel]', err)
+        console.error('[ExPubPlugin][cancel]', err)
         setFeedback(status, `取消失败：${(err as Error).message}`, '#C62828')
       }
     }
@@ -292,7 +292,7 @@ export default defineContentScript({
               if (isNotNil(combined)) {
                 if (!isNotNil(coverParam.picCrop_235_1)) coverParam.picCrop_235_1 = combined.big
                 if (!isNotNil(coverParam.picCrop_1_1)) coverParam.picCrop_1_1 = combined.small
-                console.info('[ExPubGo-Plugin][import] 组合封面图智能默认补齐缺失坐标（AR=', ar, '）')
+                console.info('[ExPubPlugin][import] 组合封面图智能默认补齐缺失坐标（AR=', ar, '）')
               }
             }
             const coverResult = await invokeMpEditorApi('mp_editor_change_cover', coverParam, 10000)
@@ -320,7 +320,7 @@ export default defineContentScript({
           void refreshStatus(btn)
         }, 3000)
       } catch (err) {
-        console.error('[ExPubGo-Plugin][import]', err)
+        console.error('[ExPubPlugin][import]', err)
         setFeedback(status, `导入失败：${(err as Error).message}`, '#C62828')
         btn.textContent = original
         btn.disabled = false
@@ -458,7 +458,7 @@ export default defineContentScript({
         const savePart = outcome === 'saved' ? '已保存' : '保存已触发（未捕获成功提示）'
         await finishLog(afterImport, afterSave, `✓ ${savePart}${rejectNote}`)
       } catch (err) {
-        console.error('[ExPubGo-Plugin][manual]', err)
+        console.error('[ExPubPlugin][manual]', err)
         flowNotes.push(`error=exception msg="${(err as Error).message}"`)
         // 已有导入后内容就能出部分对比；否则只有流程记录
         try {
@@ -522,13 +522,13 @@ export default defineContentScript({
             ? `约 ${(html.length / 10000).toFixed(1)} 万字符`
             : `${html.length} 字符`
           setFeedback(status, `✓ 源码已复制到剪贴板（${sizeText}）`, '#2E7D32')
-          console.info('[ExPubGo-Plugin][source] 已复制编辑器现态 HTML', `${html.length} 字符`)
+          console.info('[ExPubPlugin][source] 已复制编辑器现态 HTML', `${html.length} 字符`)
         } else {
           setFeedback(status, '剪贴板写入失败（页面失去焦点？重试一次）', '#C62828')
         }
         setTimeout(() => { setFeedback(status, '') }, 3000)
       } catch (err) {
-        console.error('[ExPubGo-Plugin][source]', err)
+        console.error('[ExPubPlugin][source]', err)
         setFeedback(status, `获取源码失败：${(err as Error).message}`, '#C62828')
         setTimeout(() => { setFeedback(status, '') }, 3000)
       }

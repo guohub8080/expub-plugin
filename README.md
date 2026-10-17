@@ -1,10 +1,10 @@
-# ExPubGo 助手
+# ExPubPlugin
 
 Chrome / Edge 浏览器扩展（Manifest V3）：把 [ExPubGo](https://guohub8080.github.io/expubgo/) 写好的文章**一键送进微信公众号编辑器**——自动填写标题、摘要、正文，并让微信图床图片在编辑器内正常预览。
 
 ## 功能
 
-- **一键导入**：在 ExPubGo 文章页点击「发送至插件」，再到公众号编辑器（mp.weixin.qq.com）侧边的 ExPubGo 面板点「一键导入」，标题 / 摘要 / 正文 HTML 一次到位
+- **一键导入**：在 ExPubGo 文章页点击「发送至插件」，再到公众号编辑器（mp.weixin.qq.com）侧边的 ExPubPlugin 面板点「一键导入」，标题 / 摘要 / 正文 HTML 一次到位
 - **图片预览修复**：微信图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）有防盗链，扩展通过会话级规则为图片请求补上编辑器自身的 Referer，导入后图片即刻可见
 - **双路线写入**：优先调用编辑器内容接口，接口不可用时自动回退 DOM 写入并在保存前校验
 - **暂存可反复导入**：文章只存本机，可重复导入；「取消暂存」一键清除

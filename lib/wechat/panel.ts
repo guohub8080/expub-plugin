@@ -524,7 +524,7 @@ export function createSidePanel(): PanelRefs {
   }
   // 窄屏遮挡测量（2026-10-16）：诊断输出卡片左缘 vs 侧栏右缘的差值——原生预留量、
   // 还差多少一目了然，补差值而不是整条侧栏宽
-  // ── ExPubGo 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
+  // ── ExPubPlugin 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
   // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
   // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
   // 按钮 = 转调器：点击后代点微信自家（已 display:none 但仍在 DOM）的原生按钮，
@@ -841,7 +841,7 @@ export function createSidePanel(): PanelRefs {
       hideTopBar()
     }
   }
-  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubGo 横条（插入按钮与发表/预览/保存为草稿图标钮均转调微信原生功能，状态实时同步）', toggleHeader)
+  const headerToggle = mkToggleRow('新版顶栏', '隐藏微信自带的顶栏和底部操作条，换成 ExPubPlugin 横条（插入按钮与发表/预览/保存为草稿图标钮均转调微信原生功能，状态实时同步）', toggleHeader)
   thirdView.appendChild(headerToggle.row)
   // 开关状态持久化：勾选记入 storage，页面刷新（content script 重启）后自动恢复并直接生效，
   // 免得每次刷新都要重新勾一遍——晚于面板挂载才插进来的头部子元素由 observer 兜住
@@ -2399,7 +2399,7 @@ export function createSidePanel(): PanelRefs {
       }
     }
     // 不 clear（2026-10-16 用户定则：clear 会擦掉微信自己的报错线索）
-    console.info('[ExPubGo-Plugin][布局诊断]\n' + rows.join('\n'))
+    console.info('[ExPubPlugin][布局诊断]\n' + rows.join('\n'))
   }
   // 挂载点在 dev 视图（2026-10-16 用户定则：布局诊断属 dev 工具——dev 构建
   // 的 devView 里 append；生产构建不显示）

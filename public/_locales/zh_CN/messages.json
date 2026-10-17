@@ -1,6 +1,6 @@
 {
   "extensionName": {
-    "message": "ExPubGo助手",
+    "message": "ExPubPlugin",
     "description": "扩展名（商店 listing 与浏览器扩展页显示）。不带「微信」——插件定位是 ExPubGo 的通用浏览器助手，公众号编辑器只是能力之一（DevTools CSS 烘焙等与微信无关），2026-10-12 定则"
   },
   "extensionDescription": {
