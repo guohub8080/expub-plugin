@@ -1,14 +1,15 @@
 # ExPubPlugin
 
-Chrome / Edge 浏览器扩展（Manifest V3）：把 [ExPubGo](https://guohub8080.github.io/expubgo/) 写好的文章**一键送进微信公众号编辑器**——自动填写标题、摘要、正文，并让微信图床图片在编辑器内正常预览。
+Chrome / Edge 浏览器扩展（Manifest V3）：**微信公众号编辑器增强工具**——手动导入 HTML 源码并自动保存、修复微信图床防盗链、编辑器界面与宽度优化、DevTools 里烘焙 CSS。搭配 [ExPubGo](https://guohub8080.github.io/expubgo/) 本地发布工具使用体验更佳：文章页一键发送，编辑器侧一键导入。
 
 ## 功能
 
-- **一键导入**：在 ExPubGo 文章页点击「发送至插件」，再到公众号编辑器（mp.weixin.qq.com）侧边的 ExPubPlugin 面板点「一键导入」，标题 / 摘要 / 正文 HTML 一次到位
-- **图片预览修复**：微信图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）有防盗链，扩展通过会话级规则为图片请求补上编辑器自身的 Referer，导入后图片即刻可见
-- **双路线写入**：优先调用编辑器内容接口，接口不可用时自动回退 DOM 写入并在保存前校验
-- **暂存可反复导入**：文章只存本机，可重复导入；「取消暂存」一键清除
 - **手动导入源码**：面板切到「手动导入」tab 展开折叠区，粘贴任意来源的 HTML 写入正文（整份 HTML 文件自动取 `<body>`），不经暂存——CSS 烘焙产物、另存文件即贴即用；**导入并保存**一键全流程：写入 → 自动调「保存为草稿」→ 必产出两阶段改写报告（导入期〔源码 → 编辑器现态〕+ 保存期〔现态 → 保存后〕），报告在「Diff日志」折叠区查看、同时进剪贴板
+- **图片预览修复**：微信图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）有防盗链，扩展通过会话级规则为图片请求补上编辑器自身的 Referer，导入后图片即刻可见
+- **界面优化**：「界面优化」tab 三开关——新版顶栏（图标钮转调微信原生功能）、隐藏浮动面板、编辑器配置收纳到侧边；编辑器可变宽度滑条自由调整版心
+- **双路线写入**：优先调用编辑器内容接口，接口不可用时自动回退 DOM 写入并在保存前校验
+- **CSS 烘焙**：DevTools 面板把任意网页元素的计算样式定格为可移植的行内 HTML / 规则 CSS
+- **搭配 ExPubGo**（可选）：在 ExPubGo 文章页点击「发送至插件」，再到公众号编辑器侧边的 ExPubPlugin 面板点「一键导入」，标题 / 摘要 / 正文 / 封面一次到位；文章只存本机，可重复导入，「取消暂存」一键清除
 
 ## 安装
 
@@ -25,8 +26,12 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 
 ## 使用
 
+**独立使用**：打开公众号图文编辑器（mp.weixin.qq.com），页面右侧出现 ExPubPlugin 面板——「手动导入」粘贴 HTML 点「导入并保存」，或到「界面优化」调整编辑器界面与宽度。
+
+**搭配 ExPubGo**：
+
 1. 在 ExPubGo 打开文章，右侧操作面板点击「发送至插件」（按钮会自动检测扩展是否已安装）
-2. 打开公众号图文编辑器，页面右侧出现「ExPubGo草稿箱」面板
+2. 打开公众号图文编辑器，ExPubPlugin 面板「草稿箱」出现暂存文章
 3. 点击「一键导入」完成填写
 
 支持从这些页面发送：`localhost` / `127.0.0.1`（http+https）、`*.github.io` / `*.pages.dev` / `*.vercel.app` / `*.netlify.app`（托管平台的任意部署）、本地导出的单页 HTML（`file://`，需在扩展详情中开启「允许访问文件网址」）。
@@ -73,11 +78,11 @@ pnpm compile               # 仅类型检查（tsc --noEmit）
 
 **简体中文（zh-CN）**
 
-> ExPubGo 助手是一款为内容创作者打造的浏览器扩展，连接 ExPubGo 本地发布工具与微信公众号编辑器。在 ExPubGo 中一键即可将文章的标题、摘要与富文本正文送入公众号编辑器侧栏面板，点击「一键导入」自动填充，免去手动复制粘贴与格式错乱的烦恼。扩展同时解决微信公众号图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）的防盗链问题，让文章配图在编辑器预览中正常显示；正文写入优先调用微信编辑器内部接口，兼容性与保存正确性更有保障。DevTools 里的「CSS 烘焙」面板可以把任意网页元素的计算样式定格为可移植的行内 HTML / 规则 CSS，与微信无关的通用能力。支持本地 localhost、GitHub Pages 以及 Cloudflare Pages / Vercel / Netlify 托管的 ExPubGo 站点。完全本地运行，不收集任何用户数据。
+> ExPubPlugin 是一款微信公众号编辑器增强扩展。编辑器侧栏面板支持粘贴任意来源的 HTML 一键导入正文，「导入并保存」自动完成写入与保存并产出两阶段改写报告，免去手动复制粘贴与格式错乱的烦恼；扩展同时解决微信公众号图床（mmbiz.qpic.cn / mmbiz.qlogo.cn）的防盗链问题，让文章配图在编辑器预览中正常显示；「界面优化」提供顶栏精简、浮动面板隐藏与编辑器可变宽度；正文写入优先调用微信编辑器内部接口，兼容性与保存正确性更有保障。DevTools 里的「CSS 烘焙」面板可以把任意网页元素的计算样式定格为可移植的行内 HTML / 规则 CSS。搭配 ExPubGo 本地发布工具使用体验更佳：文章页一键发送，标题、摘要与封面一次到位。完全本地运行，不收集任何用户数据。
 
 **English（en）**
 
-> ExPubGo Assistant bridges your ExPubGo publishing tool and the WeChat Official Account editor. With one click on the ExPubGo side, the article title, digest and rich-text body are sent straight to a sidebar panel inside the mp.weixin.qq.com editor, where one-click import fills everything in — no more manual copy-paste or broken formatting. The extension also restores preview images served by WeChat's hotlink-protected CDN (mmbiz.qpic.cn / mmbiz.qlogo.cn), so embedded pictures show up correctly while editing. Body writing prefers the editor's internal JSAPI for maximum fidelity, with a battle-tested DOM fallback. A DevTools "CSS Bake" panel freezes any element's computed styles into portable inline HTML or rule CSS — a general-purpose capability beyond WeChat. Works with ExPubGo deployed on localhost, GitHub Pages, Cloudflare Pages, Vercel and Netlify. Runs entirely locally and collects no user data.
+> ExPubPlugin supercharges the WeChat Official Account editor. A sidebar panel takes HTML from any source and imports it in one click; "Import & Save" runs the whole flow — write, save, and a two-stage rewrite report — no more manual copy-paste or broken formatting. The extension also restores preview images served by WeChat's hotlink-protected CDN (mmbiz.qpic.cn / mmbiz.qlogo.cn), trims the editor chrome with layout toggles and a resizable editor width, and prefers the editor's internal JSAPI for maximum fidelity, with a battle-tested DOM fallback. A DevTools "CSS Bake" panel freezes any element's computed styles into portable inline HTML or rule CSS. Pairs beautifully with the ExPubGo publishing tool: send an article with one click and import title, digest and cover in one go. Runs entirely locally and collects no user data.
 
 ## 免责声明
 

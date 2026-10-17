@@ -1,10 +1,10 @@
 {
   "extensionName": {
     "message": "ExPubPlugin",
-    "description": "扩展名（商店 listing 与浏览器扩展页显示）。不带「微信」——插件定位是 ExPubGo 的通用浏览器助手，公众号编辑器只是能力之一（DevTools CSS 烘焙等与微信无关），2026-10-12 定则"
+    "description": "扩展名（商店 listing 与浏览器扩展页显示）。2026-10-17 定则：ExPubPlugin 是独立产品名（由「ExPubGo助手」更名并独立定位）——微信公众号编辑器增强工具；ExPubGo 是它可搭配的本地发布工具，退居次要卖点"
   },
   "extensionDescription": {
-    "message": "ExPubGo 的浏览器助手：一键送文进公众号编辑器、修复微信图床防盗链，DevTools 里还能烘焙 CSS。",
-    "description": "扩展短描述（manifest description 字段，Edge 商店的 Short description，上限 132 字符）"
+    "message": "一键把 HTML 送进微信公众号编辑器：手动导入即贴即存、修复微信图床防盗链、编辑器界面与宽度优化、DevTools 烘焙 CSS；搭配 ExPubGo 本地发布工具可文章页一键发送。",
+    "description": "扩展短描述（manifest description 字段，Edge 商店的 Short description，上限 132 字符）。独立能力在前，ExPubGo 搭配收尾"
   }
 }

@@ -2,9 +2,9 @@
 
 ## 项目定位
 
-Chrome/Edge Manifest V3 扩展，把 expubgo（本地发布工具）的文章一键送进微信公众号编辑器（mp.weixin.qq.com）。基于 [WXT](https://wxt.dev)（Vite 系扩展框架）+ TypeScript：`pnpm dev` 热重载开发、`pnpm build` 编译到 `.output/chrome-mv3`、`pnpm pack-zip` 出商店包、`pnpm compile` 类型检查。产物是纯标准 MV3 目录，无运行时依赖。
+**ExPubPlugin 是独立产品（2026-10-17 定位翻转）**：微信公众号编辑器增强工具——手动导入 HTML 源码（导入并保存 + 两阶段改写报告）、微信图床防盗链修复、编辑器界面优化（顶栏/浮层/配置收纳/可变宽度）、DevTools CSS 烘焙。**expubgo（本地发布工具）退居次要卖点：可搭配使用获得「文章页一键发送 → 编辑器一键导入」体验**，但插件的核心价值不依赖 expubgo。基于 [WXT](https://wxt.dev)（Vite 系扩展框架）+ TypeScript：`pnpm dev` 热重载开发、`pnpm build` 编译到 `.output/chrome-mv3`、`pnpm pack-zip` 出商店包、`pnpm compile` 类型检查。产物是纯标准 MV3 目录，无运行时依赖。
 
-**数据流**：expubgo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/wechat.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文/封面（封面经 `mp_editor_change_cover`）。
+**数据流（expubgo 搭配通道）**：expubgo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/wechat.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文/封面（封面经 `mp_editor_change_cover`）。
 
 **设计哲学：助力微信编辑器，不另起炉灶。** 一切写操作优先走微信自己的官方管线——正文/封面用 JSAPI（`set_content`/`change_cover`）而不是绕开编辑器重建；对页面内部状态（Vue 探测、crop_multi 捕获）**只读不写**，因为键位/结构未经实证、裸赋值 Vue 2 也不认，盲写 = 与平台开战；平台没有的能力（如「移除封面」——官方只支持换图/裁剪）就**如实告知用户**并说明无害理由（下次导入即覆盖），绝不黑进内部状态硬造。正文「代码锁」攻防是 JSAPI 不可用时被逼出来的唯一例外，不是可推广的模式——新功能设计时先问：微信自己的管线有没有出口？
 

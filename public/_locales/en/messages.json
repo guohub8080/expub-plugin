@@ -1,10 +1,10 @@
 {
   "extensionName": {
     "message": "ExPubPlugin",
-    "description": "Extension name shown in store listings and the browser's extension page. No \"WeChat\" — the extension is a general companion for ExPubGo; the WeChat editor is one capability among others (decided 2026-10-12)"
+    "description": "Extension name shown in store listings and the browser's extension page. Decided 2026-10-17: ExPubPlugin is its own product (renamed from \"ExPubGo Assistant\") — a WeChat Official Account editor enhancer; ExPubGo is now an optional companion tool"
   },
   "extensionDescription": {
-    "message": "Companion extension for ExPubGo: inject articles into the WeChat editor, fix mmbiz image hotlinking, and bake CSS in DevTools.",
-    "description": "Short description (manifest description field; Short description on the Edge store, 132-char limit)"
+    "message": "Import HTML into the WeChat editor, fix mmbiz hotlinking, tune editor layout, bake CSS in DevTools. Pairs with ExPubGo.",
+    "description": "Short description (manifest description field; Short description on the Edge store, 132-char limit). Standalone capabilities first, ExPubGo pairing last"
   }
 }
