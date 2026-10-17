@@ -1369,12 +1369,15 @@ export function createSidePanel(): PanelRefs {
       // 工具条手型光标（2026-10-17 用户观察「箭头不像可点」）：UEditor 按钮原生
       // 不设 cursor（computed=auto 箭头），补 pointer 消除「看着不可点」的观感
       '#expubgo-top-bar .edui-toolbar > *{cursor:pointer!important}',
-      // 账号区贴紧动作钮（2026-10-17 实测 95px 假间隙）：块 150px 宽但内容只占
-      // 右 80px——左侧死空间 = 空 tpl_list 占位 + 块内 gap/padding。归零 + 藏
-      // 空占位（tpl_list 仅装模板合规项且实测 0 宽；格式模式的导入 chip 查找
-      // 不受 display:none 影响）
+      // 账号区贴紧动作钮（2026-10-17 实测 95px 假间隙，两轮定位）：①死空间主凶
+      // = tpl_header_extra 自带 margin-left:70px（微信原生用于把账号区从导入 chip
+      // 旁推开）钳到 8；②头像前 operation-group_default 的 15px 钳 0；③块 padding/
+      // gap 归零 + 藏空 tpl_list 占位（仅装模板合规项且 0 宽，导入 chip 查找不受
+      // 影响）。合计 95px → ~16px
       '#expubgo-top-bar .js_header_account{padding:0!important;gap:0!important}',
       '#expubgo-top-bar .js_header_account .tpl_list{display:none!important}',
+      '#expubgo-top-bar .js_header_account .tpl_header_extra{margin-left:8px!important}',
+      '#expubgo-top-bar .js_header_account .weui-desktop-operation-group_default{margin-left:0!important}',
       // 弹层裁切根修（2026-10-17 终审实锤）：按钮壳 .edui-splitbutton/.edui-combox
       // 通用 CSS 是 overflow:hidden（高仅 21px）——原生靠作用域限定的覆盖样式放行
       // 弹层，该样式在跨域样式表且锚定 toolbarbox 祖先，搬出行后失配回落 hidden，
