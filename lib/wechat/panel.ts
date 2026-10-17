@@ -54,7 +54,7 @@ import {
   probeImageAspect,
   watchSquarePreview,
 } from '@lib/wechat/cover'
-import { logDebug } from '@lib/wechat/editor'
+import { logDebug, getEditorHtml, triggerWechatSave } from '@lib/wechat/editor'
 
 export const EXPUB_PANEL_ID = 'expubgo-side-panel'
 
@@ -565,17 +565,21 @@ export function createSidePanel(): PanelRefs {
   // 时整段替换 svg 字段即可，viewBox/填充/描边属性随图标自带，渲染侧不再包壳。
   // 图标钮无文字——triggerWechatSave 的文案匹配永远命不中它们（自点回环免疫）。
   // spinWatch=点击后转圈的完成信号（2026-10-17 用户定则：三钮统一用旋转表达
-  // 「正在处理」，命中不再用闪色）：'wording'=真钮文案离开忙态（保存族）；
-  // 'dialog'=微信弹窗出现即恢复（预览/发表——弹窗开了就是交到下一步，确认
-  // 之后的进度由微信自家 UI 表达）
-  const ACTION_BTNS: Array<{ sel: string; title: string; svg: string; spinWatch: 'wording' | 'dialog' }> = [
-    { sel: '#js_send', title: '发表', spinWatch: 'dialog', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' },
+  // 「正在处理」，命中不用闪色）：'dialog'=微信弹窗出现即恢复（预览/发表——
+  // 弹窗开了就是交到下一步，确认之后的进度由微信自家 UI 表达）；
+  // 'outcome'=保存族专用，走 triggerWechatSave 的成败感知（toast 扫描 +
+  // 内容变化早退，与导入保存流程同款），转圈持续到 outcome 落定再打结果标
+  const ACTION_BTNS: Array<{ sel: string; title: string; svg: string; spinWatch: 'dialog' | 'outcome' }> = [
+    // 发表 = iconfont 纸飞机线框版（2026-10-17 用户换图；原 200×200 归一 18、
+    // 清 t/class/p-id 杂属性，viewBox 1024 原样——满版路径与软盘同待遇缩 18，
+    // fill 钉 #231815 与软盘统一近黑，不随 currentColor）
+    { sel: '#js_send', title: '发表', spinWatch: 'dialog', svg: '<svg width="18" height="18" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="#231815" style="pointer-events:none;"><path d="M92.432658 87.932102L928.980503 511.23315 92.603069 935.897487l141.27076-381.209519a119.287735 119.287735 0 0 0 0-82.81977L92.432658 87.932102M57.327981 0a51.123315 51.123315 0 0 0-51.123315 51.123315l163.765019 444.261608a51.123315 51.123315 0 0 1 0 35.615909L6.204666 972.706274a51.123315 51.123315 0 0 0 51.123315 51.123315 52.657014 52.657014 0 0 0 23.175903-5.623565l908.972541-460.109835a51.123315 51.123315 0 0 0 0-91.510734L80.674295 5.623565A51.123315 51.123315 0 0 0 57.327981 0z"/><path d="M960.506547 477.832584H176.615716v68.16442h783.890831v-68.16442z"/></svg>' },
     { sel: '#js_preview', title: '预览', spinWatch: 'dialog', svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' },
     // 保存 = iconfont 软盘线框版（2026-10-17 用户换图；原 200×200 归一、清掉
     // t/class/p-id 杂属性，viewBox 1024 原样——单路径填充式轮廓画法，不随 currentColor）。
     // 尺寸 18 而非 20：路径满版占 viewBox ~98%，feather 图标自带留边只占 ~85%，
     // 同 20px 视觉大一圈（2026-10-17 用户实测反馈），缩 18 找平
-    { sel: '#js_submit', title: '保存为草稿', spinWatch: 'wording', svg: '<svg width="18" height="18" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;"><path d="M1001.772663 328.213557C899.780869 226.221763 797.787268 124.217325 695.779218 22.227337A75.81245 75.81245 0 0 0 642.163399 0H75.844961C33.95512 0 0 33.969569 0 75.859411V948.138783c0 41.907904 33.95512 75.861217 75.844961 75.861217h872.308271c41.875392 0 75.844961-33.953313 75.844962-75.861217V381.845632a75.843155 75.843155 0 0 0-22.225531-53.632075zM246.511026 75.859411H474.078422v132.742681H246.511026V75.859411zM777.487168 948.138783H246.511026V468.583903H777.487168V948.138783z m170.666064 0h-94.821103V430.660519c0-20.953952-16.985688-37.937834-37.92519-37.937834h-606.817491c-20.937696 0-37.921578 16.985688-37.921577 37.937834V948.138783H75.846768V75.859411h94.821103v170.664259c0 20.93589 16.983882 37.921578 37.921577 37.921577h303.410552c20.937696 0 37.921578-16.985688 37.921578-37.921577V75.859411h92.241821c101.991794 101.989988 203.981783 203.979976 305.99164 305.984415l-0.001807 566.294957z" fill="#231815"/></svg>' },
+    { sel: '#js_submit', title: '保存为草稿', spinWatch: 'outcome', svg: '<svg width="18" height="18" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;"><path d="M1001.772663 328.213557C899.780869 226.221763 797.787268 124.217325 695.779218 22.227337A75.81245 75.81245 0 0 0 642.163399 0H75.844961C33.95512 0 0 33.969569 0 75.859411V948.138783c0 41.907904 33.95512 75.861217 75.844961 75.861217h872.308271c41.875392 0 75.844961-33.953313 75.844962-75.861217V381.845632a75.843155 75.843155 0 0 0-22.225531-53.632075zM246.511026 75.859411H474.078422v132.742681H246.511026V75.859411zM777.487168 948.138783H246.511026V468.583903H777.487168V948.138783z m170.666064 0h-94.821103V430.660519c0-20.953952-16.985688-37.937834-37.92519-37.937834h-606.817491c-20.937696 0-37.921578 16.985688-37.921577 37.937834V948.138783H75.846768V75.859411h94.821103v170.664259c0 20.93589 16.983882 37.921578 37.921577 37.921577h303.410552c20.937696 0 37.921578-16.985688 37.921578-37.921577V75.859411h92.241821c101.991794 101.989988 203.981783 203.979976 305.99164 305.984415l-0.001807 566.294957z" fill="#231815"/></svg>' },
   ]
   // 动作钮转圈（2026-10-17 三钮统一）：点击期间图标换旋转弧圈表达「正在处理」。
   // keyframes 注入 document.head 一次，横条拆除时留着无害（id 幂等）。弧圈
@@ -583,12 +587,18 @@ export function createSidePanel(): PanelRefs {
   // （currentColor 曾被 flashTopBtn 命中闪绿染成 #07c160，2026-10-17 实测）
   const SPINNER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" style="pointer-events:none;animation:expubgo-spin 0.8s linear infinite;"><circle cx="12" cy="12" r="9" fill="none" stroke="#333" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="40 17"/></svg>'
   // 转圈收口原语（幂等）：spinning 标记不在场直接跳过——多条收口路径
-  // （文案观察/弹窗轮询/6s 兜底）谁先到谁生效，后到的空转
+  // （弹窗轮询 / outcome 落定 / 6s 兜底）谁先到谁生效，后到的空转
   const stopSpin = (b: HTMLElement, svg: string) => {
     if (b.dataset.spinning !== '1') return
     delete b.dataset.spinning
     b.innerHTML = svg
   }
+  // 保存结果标（2026-10-17 用户需求「能知道保存成功或不成功吗」）：outcome=
+  // saved 短暂换绿勾 / rejected 换红叉并带提示原文进 title，随后回原图标。
+  // 这是**结果**信号不是命中信号——绿=确证保存成功、红=确证被拒，与已移除
+  // 的命中闪绿语义不同；颜色直接写死在图标里（保存钮图标本就不随 currentColor）
+  const OK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#07c160" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><polyline points="20 6 9 17 4 12"/></svg>'
+  const ERR_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e64340" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
   const ensureSpinKeyframes = () => {
     if (document.getElementById('expubgo-spin-style') != null) return
     const st = document.createElement('style')
@@ -621,14 +631,10 @@ export function createSidePanel(): PanelRefs {
       // 故症状是纯水平左贴边）。恢复必须显式回写 inline-flex，与 buildTopBar
       // 钮 cssText 同值——svg 自身加 display/flex 救不了（svg 不是容器）
       icon.style.display = hidden ? 'none' : 'inline-flex'
-      icon.style.opacity = disabled ? '0.4' : '1'
-      // 文案收口只管 spinWatch=wording（保存族）：真钮状态机更新文案时观察器
-      // 必触发，比死计时准；未取到文案按不忙处理。预览/发表的转圈走弹窗轮询
-      // 收口——若不按 def 分流，真钮区任何一动（它们文案从不进忙态）都会把
-      // 刚点亮的弧圈瞬间撤掉
-      if (def.spinWatch === 'wording' && icon.dataset.spinning === '1' && !(wording != null && /保存中|发布中|提交中/.test(wording))) {
-        stopSpin(icon, def.svg)
-      }
+      // 置灰跟随真钮 disabled，但转圈期间豁免：微信保存时把真钮短暂禁用，
+      // 不豁免则弧圈转着转着变灰暗、转完原图标还挂层灰（2026-10-17 实测反馈
+      // 「保存旋转完之后还有灰色的」即此伪影）——「正在处理」态必须全亮
+      icon.style.opacity = icon.dataset.spinning === '1' ? '1' : disabled ? '0.4' : '1'
       icon.style.cursor = disabled ? 'not-allowed' : 'pointer'
       icon.title = wording !== '' && wording != null ? wording : def.title
     }
@@ -703,13 +709,37 @@ export function createSidePanel(): PanelRefs {
         // 收回；保存无弹窗，走默认 2.5s 保持
         unstowForNativeFlow('动作钮转调 ' + def.title)
         // 三钮统一转圈（2026-10-17 用户定则：旋转=正在处理，命中不用闪色）。
-        // 完成信号按 spinWatch 分流（见 ACTION_BTNS 注释）：wording 走
-        // syncActionIcons 的真钮文案观察收口；dialog 走 150ms 轮询
-        // hasOpenDialog，弹窗可见即恢复。6s 兜底防信号不来卡转，stopSpin
-        // 幂等，先到的收口、后到的空转
+        // 完成信号按 spinWatch 分流（见 ACTION_BTNS 注释）；stopSpin 幂等，
+        // 先到的收口、后到的空转
         ensureSpinKeyframes()
         b.dataset.spinning = '1'
         b.innerHTML = SPINNER_SVG
+        if (def.spinWatch === 'outcome') {
+          // 保存走成败感知（与导入保存流程同款 triggerWechatSave：自带找钮 +
+          // 点击 + toast/内容变化判定，此处不再自点真钮防双击）。先取基线再
+          // 触发，内容变化早退才有对照；转圈持续到 outcome 落定——saved 绿勾
+          // 1.2s / rejected 红叉 2.5s 且 title 带拒绝提示原文 / clicked（约 3
+          // 秒无内容变化，无结论）恢复原图标了事；15s 与 triggerWechatSave
+          // 超时同量级
+          void (async () => {
+            const baseline = await getEditorHtml()
+            const res = await triggerWechatSave(15000, baseline === '' ? void 0 : baseline)
+            stopSpin(b, def.svg)
+            logDebug('动作钮', '保存结果 outcome=' + res.outcome + ' toast=' + res.toast + (res.notes.length > 0 ? ' notes=' + res.notes.join('｜') : ''))
+            if (res.outcome === 'saved') {
+              b.innerHTML = OK_SVG
+              if (res.toast !== '') b.title = res.toast
+              setTimeout(() => { if (b.dataset.spinning !== '1') b.innerHTML = def.svg }, 1200)
+            } else if (res.outcome === 'rejected') {
+              b.innerHTML = ERR_SVG
+              b.title = res.toast !== '' ? res.toast : '保存被拒（未捕获提示原文）'
+              setTimeout(() => { if (b.dataset.spinning !== '1') b.innerHTML = def.svg }, 2500)
+            } else if (res.outcome === 'no-button') {
+              flashTopBtn(b, false)
+            }
+          })()
+          return
+        }
         setTimeout(() => { stopSpin(b, def.svg) }, 6000)
         if (def.spinWatch === 'dialog') {
           const spinPoll = setInterval(() => {
