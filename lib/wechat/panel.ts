@@ -872,6 +872,9 @@ export function createSidePanel(): PanelRefs {
       const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
       const strip = slot?.querySelector<HTMLElement>('.media_list_box')
       if (strip != null) strip.style.display = 'none'
+    } else {
+      // 插入模式：账号区导入 chip 一律藏（初始态 + Vue 重建兜底），仅格式模式出现
+      suppressAccountImportChip()
     }
     moveNativeAccount()
     syncActionIcons()
@@ -896,6 +899,7 @@ export function createSidePanel(): PanelRefs {
     watchActionIcons()
     ensureBarNativeStyle()
     watchInsertStrip()
+    watchAccountChip()
   }
   const hideTopBar = () => {
     if (topBarRetry != null) {
@@ -904,6 +908,7 @@ export function createSidePanel(): PanelRefs {
     }
     unwatchActionIcons()
     unwatchInsertStrip()
+    unwatchAccountChip()
     stopTooltipGuard()
     stopFormatDiag()
     unwidenComboxHotArea()
@@ -1129,7 +1134,14 @@ export function createSidePanel(): PanelRefs {
       const key = (String(el.className).match(/edui-for-([\w-]+)/) || [])[1] ?? '?'
       const kind = el.classList.contains('edui-popup') ? '弹层' : '钮'
       const obs = new MutationObserver(() => {
-        logDebug('格式诊断', key + '(' + kind + ') 状态变 display=' + getComputedStyle(el).display + ' class=' + String(el.className).replace(/edui-(default|box)\s*/g, '').slice(0, 60))
+        // 带 rect + 子项数（2026-10-17 第二轮取证）：区分「开了但位置飞了」
+        // （rect 在屏幕外/0×0）vs「开了但内容空」（子项=0）——上一轮日志只
+        // 有 display 判不出「更多的都没了」是哪种
+        const r = el.getBoundingClientRect()
+        logDebug('格式诊断', key + '(' + kind + ') 状态变 display=' + getComputedStyle(el).display
+          + ' rect=' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)
+          + ' 子项=' + el.children.length
+          + ' class=' + String(el.className).replace(/edui-(default|box)\s*/g, '').slice(0, 40))
       })
       obs.observe(el, { attributes: true, attributeFilter: ['style', 'class'] })
       formatDiagCleanups.push(() => obs.disconnect())
@@ -1168,8 +1180,9 @@ export function createSidePanel(): PanelRefs {
         const arrow = combox.querySelector<HTMLElement>('.edui-arrow')
         if (arrow == null) return
         logDebug('格式诊断', 'combox 热区转发 → arrow（原命中=' + String((ev.target as HTMLElement).className).slice(0, 30) + '）')
-        arrow.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-        arrow.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        // 只合成 click 一个：UEditor 是 mousedown toggle + click toggle 双驱动，
+        // 三个全转发会双 toggle 抵消成「闪一下没反应」（2026-10-17 日志实锤
+        // 21:43:37.549 none → 37.646 block 空转）
         arrow.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       }
       combox.addEventListener('click', forward)
@@ -1246,6 +1259,38 @@ export function createSidePanel(): PanelRefs {
     chip.style.removeProperty('width')
     chip.style.removeProperty('min-width')
     chip.querySelector<HTMLElement>('.media_extra_item')?.style.removeProperty('display')
+  }
+  // 导入 chip 防重冒（2026-10-17 用户实锤「导入反复出现在保存钮右边」）：
+  // ①初始态就要藏——插入模式下 chip 留在账号区（动作钮右侧）常显；②chip 仍
+  // 归微信 Vue 管，重渲染会在账号区**原位重建**新 media_extra_list（搬走的
+  // 是旧节点）→ 新 chip 再冒出来。压制 = 非格式模式一律藏账号区 chip；观察
+  // 器盯账号区重建，格式模式则自动搬最新进槽
+  const suppressAccountImportChip = () => {
+    if (formatMode) return
+    for (const chip of document.querySelectorAll<HTMLElement>('#expubgo-account-slot .media_extra_list')) {
+      chip.style.setProperty('display', 'none', 'important')
+    }
+  }
+  let importChipObs: MutationObserver | null = null
+  const watchAccountChip = () => {
+    if (importChipObs != null) return
+    const slot = document.querySelector<HTMLElement>('#expubgo-account-slot')
+    if (slot == null) return
+    importChipObs = new MutationObserver(() => {
+      const chip = slot.querySelector<HTMLElement>('.media_extra_list')
+      if (chip == null) return
+      if (formatMode) {
+        moveImportChip()
+      } else {
+        suppressAccountImportChip()
+        logDebug('顶栏', '账号区重建的文档导入 chip 已压制（仅格式模式出现）')
+      }
+    })
+    importChipObs.observe(slot, { childList: true, subtree: true })
+  }
+  const unwatchAccountChip = () => {
+    importChipObs?.disconnect()
+    importChipObs = null
   }
   // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
   // 其重渲染会**就地清空**子树（16 项一夜消失成空壳）——盯槽内 childList，
