@@ -1,7 +1,7 @@
 {
   "extensionName": {
     "message": "ExPubPlugin",
-    "description": "Extension name shown in store listings and the browser's extension page. Decided 2026-10-17: ExPubPlugin is its own product (renamed from \"ExPubGo Assistant\") — a WeChat Official Account editor enhancer; ExPubGo is now an optional companion tool"
+    "description": "Extension name shown in store listings and the browser's extension page. ExPubPlugin is its own product — a WeChat Official Account editor enhancer; ExPubGo is an optional companion tool"
   },
   "extensionDescription": {
     "message": "Import HTML into the WeChat editor, fix mmbiz hotlinking, tune editor layout, bake CSS in DevTools. Pairs with ExPubGo.",

@@ -1,7 +1,7 @@
 {
   "extensionName": {
     "message": "ExPubPlugin",
-    "description": "扩展名（商店 listing 与浏览器扩展页显示）。2026-10-17 定则：ExPubPlugin 是独立产品名（由「ExPubGo助手」更名并独立定位）——微信公众号编辑器增强工具；ExPubGo 是它可搭配的本地发布工具，退居次要卖点"
+    "description": "扩展名（商店 listing 与浏览器扩展页显示）。ExPubPlugin 是独立产品名——微信公众号编辑器增强工具；ExPubGo 是它可搭配的本地发布工具，退居次要卖点"
   },
   "extensionDescription": {
     "message": "一键把 HTML 送进微信公众号编辑器：手动导入即贴即存、修复微信图床防盗链、编辑器界面与宽度优化、DevTools 烘焙 CSS；搭配 ExPubGo 本地发布工具可文章页一键发送。",

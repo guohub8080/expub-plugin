@@ -1,8 +1,8 @@
-# AGENTS.md — ExPubPlugin（Chrome 扩展，2026-10-17 由「ExPubGo助手」更名）
+# AGENTS.md — ExPubPlugin（Chrome 扩展）
 
 ## 项目定位
 
-**ExPubPlugin 是独立产品（2026-10-17 定位翻转）**：微信公众号编辑器增强工具——手动导入 HTML 源码（导入并保存 + 两阶段改写报告）、微信图床防盗链修复、编辑器界面优化（顶栏/浮层/配置收纳/可变宽度）、DevTools CSS 烘焙。**expubgo（本地发布工具）退居次要卖点：可搭配使用获得「文章页一键发送 → 编辑器一键导入」体验**，但插件的核心价值不依赖 expubgo。基于 [WXT](https://wxt.dev)（Vite 系扩展框架）+ TypeScript：`pnpm dev` 热重载开发、`pnpm build` 编译到 `.output/chrome-mv3`、`pnpm pack-zip` 出商店包、`pnpm compile` 类型检查。产物是纯标准 MV3 目录，无运行时依赖。
+**ExPubPlugin 是独立产品**：微信公众号编辑器增强工具——手动导入 HTML 源码（导入并保存 + 两阶段改写报告）、微信图床防盗链修复、编辑器界面优化（顶栏/浮层/配置收纳/可变宽度）、DevTools CSS 烘焙。**expubgo（本地发布工具）退居次要卖点：可搭配使用获得「文章页一键发送 → 编辑器一键导入」体验**，但插件的核心价值不依赖 expubgo。基于 [WXT](https://wxt.dev)（Vite 系扩展框架）+ TypeScript：`pnpm dev` 热重载开发、`pnpm build` 编译到 `.output/chrome-mv3`、`pnpm pack-zip` 出商店包、`pnpm compile` 类型检查。产物是纯标准 MV3 目录，无运行时依赖。
 
 **数据流（expubgo 搭配通道）**：expubgo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/wechat.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文/封面（封面经 `mp_editor_change_cover`）。
 
@@ -150,5 +150,5 @@
 - **路径别名**：`@lib/...` → 仓库 `lib/`（在 wxt.config.ts 的 vite.resolve.alias 配置）；`@/` 是 WXT 内置的 srcDir 别名；禁止超过两层的相对路径（`../../../`）
 - 侧栏面板**全内联样式自绘**（`all:unset` 切断微信样式渗入），不复用微信任何 class；主色微信绿 `#07c160`。
 - 命名前缀统一 `expubgo-`：消息类型（`expubgo-plugin-inject` / `expubgo-plugin-inject-ack` / `expubgo-plugin-hello` / `expubgo-plugin-hello-ack`）、桥接层事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（background 用 `[expubgo-helper]`，content-wechat 用 `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）——不要用 `expub-` 前缀。
-- **品牌名与内部标识符分离（2026-10-17 更名定则）**：插件**品牌名 = ExPubPlugin**（注意大小写；2026-10-17 由「ExPubGo助手 / ExPubGo Assistant」更名）——品牌展示面（locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案里的横条/面板自称）一律用 ExPubPlugin；**内部标识符（消息协议 / 存储键 / DOM id / 事件名的 `expubgo-` 前缀）永不同步改名**——消息协议是与 expubgo 外壳项目共享的外部契约（改名要两边同步 + bump protocolVersion），存储键改名会丢用户存量设置。文中的「ExPubGo」指 expubgo 产品本身（插件服务的对象），产品名不变。商店素材 dev/store-assets 里的旧名截图未重渲（promo-tile 手工维护），下次重制素材时一并更新。
+- **品牌名与内部标识符分离**：插件**品牌名 = ExPubPlugin**（注意大小写）——品牌展示面（locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案里的横条/面板自称）一律用 ExPubPlugin；**内部标识符（消息协议 / 存储键 / DOM id / 事件名的 `expubgo-` 前缀）永不同步改名**——消息协议是与 expubgo 外壳项目共享的外部契约（改名要两边同步 + bump protocolVersion），存储键改名会丢用户存量设置。文中的「ExPubGo」指 expubgo 产品本身（插件服务的对象），产品名不变。商店素材 dev/store-assets 里的旧名截图未重渲（promo-tile 手工维护），下次重制素材时一并更新。
 - DOM 锚点全是微信页面的内部结构（类名/id），微信改版即失效——改选择器时优先在真实页面上用 CDP 验证确认。
