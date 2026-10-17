@@ -1749,7 +1749,13 @@ export function createSidePanel(): PanelRefs {
         .filter((el) => readMoreCaught == null || (!readMoreCaught.contains(el) && !el.contains(readMoreCaught)))
         .map((el) => {
           const txt = el.textContent ?? ''
-          const score = txt.includes('原文链接') ? 2 : (txt.includes('链接') || txt.includes('http') ? 1 : 0)
+          // 打分：设置族 popover 类名 > 文字特征——行推广后（十一轮）弹层可能
+          // 是平台推荐等无「链接」字样的，族类名 popover_article_setting* 是
+          // 最稳的信号
+          const clsScore = [...el.classList].some((c) => c.startsWith('popover_article_setting')) ? 2 : 0
+          const score = clsScore
+            + (txt.includes('原文链接') ? 2 : 0)
+            + (txt.includes('链接') || txt.includes('http') || txt.includes('推荐') ? 1 : 0)
           return { el, score }
         })
         .sort((a, b) => b.score - a.score)
@@ -1906,8 +1912,14 @@ export function createSidePanel(): PanelRefs {
     // inline 正常展开则不动；万一弹层流程触发渲染崩，RENDER_ERROR 抢救钩子
     // 兜底还原。文字锚点判定：命中行文字含「原文链接」。必须放在插件 UI
     // 排除判定之前——行在挂栏内，放后面被排除表吞掉
+    // 设置行 popover 会话（2026-10-17 十一轮：平台推荐行实锤——同族 popover
+    // （js_article_setting_ratio 单选/check-tips 文案都在弹层里），行点击没开
+    // 会话 → 弹层按原生锚点漂移打开 → 点里面的单选穿透默认面还原跳屏
+    // 12:49:56。从「原文链接行」推广到**任意设置行**〔.setting-group__
+    // checkbox-item〕：开会话 + 捕获/预置 modal 化；inline 行（留言/赞赏等）
+    // 无弹层可捕，观察器 900ms 自然空转 no-op）
     const readMoreRow = target.closest('.setting-group__checkbox-item')
-    if (readMoreRow != null && (readMoreRow.textContent ?? '').includes('原文链接')) {
+    if (readMoreRow != null) {
       if (document.getElementById(CONFIG_RAIL_ID) != null) {
         readMoreSession = true
         lastReadMoreClickAt = Date.now()
