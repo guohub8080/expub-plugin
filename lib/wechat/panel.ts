@@ -1121,6 +1121,11 @@ export function createSidePanel(): PanelRefs {
       preview.style.setProperty('flex-shrink', '0', 'important')
       preview.style.setProperty('width', 'calc((100% - 10px) / 3.35)', 'important')
       preview.style.setProperty('aspect-ratio', '1 / 1', 'important')
+      // 固定尺寸上限（2026-10-17 用户定则）：calc 配式的宽度基准是挂栏行宽，
+      // 长内容（原文链接 URL 等）一度把列撑爆、预览跟着炸——90px 上限与原生位
+      // 同天花板，基准被污染也兜得住
+      preview.style.setProperty('max-width', '90px', 'important')
+      preview.style.setProperty('max-height', '90px', 'important')
     } else {
       row.style.setProperty('flex-direction', 'column', 'important')
       row.style.setProperty('gap', '10px', 'important')
@@ -1266,6 +1271,26 @@ export function createSidePanel(): PanelRefs {
       desc.style.setProperty('overflow-wrap', 'break-word', 'important')
       desc.style.setProperty('max-width', '200px', 'important')
     }
+    // ── 长内容统一限宽（2026-10-17 用户定则：原文链接长 URL 曾把挂栏整列
+    // 撑爆、封面预览 calc 配方跟着炸）。三层防线，还原侧 restoreBlocksToNative
+    // 的清场循环逐一撤回：
+    // ① 容器/行级 max-width:100% + min-width:0——flex 子项不再以 min-content
+    //    把行顶宽（长 URL 的 min-content 就是整条 URL 的宽度）；
+    // ② 全子树 white-space:normal + overflow-wrap:anywhere——两属性可继承，
+    //    一行打穿微信自带的 nowrap，长 URL 在任意字符处可断行；
+    // ③ 输入框按 100% 重定宽——微信原生定宽按 677px 卡片设计，窄栏必溢出
+    for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp,.setting-group__checkbox-item,.setting-group__content')) {
+      el.style.setProperty('max-width', '100%', 'important')
+      el.style.setProperty('min-width', '0', 'important')
+    }
+    for (const el of rail.querySelectorAll<HTMLElement>('#article_setting_area *')) {
+      el.style.setProperty('white-space', 'normal', 'important')
+      el.style.setProperty('overflow-wrap', 'anywhere', 'important')
+    }
+    for (const el of rail.querySelectorAll<HTMLElement>('#article_setting_area input:not([type=checkbox]):not([type=radio]), #article_setting_area textarea, #article_setting_area select')) {
+      for (const prop of ['width', 'max-width']) el.style.setProperty(prop, '100%', 'important')
+      el.style.setProperty('box-sizing', 'border-box', 'important')
+    }
   }
   // 观察器挂到容器的**原生父层**子树（容器整体搬移后父层仍在编辑器列）：
   // 容器被 Vue 整换（新容器插回原生位）时父层 childList 看得见；父层自身
@@ -1313,6 +1338,19 @@ export function createSidePanel(): PanelRefs {
     }
     for (const el of rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')) {
       for (const prop of ['margin-top', 'padding-top', 'border-top', 'padding-left', 'padding-right', 'margin-left', 'margin-right', 'margin-bottom', 'padding-bottom']) el.style.removeProperty(prop)
+    }
+    // 长内容限宽三件套撤回（applyConfigRail 尾部的统一限宽——回原生位后微信
+    // 的 677px 卡片布局要恢复原生 nowrap/定宽行为，行内覆写必须清干净）
+    for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp,.setting-group__checkbox-item,.setting-group__content')) {
+      el.style.removeProperty('max-width')
+      el.style.removeProperty('min-width')
+    }
+    for (const el of rail.querySelectorAll<HTMLElement>('#article_setting_area *')) {
+      el.style.removeProperty('white-space')
+      el.style.removeProperty('overflow-wrap')
+    }
+    for (const el of rail.querySelectorAll<HTMLElement>('#article_setting_area input:not([type=checkbox]):not([type=radio]), #article_setting_area textarea, #article_setting_area select')) {
+      for (const prop of ['width', 'max-width', 'box-sizing']) el.style.removeProperty(prop)
     }
     document.getElementById('js_description_area')?.style.removeProperty('margin-top')
     // 容器原生 padding/border（挂栏内归零的那批）撤掉，回原生位恢复微信自己的
@@ -1370,8 +1408,9 @@ export function createSidePanel(): PanelRefs {
     if (on && rail == null) {
       const newRail = document.createElement('div')
       newRail.id = CONFIG_RAIL_ID
-      // 与插件面板同宽（同容器）、样式对齐面板白卡
-      newRail.style.cssText = 'width:100%;margin-top:10px;background:#fff;border:1px solid #ececec;border-radius:4px;padding:12px;box-sizing:border-box;'
+      // 与插件面板同宽（同容器）、样式对齐面板白卡；max-width+overflow 兜底
+      // （2026-10-17 用户定则）：限宽三件套治本，这里裁掉万一漏网的溢出内容
+      newRail.style.cssText = 'width:100%;max-width:100%;overflow:hidden;margin-top:10px;background:#fff;border:1px solid #ececec;border-radius:4px;padding:12px;box-sizing:border-box;'
       // head：「公众号原生配置」+ 三叶草 SVG icon（2026-10-16 用户提供）
       const railHead = document.createElement('div')
       railHead.id = 'expubgo-config-rail-head'
