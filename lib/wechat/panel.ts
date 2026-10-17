@@ -706,7 +706,8 @@ export function createSidePanel(): PanelRefs {
           }, 6000)
         }
         native.click()
-        flashTopBtn(b, true)
+        // 命中不闪绿（2026-10-17 用户定则）：预览/发表点击后原生弹窗即时可见、
+        // 保存有转圈，闪绿属冗余噪声；红闪（原生钮没找到）保留——静默失败要留信号
       }
       actionSlot.appendChild(b)
     }
