@@ -750,7 +750,7 @@ export function createSidePanel(): PanelRefs {
     // 工具条是 jQuery 体系、非 Vue 插件视图，搬家安全（预览实测无影响）
     const formatHost = document.createElement('div')
     formatHost.id = 'expubgo-format-host'
-    formatHost.style.cssText = 'display:flex;align-items:center;flex:none;min-width:0;'
+    formatHost.style.cssText = 'display:none;align-items:center;flex:none;min-width:0;'
     left.appendChild(formatHost)
     // 三颗动作钮 = 自绘图标 + 转调原生（2026-10-16 用户定则：图标化自绘、
     // 不影响原生功能）——真钮留在 #js_button_area（随 #bottom_main 整体隐藏），
@@ -875,6 +875,8 @@ export function createSidePanel(): PanelRefs {
     } else {
       // 插入模式：账号区导入 chip 藏起（仅格式模式出现，2026-10-17 用户定则）
       suppressAccountImportChip()
+      // 残留行自愈：UEditor 保存后重建的 toolbar 行若落进宿主会撑爆布局
+      if (document.querySelector('#expubgo-format-host .edui-toolbar') != null) resetFormatHost()
     }
     syncActionIcons()
   }
@@ -911,7 +913,19 @@ export function createSidePanel(): PanelRefs {
     watchActionIcons()
     ensureBarNativeStyle()
     watchAccountChip()
+    // 宿主观察器：非格式模式下宿主一旦出现任何 .edui-toolbar（UEditor 保存后
+    // 重建会直接塞进来），立即复位——否则新行 display:flex 撑爆整条布局
+    const hostEl = document.getElementById('expubgo-format-host')
+    if (hostEl != null) {
+      formatHostObs = new MutationObserver(() => {
+        if (formatMode) return
+        const host = document.getElementById('expubgo-format-host')
+        if (host != null && host.querySelector('.edui-toolbar') != null) resetFormatHost()
+      })
+      formatHostObs.observe(hostEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+    }
   }
+  let formatHostObs: MutationObserver | null = null
   const hideTopBar = () => {
     if (topBarRetry != null) {
       clearInterval(topBarRetry)
@@ -921,6 +935,8 @@ export function createSidePanel(): PanelRefs {
     unwatchInsertStrip()
     unwatchHomeBox()
     unwatchAccountChip()
+    formatHostObs?.disconnect()
+    formatHostObs = null
     insertReflowObs?.disconnect()
     insertReflowObs = null
     stopTooltipGuard()
@@ -1129,6 +1145,28 @@ export function createSidePanel(): PanelRefs {
     row.style.setProperty('gap', '8px', 'important')
     slot.appendChild(row)
   }
+  // 宿主复位（2026-10-18 保存后布局被撑爆的根修）：UEditor 会在保存等时机**重建**
+  // 一根新的 .edui-toolbar——旧行被隐藏后新行留在宿主里 display:flex（832px），
+  // 把插入排/动作钮顶出屏。复位 = 所有行送回原位（祖先断开则删孤儿）、宿主收起。
+  // 幂等；由「关格式模式」「applyBarLayout 非格式分支」「宿主观察器」三处调用
+  const resetFormatHost = () => {
+    const host = document.getElementById('expubgo-format-host')
+    if (host == null) return
+    for (const row of [...host.querySelectorAll<HTMLElement>('.edui-toolbar')]) {
+      const home = formatHomeParent instanceof HTMLElement && formatHomeParent.isConnected ? formatHomeParent : null
+      if (home != null) {
+        if (formatHomeNext != null && formatHomeNext.parentElement === home) home.insertBefore(row, formatHomeNext)
+        else home.appendChild(row)
+        row.style.removeProperty('display')
+      } else {
+        row.remove()
+      }
+    }
+    host.style.removeProperty('margin-left')
+    host.style.setProperty('display', 'none')
+    restoreNativeImportChip()
+    logDebug('顶栏', '格式宿主复位（行归位/清孤儿）')
+  }
   const restoreNativeFormatToolbar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-format-host')
     const row = slot?.querySelector<HTMLElement>('.edui-toolbar')
@@ -1303,6 +1341,7 @@ export function createSidePanel(): PanelRefs {
       instrumentFormatDiag()
       widenComboxHotArea()
       // 格式行与切换钮留 10px 呼吸（2026-10-18 用户反馈「左边贴着切换钮太近」）
+      slot.style.setProperty('display', 'flex')
       slot.style.setProperty('margin-left', '10px')
       if (nativeStrip != null) nativeStrip.style.setProperty('display', 'none', 'important')
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
@@ -1311,11 +1350,7 @@ export function createSidePanel(): PanelRefs {
       stopTooltipGuard()
       stopPopupClampGuard()
       unwidenComboxHotArea()
-      const row = slot.querySelector<HTMLElement>('.edui-toolbar')
-      if (row != null) row.style.display = 'none'
-      slot.style.removeProperty('margin-left')
-      const chip = slot.querySelector<HTMLElement>('.media_extra_list')
-      if (chip != null) chip.style.setProperty('display', 'none', 'important')
+      resetFormatHost()
       if (nativeStrip != null) nativeStrip.style.removeProperty('display')
     }
   }
