@@ -859,7 +859,9 @@ export function createSidePanel(): PanelRefs {
   // textContent 恰为标签的最外层元素（链顶——标签 + 图标的壳整个兜住，只藏文字不藏壳的问题不存在）；
   // Vue 重渲染复活由 body 子树 observer 防御，400ms 防抖（编辑器打字也触发 subtree 变更，
   // 每次突变都全文搜标签太贵）
-  const BUBBLE_LABELS = ['一键排版', '文章设置', '问题反馈']
+  // 2026-10-17 用户补充「回到顶部」：span.js_fold.fold_tips_scrolltop 浮层，
+  // 文字锚点同样命中（textContent.trim() === '回到顶部' 的链顶壳）
+  const BUBBLE_LABELS = ['一键排版', '文章设置', '问题反馈', '回到顶部']
   const findBubbleHosts = (label: string): HTMLElement[] =>
     [...document.querySelectorAll<HTMLElement>('div,span,a,button,p,li')]
       .filter((el) => el.textContent?.trim() === label)
