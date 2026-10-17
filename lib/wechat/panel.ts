@@ -1078,23 +1078,35 @@ export function createSidePanel(): PanelRefs {
   }
   // 格式模式 tooltip 抢救（2026-10-17 实测）：微信工具条 hover 提示是 fixed
   // 定位的 .tooltip 单例，渲染在按钮**上方**——横条钉在视口顶后上方没有空间
-  // （实测 top:-12 裁出屏幕看不见）。轮询盯 inline top，< 8px 时翻到横条下方
-  // 40px（按钮底 ~39，40 起不遮钮；提示高 20 → 40..60 浮在编辑器区上沿）。
-  // 只在格式模式开轮询；inline !important 压制微信每次 hover 的重写
+  // （实测 top:-12 裁出屏幕看不见）。翻到横条下方 56px（按钮底 ~39、横条底
+  // 51，56 起不压条；提示高 20 → 56..76 浮在编辑器区上沿）并藏掉指错方向
+  // 的箭头。事件驱动（mouseover 后 30ms 即翻，无先裁后跳的闪烁）+ 120ms
+  // 轮询兜底；inline !important 压制微信每次 hover 的重写；只在格式模式开
   let tooltipGuard: ReturnType<typeof setInterval> | null = null
+  let tooltipHoverFlip: (() => void) | null = null
+  const flipTooltipDown = () => {
+    const tip = document.querySelector<HTMLElement>('.tooltip')
+    if (tip == null) return
+    const top = parseFloat(tip.style.top)
+    if (!Number.isNaN(top) && top < 8) {
+      tip.style.setProperty('top', '56px', 'important')
+      tip.querySelector<HTMLElement>('.tooltip_arrow')?.style.setProperty('display', 'none', 'important')
+    }
+  }
   const startTooltipGuard = () => {
     if (tooltipGuard != null) return
-    tooltipGuard = setInterval(() => {
-      const tip = document.querySelector<HTMLElement>('.tooltip')
-      if (tip == null) return
-      const top = parseFloat(tip.style.top)
-      if (!Number.isNaN(top) && top < 8) tip.style.setProperty('top', '40px', 'important')
-    }, 120)
+    tooltipHoverFlip = () => { window.setTimeout(flipTooltipDown, 30) }
+    document.addEventListener('mouseover', tooltipHoverFlip, true)
+    tooltipGuard = setInterval(flipTooltipDown, 120)
   }
   const stopTooltipGuard = () => {
     if (tooltipGuard != null) {
       clearInterval(tooltipGuard)
       tooltipGuard = null
+    }
+    if (tooltipHoverFlip != null) {
+      document.removeEventListener('mouseover', tooltipHoverFlip, true)
+      tooltipHoverFlip = null
     }
   }
   // dev 诊断埋点（2026-10-17 用户排障「字号/表情点击不弹」，自动化环境复现
