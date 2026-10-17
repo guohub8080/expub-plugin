@@ -1621,10 +1621,22 @@ export function createSidePanel(): PanelRefs {
     logRail('原文链接弹层 modal 样式已释放')
     readMoreCaught = null
   }
-  const modalizeReadMorePanel = (el: HTMLElement) => {
+  const modalizeReadMorePanel = (el: HTMLElement, reason: string) => {
     // 优先 modal 化整个 dialog 壳（wrp 全屏层自带遮罩）；无 wrp 的裸 popover
     // 直接归中
     const host = defaultTo(el.closest<HTMLElement>('.weui-desktop-dialog__wrp'), el)
+    // 漂移过程追踪（dev，2026-10-17 七轮用户要求）：modal 化前的壳坐标（微信
+    // 把它弹在哪）、化后坐标、壳的直接子层结构（内层盒若是 absolute 定位，
+    // 壳的 flex 居中够不着它——漂移会原样保留）、化后 1.2s 内每 150ms 的内盒
+    // 坐标采样（微信反写样式/换节点导致的回跳会现形）
+    const descEl = (n: HTMLElement): string => n.tagName + '.' + [...n.classList].slice(0, 3).join('.')
+    const descRect = (n: HTMLElement): string => {
+      const r = n.getBoundingClientRect()
+      return 'x=' + Math.round(r.left) + ' y=' + Math.round(r.top) + ' w=' + Math.round(r.width) + ' h=' + Math.round(r.height)
+    }
+    if (import.meta.env.DEV) {
+      logRail('modal 化[' + reason + '] 目标壳 ' + descEl(host) + ' ' + descRect(host) + '（化前·微信算的坐标）')
+    }
     host.style.setProperty('position', 'fixed', 'important')
     for (const prop of ['left', 'right', 'top', 'bottom']) host.style.setProperty(prop, '0', 'important')
     host.style.setProperty('display', 'flex', 'important')
@@ -1634,6 +1646,19 @@ export function createSidePanel(): PanelRefs {
     host.style.setProperty('z-index', '9999', 'important')
     readMoreCaught = host
     logRail('原文链接弹层已 modal 化（视口居中）')
+    if (import.meta.env.DEV) {
+      logRail('modal 化后 壳 ' + descRect(host))
+      for (const kid of [...host.children].slice(0, 4)) {
+        if (kid instanceof HTMLElement) logRail('  壳子层 ' + descEl(kid) + ' pos=' + getComputedStyle(kid).position + ' ' + descRect(kid))
+      }
+      let sample = 0
+      const watch = setInterval(() => {
+        sample += 1
+        if (sample > 8 || !host.isConnected) { clearInterval(watch); return }
+        const box = defaultTo(host.querySelector<HTMLElement>('.weui-desktop-dialog'), host)
+        logRail('  modal 追踪#' + sample + ' 内盒 ' + descRect(box) + (box !== host ? ' 壳 ' + descRect(host) : ''))
+      }, 150)
+    }
   }
   // 悬浮壳普查：全页 input/textarea 向上找最近 fixed/absolute 祖先（弹层壳）
   // ——input 数量少（标题/摘要/弹层内），比扫全 div 便宜且准；返回**当前可见**
@@ -1672,6 +1697,12 @@ export function createSidePanel(): PanelRefs {
         .sort((a, b) => b.score - a.score)
       const first = fresh[0]?.el
       if (isNil(first)) return false
+      // 捕获瞬间留痕（dev）：新可见壳的身份 + 坐标 + 捕获路径（即时/900ms）
+      // ——漂移过程的起点
+      if (import.meta.env.DEV) {
+        const r0 = first.getBoundingClientRect()
+        logRail('原文链接捕获[' + reason + '] ' + first.tagName + '.' + [...first.classList].slice(0, 3).join('.') + ' x=' + Math.round(r0.left) + ' y=' + Math.round(r0.top) + ' w=' + Math.round(r0.width) + ' h=' + Math.round(r0.height) + ' 挂栏内=' + rail.contains(first))
+      }
       const rr = rail.getBoundingClientRect()
       const pr = first.getBoundingClientRect()
       const insideRail = rail.contains(first)
@@ -1681,7 +1712,7 @@ export function createSidePanel(): PanelRefs {
         railReadMoreProbe('点击后' + reason)
         return true
       }
-      modalizeReadMorePanel(first)
+      modalizeReadMorePanel(first, reason)
       railReadMoreProbe('modal 化后')
       return true
     }
