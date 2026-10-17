@@ -1394,17 +1394,42 @@ export function createSidePanel(): PanelRefs {
             moveNativeInsertBar()
             reflowInsertStrip()
           } else {
-            // 不再弹恢复横幅（2026-10-17 用户定则「非常笨」）：自愈失败静默，
-            // console 留痕 + 下一轮看门狗/钩子还会再试
-            console.warn('[ExPubPlugin][topbar] 插入排暂未重建（会持续重试），F5 可立即恢复')
+            // 实测微信销毁插入排后不重建（保存 5s 后全文档无任何重建/转世），
+            // 搬家路线无法原地恢复——走「保存落盘→自动 reload」兜底
+            console.warn('[ExPubPlugin][topbar] 插入排未重建——保存落盘后自动刷新恢复')
+            reloadAfterSave()
           }
           finish()
         }, 600)
       } else {
-        console.warn('[ExPubPlugin][topbar] 插入排被收走且原位不可用（会持续重试），F5 可立即恢复')
+        console.warn('[ExPubPlugin][topbar] 插入排被收走且原位不可用——保存落盘后自动刷新恢复')
+        reloadAfterSave()
         finish()
       }
     }, immediate ? 300 : 800)
+  }
+  // 自愈失败兜底（2026-10-17 用户定则「关预览要刷回来」）：微信销毁插入排后
+  // 不重建（实测），唯一可靠恢复=整页刷新——先走微信自己的保存把内容落盘，
+  // saved/clicked（保存点击已发且未被拒）才 reload；被拒/异常绝不刷（内容
+  // 安全优先，宁可口头提示手动 F5）。reloadArmed 防重入
+  let reloadArmed = false
+  const reloadAfterSave = () => {
+    if (reloadArmed) return
+    reloadArmed = true
+    void (async () => {
+      try {
+        const res = await triggerWechatSave(10000)
+        if (res.outcome === 'saved' || res.outcome === 'clicked') {
+          logDebug('顶栏', '自愈失败→保存落盘(' + res.outcome + ')→reload 恢复顶栏')
+          window.location.reload()
+          return
+        }
+        console.warn('[ExPubPlugin][topbar] 保存未确认（' + res.outcome + '），不自动刷新——手动 F5 恢复顶栏')
+      } catch {
+        console.warn('[ExPubPlugin][topbar] 兜底保存异常，不自动刷新——手动 F5 恢复顶栏')
+      }
+      reloadArmed = false
+    })()
   }
   // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
   // 其重渲染（保存/预览/自动保存触发状态刷新）会**就地清空**子树——盯槽内
