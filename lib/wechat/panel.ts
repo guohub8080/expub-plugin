@@ -904,6 +904,7 @@ export function createSidePanel(): PanelRefs {
     }
     unwatchActionIcons()
     unwatchInsertStrip()
+    stopTooltipGuard()
     removeBarNativeStyle()
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
@@ -1064,7 +1065,29 @@ export function createSidePanel(): PanelRefs {
     row.style.removeProperty('width')
     row.style.removeProperty('gap')
     row.style.removeProperty('margin')
+    stopTooltipGuard()
     formatMode = false
+  }
+  // 格式模式 tooltip 抢救（2026-10-17 实测）：微信工具条 hover 提示是 fixed
+  // 定位的 .tooltip 单例，渲染在按钮**上方**——横条钉在视口顶后上方没有空间
+  // （实测 top:-12 裁出屏幕看不见）。轮询盯 inline top，< 8px 时翻到横条下方
+  // 40px（按钮底 ~39，40 起不遮钮；提示高 20 → 40..60 浮在编辑器区上沿）。
+  // 只在格式模式开轮询；inline !important 压制微信每次 hover 的重写
+  let tooltipGuard: ReturnType<typeof setInterval> | null = null
+  const startTooltipGuard = () => {
+    if (tooltipGuard != null) return
+    tooltipGuard = setInterval(() => {
+      const tip = document.querySelector<HTMLElement>('.tooltip')
+      if (tip == null) return
+      const top = parseFloat(tip.style.top)
+      if (!Number.isNaN(top) && top < 8) tip.style.setProperty('top', '40px', 'important')
+    }, 120)
+  }
+  const stopTooltipGuard = () => {
+    if (tooltipGuard != null) {
+      clearInterval(tooltipGuard)
+      tooltipGuard = null
+    }
   }
   const toggleFormatBar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
@@ -1076,10 +1099,12 @@ export function createSidePanel(): PanelRefs {
     if (formatMode) {
       moveFormatToolbar()
       moveImportChip()
+      startTooltipGuard()
       if (strip != null) strip.style.display = 'none'
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'flex'
     } else {
+      stopTooltipGuard()
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'none'
       const chip = slot.querySelector<HTMLElement>('.media_extra_list')
