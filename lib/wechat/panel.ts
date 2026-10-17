@@ -36,7 +36,7 @@
  * 会戳出侧栏）。
  */
 import { browser } from 'wxt/browser'
-import { isNotNil } from 'es-toolkit/predicate'
+import { isNil, isNotNil } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import { debounce } from 'es-toolkit'
 import {
@@ -1291,6 +1291,9 @@ export function createSidePanel(): PanelRefs {
       for (const prop of ['width', 'max-width']) el.style.setProperty(prop, '100%', 'important')
       el.style.setProperty('box-sizing', 'border-box', 'important')
     }
+    // 原文链接行基线探针（dev）：与点击后 600ms 的对照拍——弹层挂哪、坐标
+    // 是否飘出行 rect，两相对照漂移机制一目了然
+    railReadMoreProbe('收纳后')
   }
   // 观察器挂到容器的**原生父层**子树（容器整体搬移后父层仍在编辑器列）：
   // 容器被 Vue 整换（新容器插回原生位）时父层 childList 看得见；父层自身
@@ -1587,6 +1590,26 @@ export function createSidePanel(): PanelRefs {
   // 上一篇的孤儿块（Vue 整体替换 #article_setting_area）。1s 对账把中间态
   // 收敛回意图态：该收没收 → 收；容器换了/挂栏缺块 → 弃旧块重搬。
   const COVER_RESTORE_SEL = '.js_cover_btn_area, .js_modifyCover, .js_chooseCover, .js_selectCoverFromContent, .js_imagedialog, .js_imageScan, .js_aiImage'
+  // 原文链接行探针（dev，2026-10-17「框漂移到不知道哪里」排障）：文字锚点找
+  // 到行，拍行的几何 + 行内非静态定位子元素（弹层候选：挂行内还是容器外、
+  // 坐标是否飘出行 rect）+ 行是否还在配置容器内——漂移发生在哪一跳直接可读
+  const railReadMoreProbe = (reason: string) => {
+    if (!import.meta.env.DEV) return
+    const rows = [...document.querySelectorAll<HTMLElement>('.setting-group__checkbox-item')]
+      .filter((r) => (r.textContent ?? '').includes('原文链接'))
+    if (rows.length === 0) { logRail('原文链接[' + reason + '] 行未找到'); return }
+    const row = rows[0]
+    if (isNil(row)) return
+    const rect = row.getBoundingClientRect()
+    const parts = ['行[x=' + Math.round(rect.left) + ' y=' + Math.round(rect.top) + ' w=' + Math.round(rect.width) + ' h=' + Math.round(rect.height) + '] 在容器内=' + (row.closest('#article_setting_area') != null)]
+    for (const el of row.querySelectorAll<HTMLElement>('*')) {
+      const pos = getComputedStyle(el).position
+      if (pos === 'static' || parts.length >= 6) continue
+      const er = el.getBoundingClientRect()
+      parts.push(el.tagName + '.' + [...el.classList].slice(0, 2).join('.') + '(' + pos + ' x=' + Math.round(er.left) + ' y=' + Math.round(er.top) + ' w=' + Math.round(er.width) + ' h=' + Math.round(er.height) + ')')
+    }
+    logRail('原文链接[' + reason + '] ' + parts.join(' | '))
+  }
   let lastNativeRestoreAt = 0
   // 静默保持期（软还原/抢救后到允许重新收纳之间；见 unstowForNativeFlow 注释）
   let nativeHoldUntil = 0
@@ -1663,6 +1686,22 @@ export function createSidePanel(): PanelRefs {
       }
       return
     }
+    // 原文链接行点击（2026-10-17 用户实锤「原文链接的框漂移到不知道哪里去了」）：
+    // 微信给原文链接渲染的编辑弹层按**原生位坐标**定位，收纳态点开 → 弹层出现
+    // 在编辑器列附近而不是挂栏里——用户对着挂栏点、再去满页找框。与封面同款
+    // 处理：先软还原，弹层在原生位弹出位置天然正确。⚠ 必须放在插件 UI 排除
+    // 判定**之前**——原文链接行在挂栏（#expubgo-config-rail）内，放后面会被
+    // 排除表吞掉永远走不到。挂栏内其他 checkbox 行（留言/赞赏等 inline 就地
+    // 交互、无弹层）不在此列，仍走挂栏内交互不还原。文字锚点判定（同
+    // findBubbleHosts 先例）：命中行文字含「原文链接」
+    const readMoreRow = target.closest('.setting-group__checkbox-item')
+    if (readMoreRow != null && (readMoreRow.textContent ?? '').includes('原文链接')) {
+      if (document.getElementById(CONFIG_RAIL_ID) != null) {
+        unstowForNativeFlow('原生流程前整体还原（原文链接）')
+        setTimeout(() => railReadMoreProbe('点击后600ms'), 600)
+      }
+      return
+    }
     // 默认面还原（2026-10-17 删除文章实锤收口）：旧版只认 #js_mp_sidemenu
     // 内的点击，但删除链的「确定」在 **body 级弹窗**、悬停菜单也是 body 级
     // popover——侧栏判定漏掉它们 → 挂栏态点确定 → select 渲染崩。改为排除
@@ -1674,6 +1713,10 @@ export function createSidePanel(): PanelRefs {
       // 崩，即证明崩因不是「还原缺失」而是「中途被抢收」
       if (configToggle.cb.checked) logRail('点击原生入口（块已原生位）' + dialogCensus())
       return
+    }
+    // 还原目标留痕（dev）：下次「框漂移」类问题，点的什么一眼可辨
+    if (import.meta.env.DEV) {
+      logRail('默认面还原 · 点击=' + target.tagName + '.' + [...target.classList].slice(0, 2).join('.') + '「' + (target.textContent ?? '').trim().slice(0, 12) + '」' + dialogCensus())
     }
     unstowForNativeFlow('原生流程前整体还原（默认面）')
   }, true)
