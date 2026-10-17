@@ -1418,9 +1418,25 @@ export function createSidePanel(): PanelRefs {
     reloadArmed = true
     void (async () => {
       try {
+        // 弹窗在场（预览/发表等）绝不自动刷新（2026-10-17 实锤：点预览→弹窗
+        // 开→兜底立即 reload 把预览弹窗强杀，预览功能被废）。等弹窗全关（轮询
+        // 500ms、上限 5 分钟）再保存+reload——恰好实现「关闭预览弹窗后自动恢复」
+        const waitDialogClose = () => new Promise<boolean>((resolve) => {
+          const started = Date.now()
+          const poll = setInterval(() => {
+            if (!hasOpenDialog()) { clearInterval(poll); resolve(true) }
+            else if (Date.now() - started > 300000) { clearInterval(poll); resolve(false) }
+          }, 500)
+        })
+        const closed = await waitDialogClose()
+        if (!closed) {
+          console.warn('[ExPubPlugin][topbar] 弹窗长时间未关，放弃自动刷新——手动 F5 恢复顶栏')
+          reloadArmed = false
+          return
+        }
         const res = await triggerWechatSave(10000)
         if (res.outcome === 'saved' || res.outcome === 'clicked') {
-          logDebug('顶栏', '自愈失败→保存落盘(' + res.outcome + ')→reload 恢复顶栏')
+          logDebug('顶栏', '自愈失败→弹窗已关→保存落盘(' + res.outcome + ')→reload 恢复顶栏')
           window.location.reload()
           return
         }
