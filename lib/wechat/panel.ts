@@ -905,6 +905,7 @@ export function createSidePanel(): PanelRefs {
     unwatchActionIcons()
     unwatchInsertStrip()
     stopTooltipGuard()
+    stopFormatDiag()
     removeBarNativeStyle()
     window.removeEventListener('resize', debouncedAnchorTopBar)
     document.getElementById(TOPBAR_ID)?.remove()
@@ -1089,6 +1090,62 @@ export function createSidePanel(): PanelRefs {
       tooltipGuard = null
     }
   }
+  // dev 诊断埋点（2026-10-17 用户排障「字号/表情点击不弹」，自动化环境复现
+  // 失败改为真实环境取证）：格式模式期间 ①捕获阶段监听 mousedown/mouseup/
+  // click/mouseover，命中 fontsize/mpemotion 两颗钮（含其弹层）即打日志；
+  // ②两颗钮 + 其弹层全部实例挂属性观察器，display/class 变化逐条留痕；
+  // ③body childList 盯新增的弹层类节点（万一真面板是点击时另起炉灶建的）。
+  // 产出前缀 [ExPubPlugin-Dev][格式诊断]，dev 构建 + 格式模式点击后用面板
+  // dev 钮「复制全部 console」整段回收
+  let formatDiagCleanups: Array<() => void> = []
+  const FORMAT_DIAG_BTNS = '.edui-for-fontsize, .edui-for-mpemotion'
+  const stopFormatDiag = () => {
+    for (const fn of formatDiagCleanups) fn()
+    formatDiagCleanups = []
+  }
+  const instrumentFormatDiag = () => {
+    if (!import.meta.env.DEV) return
+    stopFormatDiag()
+    const whereOf = (el: Element | null): string => {
+      const hit = el?.closest(FORMAT_DIAG_BTNS)
+      if (hit == null) return ''
+      const key = (String(hit.className).match(/edui-for-([\w-]+)/) || [])[1] ?? '?'
+      const kind = hit.classList.contains('edui-popup') ? '弹层' : hit.classList.contains('edui-combox') ? 'combox钮' : hit.classList.contains('edui-splitbutton') ? 'split钮' : '钮'
+      return key + '(' + kind + ')'
+    }
+    for (const type of ['mousedown', 'mouseup', 'click', 'mouseover']) {
+      const h = (ev: Event) => {
+        const target = ev.target
+        if (!(target instanceof Element)) return
+        const where = whereOf(target)
+        if (where === '') return
+        logDebug('格式诊断', type + ' → ' + where + ' · target=' + String(target.className).slice(0, 44))
+      }
+      document.addEventListener(type, h, true)
+      formatDiagCleanups.push(() => document.removeEventListener(type, h, true))
+    }
+    for (const el of document.querySelectorAll<HTMLElement>(FORMAT_DIAG_BTNS)) {
+      const key = (String(el.className).match(/edui-for-([\w-]+)/) || [])[1] ?? '?'
+      const kind = el.classList.contains('edui-popup') ? '弹层' : '钮'
+      const obs = new MutationObserver(() => {
+        logDebug('格式诊断', key + '(' + kind + ') 状态变 display=' + getComputedStyle(el).display + ' class=' + String(el.className).replace(/edui-(default|box)\s*/g, '').slice(0, 60))
+      })
+      obs.observe(el, { attributes: true, attributeFilter: ['style', 'class'] })
+      formatDiagCleanups.push(() => obs.disconnect())
+    }
+    const bodyObs = new MutationObserver((muts) => {
+      for (const m of muts) {
+        for (const n of m.addedNodes) {
+          if (!(n instanceof HTMLElement)) continue
+          const cls = String(n.className)
+          if (/edui-popup|emotion|emoji/i.test(cls)) logDebug('格式诊断', 'body 新增节点: ' + n.tagName + '.' + cls.slice(0, 60))
+        }
+      }
+    })
+    bodyObs.observe(document.body, { childList: true })
+    formatDiagCleanups.push(() => bodyObs.disconnect())
+    logDebug('格式诊断', '埋点就绪：事件捕获 ×4 + fontsize/mpemotion 属性观察 + body 新增监控')
+  }
   const toggleFormatBar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
     if (slot == null) return
@@ -1100,6 +1157,7 @@ export function createSidePanel(): PanelRefs {
       moveFormatToolbar()
       moveImportChip()
       startTooltipGuard()
+      instrumentFormatDiag()
       if (strip != null) strip.style.display = 'none'
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'flex'
