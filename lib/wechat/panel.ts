@@ -1107,6 +1107,10 @@ export function createSidePanel(): PanelRefs {
     }
     chip.style.setProperty('margin', '0 0 0 10px', 'important')
     chip.style.setProperty('display', 'block', 'important')
+    // 宽度双钳（实测 block 后仍收缩 28px——内层 64×24 真 chip 是定宽盒不贡献
+    // max-content，微信侧另有定宽来源）：width:auto 解除 + min-width 70 兜住
+    chip.style.setProperty('width', 'auto', 'important')
+    chip.style.setProperty('min-width', '70px', 'important')
     // 微信给 .media_extra_item 用 display:list-item（列表语义），flex 槽里收缩成
     // 28px 把内层 64×24 的真 chip 挤溢出——钳 block 让宽度由内容撑开
     chip.querySelector<HTMLElement>('.media_extra_item')?.style.setProperty('display', 'block', 'important')
@@ -1120,6 +1124,8 @@ export function createSidePanel(): PanelRefs {
     else importHomeParent.appendChild(chip)
     chip.style.removeProperty('display')
     chip.style.removeProperty('margin')
+    chip.style.removeProperty('width')
+    chip.style.removeProperty('min-width')
     chip.querySelector<HTMLElement>('.media_extra_item')?.style.removeProperty('display')
   }
   // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
