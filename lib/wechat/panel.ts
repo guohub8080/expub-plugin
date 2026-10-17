@@ -812,6 +812,9 @@ export function createSidePanel(): PanelRefs {
             const baseline = await getEditorHtml()
             const res = await triggerWechatSave(15000, baseline === '' ? void 0 : baseline)
             stopSpin(b, def.svg)
+            // 保存落定即自愈（2026-10-17）：保存必触发状态刷新清空插入排——
+            // outcome 落定后主动抢救，不等看门狗被动发现
+            window.setTimeout(() => { recoverInsertStrip(true) }, 600)
             logDebug('动作钮', '保存结果 outcome=' + res.outcome + ' toast=' + res.toast + (res.notes.length > 0 ? ' notes=' + res.notes.join('｜') : ''))
             if (res.outcome === 'saved') {
               b.innerHTML = OK_SVG
@@ -833,6 +836,16 @@ export function createSidePanel(): PanelRefs {
             if (b.dataset.spinning !== '1' || hasOpenDialog()) {
               clearInterval(spinPoll)
               stopSpin(b, def.svg)
+              // 关弹窗即刷回（2026-10-17 用户需求「关预览要自动恢复而不是傻
+              // 等」）：弹窗流程后微信必刷状态、插入排常被清空——盯到弹窗关
+              // 闭（hasOpenDialog 翻 false，轮询 300ms、60s 上限）即触发自愈
+              const closePoll = setInterval(() => {
+                if (!hasOpenDialog()) {
+                  clearInterval(closePoll)
+                  window.setTimeout(() => { recoverInsertStrip(true) }, 400)
+                }
+              }, 300)
+              window.setTimeout(() => { clearInterval(closePoll) }, 60000)
             }
           }, 150)
         }
@@ -1345,9 +1358,58 @@ export function createSidePanel(): PanelRefs {
     importChipObs?.disconnect()
     importChipObs = null
   }
+  // 插入排自愈主流程（2026-10-17 用户定则 A：搬家+自愈；「关预览要自动刷回
+  // 而不是傻等」）：清空后 ①等重建窗口（immediate 场景缩短到 300ms）②原位
+  // 有重建即弃壳重搬 ③无重建则空壳送回原位等 Vue 重建再搬回 ④仍无则横幅
+  // 兜底。insertRecovering 防多源并发（看门狗/弹窗关闭钩子/保存落定钩子）
+  let insertRecovering = false
+  const recoverInsertStrip = (immediate = false) => {
+    if (insertRecovering) return
+    insertRecovering = true
+    window.setTimeout(() => {
+      const finish = () => { insertRecovering = false }
+      const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
+      const strip = slot?.querySelector<HTMLElement>('.media_list_box')
+      if (slot == null) { finish(); return }
+      if (strip != null && strip.children.length > 0) { finish(); return }
+      const fresh = document.querySelector<HTMLElement>('#header .media_list_box')
+      if (fresh != null && fresh !== strip) {
+        logDebug('顶栏', '插入排清空，原位已重建——弃空壳重搬')
+        strip?.remove()
+        moveNativeInsertBar()
+        reflowInsertStrip()
+        finish()
+        return
+      }
+      const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : null
+      if (home != null && strip != null && strip.parentElement === slot) {
+        strip.style.removeProperty('display')
+        strip.style.removeProperty('min-width')
+        if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(strip, insertHomeNext)
+        else home.appendChild(strip)
+        logDebug('顶栏', '插入排空壳送回原位，等微信重建')
+        window.setTimeout(() => {
+          const rebuilt = document.querySelector<HTMLElement>('#header .media_list_box')
+          if (rebuilt != null && rebuilt.children.length > 0) {
+            logDebug('顶栏', '原位重建完成——重搬入横条')
+            moveNativeInsertBar()
+            reflowInsertStrip()
+          } else {
+            console.warn('[ExPubPlugin][topbar] 插入排内容未重建，点横幅恢复')
+            showTopbarResetBanner()
+          }
+          finish()
+        }, 600)
+      } else {
+        console.warn('[ExPubPlugin][topbar] 插入排内容被收走且原位不可用，点横幅恢复')
+        showTopbarResetBanner()
+        finish()
+      }
+    }, immediate ? 300 : 800)
+  }
   // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
-  // 其重渲染会**就地清空**子树（16 项一夜消失成空壳）——盯槽内 childList，
-  // 清空时先试重查重搬（#header 原位可能已重建新节点），查不到留痕提示 F5
+  // 其重渲染（保存/预览/自动保存触发状态刷新）会**就地清空**子树——盯槽内
+  // childList，清空即走自愈主流程
   let insertWatchdog: MutationObserver | null = null
   const watchInsertStrip = () => {
     if (insertWatchdog != null) return
@@ -1356,45 +1418,7 @@ export function createSidePanel(): PanelRefs {
     insertWatchdog = new MutationObserver(() => {
       const strip = slot.querySelector<HTMLElement>('.media_list_box')
       if (strip == null || strip.children.length > 0) return
-      // 升级自愈（2026-10-17 用户实锤保存/预览后反复清空）：①等 800ms 给微信
-      // 重建窗口；②原位有重建即弃壳重搬；③无重建则把空壳**送回原位**（恢复
-      // Vue 期望的 DOM 位置，显著提高后续重渲染重建后找回的概率）并清钳制，
-      // 600ms 后再查——重建即重搬；④仍无则横幅兜底。防抖：处理中重复触发
-      // 由 healing 标记挡住
-      if (strip.dataset.healing === '1') return
-      strip.dataset.healing = '1'
-      window.setTimeout(() => {
-        delete strip.dataset.healing
-        const fresh = document.querySelector<HTMLElement>('#header .media_list_box')
-        if (fresh != null && fresh !== strip) {
-          logDebug('顶栏', '插入排被清空，原位已重建——弃空壳重搬')
-          strip.remove()
-          moveNativeInsertBar()
-          return
-        }
-        const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : null
-        if (home != null && strip.parentElement === slot) {
-          strip.style.removeProperty('display')
-          strip.style.removeProperty('min-width')
-          if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(strip, insertHomeNext)
-          else home.appendChild(strip)
-          logDebug('顶栏', '插入排空壳已送回原位，等微信重建')
-          window.setTimeout(() => {
-            const rebuilt = document.querySelector<HTMLElement>('#header .media_list_box')
-            if (rebuilt != null && rebuilt.children.length > 0) {
-              logDebug('顶栏', '原位重建完成——重搬入横条')
-              moveNativeInsertBar()
-              reflowInsertStrip()
-              return
-            }
-            console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且未重建，点横幅恢复')
-            showTopbarResetBanner()
-          }, 600)
-        } else {
-          console.warn('[ExPubPlugin][topbar] 插入排内容被微信重渲染收走且原位不可用，点横幅恢复')
-          showTopbarResetBanner()
-        }
-      }, 800)
+      recoverInsertStrip()
     })
     insertWatchdog.observe(slot, { childList: true, subtree: true })
   }
