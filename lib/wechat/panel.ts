@@ -1089,6 +1089,9 @@ export function createSidePanel(): PanelRefs {
     if (tip == null) return
     const top = parseFloat(tip.style.top)
     if (!Number.isNaN(top) && top < 8) {
+      // 同时钉死 fixed：实测该 tooltip 在 fixed/absolute 间漂移（两套机制），
+      // absolute 时 56px 按文档坐标算、页面滚动后照样出屏——钉回视口系
+      tip.style.setProperty('position', 'fixed', 'important')
       tip.style.setProperty('top', '56px', 'important')
       tip.querySelector<HTMLElement>('.tooltip_arrow')?.style.setProperty('display', 'none', 'important')
     }
