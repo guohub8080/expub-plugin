@@ -920,6 +920,7 @@ export function createSidePanel(): PanelRefs {
     watchActionIcons()
     ensureBarNativeStyle()
     watchInsertStrip()
+    watchHomeBox()
     watchAccountChip()
     // 响应式：横条宽度随视口变（fixed 双锚定）——盯 bar 尺寸变化即重排插入排
     const barEl = document.getElementById(TOPBAR_ID)
@@ -935,6 +936,7 @@ export function createSidePanel(): PanelRefs {
     }
     unwatchActionIcons()
     unwatchInsertStrip()
+    unwatchHomeBox()
     unwatchAccountChip()
     insertReflowObs?.disconnect()
     insertReflowObs = null
@@ -1036,32 +1038,56 @@ export function createSidePanel(): PanelRefs {
   // 全排 9 项带图标文字，实测高 ~32px，50px 横条直落位，内部布局全留原生
   let insertHomeParent: Node | null = null
   let insertHomeNext: Node | null = null
+  // 现场快照（日志用）：全文档所有 .media_list_box 的位置 + 子项数 + 是否替身
+  // ——用户排障时一眼看出「微信有没有重建、建到哪、有没有内容」
+  const stripSnapshot = (): string => {
+    const boxes = [...document.querySelectorAll<HTMLElement>('.media_list_box')].map(b => {
+      const where = b.parentElement?.id || String(b.parentElement?.className || '').slice(0, 18)
+      return where + ':' + b.children.length + (b.classList.contains('expubgo-decoy') ? '(替身)' : '')
+    })
+    return 'boxes=[' + (boxes.join(', ') || '无') + ']'
+  }
+  // 空壳送回原位（2026-10-17 用户定则「不要刷新、多打日志」）：微信的 mount
+  // 需要一个在原位的容器；空壳留在横条里会让它找不到挂载点。全程 logDebug
+  const sendShellHome = (shell: HTMLElement, why: string) => {
+    const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : null
+    if (home == null) { logDebug('顶栏', why + '：原位不可用，只能留在槽里'); return }
+    shell.style.removeProperty('display')
+    shell.style.removeProperty('min-width')
+    if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(shell, insertHomeNext)
+    else home.appendChild(shell)
+    logDebug('顶栏', why + ' → 空壳送回原位（等微信回填）· ' + stripSnapshot())
+  }
   const moveNativeInsertBar = () => {
     const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
     if (slot == null) return
-    // 候选 = 非 decoy 的真身，或被微信回填了内容的 decoy（2026-10-17 终审：
-    // 微信 updatePluginViews 的 mount 目标是被搬走的容器 → appendChild on
-    // null 崩溃 → 连坐清空插入排——**页面加载 5 秒内必现**，与保存/预览无关）。
-    // 原位留同 class 替身给 mount 当挂载点，从源头防崩
-    const strip = [...document.querySelectorAll<HTMLElement>('.media_list_box')]
-      .find(el => el.parentElement !== slot && (!el.classList.contains('expubgo-decoy') || el.children.length > 0))
-    if (strip == null) return
-    const wasDecoy = strip.classList.contains('expubgo-decoy')
-    const home = strip.parentElement
+    // 只搬「有内容」的插入排（2026-10-17 自伤修复）：空壳一律留在原位给微信当
+    // 挂载点。之前候选不要求 children>0，applyBarLayout 会把刚送回原位的空壳
+    // 又吸回横条——守望永远看到空壳，自愈死循环
+    const populated = [...document.querySelectorAll<HTMLElement>('.media_list_box')]
+      .find(el => el.parentElement !== slot && el.children.length > 0)
+    if (populated == null) {
+      const shell = [...slot.querySelectorAll<HTMLElement>('.media_list_box')].find(el => el.children.length === 0)
+      if (shell != null) sendShellHome(shell, '槽内仅剩空壳')
+      return
+    }
+    const wasDecoy = populated.classList.contains('expubgo-decoy')
+    const home = populated.parentElement
     if (insertHomeParent == null) {
-      insertHomeParent = strip.parentElement
-      insertHomeNext = strip.nextSibling
+      insertHomeParent = populated.parentElement
+      insertHomeNext = populated.nextSibling
     }
-    for (const old of [...slot.children]) old.remove()
     if (wasDecoy) {
-      strip.classList.remove('expubgo-decoy')
-      strip.style.removeProperty('display')
+      populated.classList.remove('expubgo-decoy')
+      populated.style.removeProperty('display')
     }
-    strip.style.setProperty('margin', '0', 'important')
-    strip.style.setProperty('min-width', '0', 'important')
-    strip.style.setProperty('display', 'flex', 'important')
-    strip.style.setProperty('align-items', 'center', 'important')
-    slot.appendChild(strip)
+    populated.style.setProperty('margin', '0', 'important')
+    populated.style.setProperty('min-width', '0', 'important')
+    populated.style.setProperty('display', 'flex', 'important')
+    populated.style.setProperty('align-items', 'center', 'important')
+    slot.appendChild(populated)
+    logDebug('顶栏', '插入排搬入横条 ' + populated.querySelectorAll('.tpl_item').length + ' 项（来源='
+      + (wasDecoy ? '替身' : String(home?.className || '').slice(0, 24)) + '）')
     // 原位替身（同 class 空壳、隐藏）：微信 mount 有挂载点不崩；若微信把内容
     // 回填进替身，守望链按「有内容的 decoy」接回横条、再留新替身——自洽循环
     if (home != null && home.querySelector(':scope > .media_list_box') == null) {
@@ -1070,6 +1096,7 @@ export function createSidePanel(): PanelRefs {
       decoy.style.display = 'none'
       if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(decoy, insertHomeNext)
       else home.appendChild(decoy)
+      logDebug('顶栏', '原位留替身（挂载点）')
     }
   }
   const restoreNativeInsertBar = () => {
@@ -1379,131 +1406,57 @@ export function createSidePanel(): PanelRefs {
     importChipObs?.disconnect()
     importChipObs = null
   }
-  // 插入排自愈主流程 v4（2026-10-17）：清空后 ①原位已有重建即重搬 ②空壳送回
-  // 原位**守望 8s、每 500ms 查**（日志实锤微信回填都是秒级——多波 churn 在
-  // 几秒内平息，守望半秒粒度接回）③8s 仍空才保存落盘+刷新兜底。全程零刷新
-  // 直到兜底那一步
+  // 插入排自愈（2026-10-17 用户定则：**绝不刷新页面**，全程 console.log 取证）：
+  // 实锤链条——点预览 → 微信 destroyPluginViews 主动 remove 插件视图
+  // （.media_list_box_inner）→ 弹窗期间不重建 → 关弹窗后 10s 采样也未见重建。
+  // 本流程只做两件事：①空壳送回原位给微信当挂载点 ②每 500ms 查有没有"带内容"
+  // 的 .media_list_box 出现在任何位置，有就搬回横条。永不 reload。
   let insertRecovering = false
+  const adoptIfPopulated = (): boolean => {
+    const populated = [...document.querySelectorAll<HTMLElement>('.media_list_box')]
+      .find(el => el.children.length > 0 && el.parentElement?.id !== 'expubgo-insert-slot')
+    if (populated == null) return false
+    logDebug('顶栏', '发现带内容的插入排（' + populated.children.length + ' 子）→ 搬回横条 · ' + stripSnapshot())
+    moveNativeInsertBar()
+    reflowInsertStrip()
+    return true
+  }
   const recoverInsertStrip = (immediate = false) => {
     if (insertRecovering) return
     insertRecovering = true
+    logDebug('顶栏', '自愈启动（不刷新）· ' + stripSnapshot())
     window.setTimeout(() => {
       const slot = document.querySelector<HTMLElement>('#expubgo-insert-slot')
-      const strip = slot?.querySelector<HTMLElement>('.media_list_box')
       if (slot == null) { insertRecovering = false; return }
-      if (strip != null && strip.children.length > 0) { insertRecovering = false; return }
-      const tryRemount = (): boolean => {
-        const fresh = document.querySelector<HTMLElement>('#header .media_list_box')
-        if (fresh != null && fresh.children.length > 0) {
-          logDebug('顶栏', '插入排原位已重建——重搬入横条')
-          // 壳已送回原位时 fresh===strip，不能再 remove 自己
-          if (fresh !== strip) strip?.remove()
-          moveNativeInsertBar()
-          reflowInsertStrip()
-          return true
-        }
-        return false
-      }
-      if (tryRemount()) { insertRecovering = false; return }
-      const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : null
-      if (home != null && strip != null && strip.parentElement === slot) {
-        strip.style.removeProperty('display')
-        strip.style.removeProperty('min-width')
-        if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(strip, insertHomeNext)
-        else home.appendChild(strip)
-        logDebug('顶栏', '插入排空壳送回原位，守望微信回填（churn 期随时会来，不刷新页面）')
-      } else {
-        console.warn('[ExPubPlugin][topbar] 插入排原位不可用，直接守望')
-      }
-      // 弹窗闸（2026-10-17 实锤：点预览→微信 destroyPluginViews 主动销毁插件
-      // 视图，**弹窗开启期间不重建**——守望若在弹窗期倒计时会白耗完再触发刷新，
-      // 用户关弹窗后反而要等保存+reload）：有弹窗就等它关闭再开始守望，重建窗口
-      // 就在关弹窗前后
-      const startWatch = () => {
+      const inSlot = slot.querySelector<HTMLElement>('.media_list_box')
+      if (inSlot != null && inSlot.children.length > 0) { logDebug('顶栏', '自愈取消：槽内已有内容'); insertRecovering = false; return }
+      moveNativeInsertBar() // 空壳送回原位（微信需要原位有容器）
+      if (adoptIfPopulated()) { insertRecovering = false; return }
+      const startWatch = (tag: string) => {
         let waited = 0
+        logDebug('顶栏', '开始守望微信重建（' + tag + '）· ' + stripSnapshot())
         const watch = setInterval(() => {
           waited += 1
-          const inSlot = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
-          if (inSlot != null && inSlot.children.length > 0) { clearInterval(watch); insertRecovering = false; return }
-          if (tryRemount()) { clearInterval(watch); insertRecovering = false; return }
-          if (waited >= 12) {
+          const s = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
+          if (s != null && s.children.length > 0) {
             clearInterval(watch)
-            console.warn('[ExPubPlugin][topbar] 插入排 6s 未回填——保存落盘后刷新兜底')
-            reloadAfterSave()
+            logDebug('顶栏', '守望结束：槽内恢复 ' + s.querySelectorAll('.tpl_item').length + ' 项')
+            insertRecovering = false
+            return
           }
+          if (adoptIfPopulated()) { clearInterval(watch); insertRecovering = false; return }
+          if (waited % 10 === 0) logDebug('顶栏', '守望 ' + (waited / 2) + 's · 弹窗=' + hasOpenDialog() + ' · ' + stripSnapshot())
         }, 500)
       }
       if (hasOpenDialog()) {
         logDebug('顶栏', '弹窗在场——守望挂起，等关弹窗再计时')
-        let waitedDialog = 0
         const waitClose = setInterval(() => {
-          waitedDialog += 1
-          if (!hasOpenDialog()) {
-            clearInterval(waitClose)
-            logDebug('顶栏', '弹窗已关——开始守望微信重建')
-            startWatch()
-          } else if (waitedDialog >= 600) {
-            clearInterval(waitClose)
-            console.warn('[ExPubPlugin][topbar] 弹窗 5 分钟未关，放弃守望')
-            insertRecovering = false
-          }
+          if (!hasOpenDialog()) { clearInterval(waitClose); startWatch('弹窗已关') }
         }, 500)
       } else {
-        startWatch()
+        startWatch('无弹窗')
       }
     }, immediate ? 300 : 800)
-  }
-  // 自愈失败兜底（2026-10-17 用户定则「关预览要刷回来」）：微信销毁插入排后
-  // 不重建（实测），唯一可靠恢复=整页刷新——先走微信自己的保存把内容落盘，
-  // saved/clicked（保存点击已发且未被拒）才 reload；被拒/异常绝不刷（内容
-  // 安全优先，宁可口头提示手动 F5）。reloadArmed 防重入
-  let reloadArmed = false
-  const reloadAfterSave = () => {
-    if (reloadArmed) return
-    reloadArmed = true
-    // 可见提示（2026-10-17 用户实锤「关弹窗后干等无反馈」）：顶部小蓝条告知
-    // 恢复进行中，reload 即消失；放弃路径 3s 后自动移除
-    const hint = document.createElement('div')
-    hint.id = 'expubgo-reload-hint'
-    hint.textContent = '正在恢复编辑器…'
-    hint.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;background:#1565C0;color:#fff;border-radius:4px;padding:4px 14px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.18);'
-    document.body.appendChild(hint)
-    const giveUp = (why: string) => {
-      console.warn('[ExPubPlugin][topbar] ' + why)
-      window.setTimeout(() => { hint.remove() }, 3000)
-      reloadArmed = false
-    }
-    void (async () => {
-      try {
-        // 弹窗在场（预览/发表等）绝不自动刷新（2026-10-17 实锤：点预览→弹窗
-        // 开→兜底立即 reload 把预览弹窗强杀，预览功能被废）。等弹窗全关（轮询
-        // 500ms、上限 5 分钟）再保存+reload——恰好实现「关闭预览弹窗后自动恢复」。
-        // 等待途中若插入排已被微信重建重搬成功（日志实锤会发生），视为虚惊立
-        // 即放弃刷新——「恢复了还刷屏」是纯浪费
-        const waitDialogClose = () => new Promise<boolean>((resolve) => {
-          const started = Date.now()
-          const poll = setInterval(() => {
-            const s = document.querySelector<HTMLElement>('#expubgo-insert-slot .media_list_box')
-            if (s != null && s.children.length > 0) { clearInterval(poll); resolve(false) }
-            else if (!hasOpenDialog()) { clearInterval(poll); resolve(true) }
-            else if (Date.now() - started > 300000) { clearInterval(poll); resolve(false) }
-          }, 500)
-        })
-        const shouldReload = await waitDialogClose()
-        if (!shouldReload) { giveUp('插入排已自行恢复——取消自动刷新'); return }
-        // 保存确认 4s（原 10s 实测拖长关弹窗→恢复到 14s）：保存点击后 4s 无
-        // 拒绝 toast 即按落盘处理，微信保存管线 4s 足够
-        const res = await triggerWechatSave(4000)
-        if (res.outcome === 'saved' || res.outcome === 'clicked') {
-          logDebug('顶栏', '自愈失败→弹窗已关→保存落盘(' + res.outcome + ')→reload 恢复顶栏')
-          window.location.reload()
-          return
-        }
-        giveUp('保存未确认（' + res.outcome + '），不自动刷新——手动 F5 恢复顶栏')
-      } catch {
-        giveUp('兜底保存异常，不自动刷新——手动 F5 恢复顶栏')
-      }
-    })()
   }
   // 插入排看门狗（2026-10-17 实测）：搬走的 .media_list_box 仍归微信 Vue 管，
   // 其重渲染（保存/预览/自动保存触发状态刷新）会**就地清空**子树——盯槽内
@@ -1519,6 +1472,34 @@ export function createSidePanel(): PanelRefs {
       recoverInsertStrip()
     })
     insertWatchdog.observe(slot, { childList: true, subtree: true })
+  }
+  // 原位 observer（2026-10-17 用户定则「多打日志」）：盯微信期望位置
+  // （.js_header_wrap）——微信若重建/回填插入排，在这里留日志并立即接回横条。
+  // 这是判断「微信到底会不会重建」的直接证据源
+  let homeBoxObs: MutationObserver | null = null
+  const watchHomeBox = () => {
+    if (homeBoxObs != null) return
+    const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : document.querySelector<HTMLElement>('.js_header_wrap')
+    if (home == null) return
+    homeBoxObs = new MutationObserver((muts) => {
+      for (const m of muts) {
+        for (const n of m.addedNodes) {
+          if (!(n instanceof HTMLElement)) continue
+          if (n.classList.contains('expubgo-decoy')) continue
+          const isBox = n.classList.contains('media_list_box')
+          const inner = n.querySelector?.('.media_list_box')
+          if (!isBox && inner == null) continue
+          const kids = isBox ? n.children.length : (inner as HTMLElement).children.length
+          logDebug('顶栏', '原位出现 media_list_box（微信重建尝试）· 子项=' + kids + ' · ' + stripSnapshot())
+        }
+      }
+      if (adoptIfPopulated()) logDebug('顶栏', '原位重建被抓到 → 已接回横条')
+    })
+    homeBoxObs.observe(home, { childList: true, subtree: true })
+  }
+  const unwatchHomeBox = () => {
+    homeBoxObs?.disconnect()
+    homeBoxObs = null
   }
   // ── 插入排响应式（2026-10-17 用户定则：左右固定、中间可变自适应）──
   // 槽 flex:1 可缩，空间不足按「低频优先」渐进隐藏 chip；空间回来按逆序恢复。
