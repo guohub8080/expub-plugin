@@ -732,14 +732,14 @@ export function createSidePanel(): PanelRefs {
     logoSlot.style.cssText = 'display:flex;align-items:center;flex:none;'
     bar.appendChild(logoSlot)
     // 「格式」切换钮（2026-10-17 用户定则）：钉在 logo 之后——其后插入排↔格式条
-    // 互换不影响钮位，位置恒定好找；点击把原生格式工具条（字号/加粗/颜色/
-    // 行距那 31 项）换进来，文档导入也只在格式模式出现
+    // 互换不影响钮位，位置恒定好找；图标 = iconfont 双向切换箭头（用户换图，
+    // 200 归一 16、清 t/class/p-id 杂属性，fill #333 随 path 自带）
     const fmtToggle = document.createElement('button')
     fmtToggle.type = 'button'
     fmtToggle.id = 'expubgo-format-toggle'
     fmtToggle.title = '切换到格式工具条（字号/加粗/颜色/行距等，含文档导入）'
-    fmtToggle.textContent = '格式'
-    fmtToggle.style.cssText = 'flex:none;height:26px;padding:0 10px;margin-left:8px;border:none;border-radius:4px;background:transparent;color:#333;font-size:12px;cursor:pointer;font-family:inherit;'
+    fmtToggle.innerHTML = '<svg width="16" height="16" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;"><path d="M886.2 604.8H137.8c-22.1 0-40 17.9-40 40 0 8.4 2.6 16.2 7 22.6 1.9 4.5 4.8 8.7 8.4 12.4L289.5 856c7.8 7.8 18 11.7 28.3 11.7s20.5-3.9 28.3-11.7c15.6-15.6 15.6-40.9 0-56.6L231.3 684.8h654.8c22.1 0 40-17.9 40-40s-17.8-40-39.9-40zM137.8 419.2h748.4c22.1 0 40-17.9 40-40 0-8.4-2.6-16.2-7-22.6-1.4-3.3-3.4-6.5-5.8-9.5L769.2 170.9c-14-17.1-39.2-19.6-56.3-5.6-17.1 14-19.6 39.2-5.6 56.3l96.3 117.6H137.8c-22.1 0-40 17.9-40 40s17.9 40 40 40z" fill="#333333"/></svg>'
+    fmtToggle.style.cssText = 'flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:8px;border:none;border-radius:4px;background:transparent;cursor:pointer;'
     fmtToggle.onmouseenter = () => { if (!formatMode) fmtToggle.style.background = '#f0f2f5' }
     fmtToggle.onmouseleave = () => { if (!formatMode) fmtToggle.style.background = 'transparent' }
     fmtToggle.onclick = () => { toggleFormatBar() }
@@ -1041,12 +1041,15 @@ export function createSidePanel(): PanelRefs {
       formatHomeNext = row.nextSibling
     }
     // UEditor 按钮是 float 布局：width:auto 容器里 float 不贡献宽（塌成 0），
-    // 钳 flex 让按钮变 flex item 横排——宽度收成内容宽、高度 30px 直落位
+    // 钳 flex 让按钮变 flex item 横排——宽度收成内容宽、高度 30px 直落位。
+    // gap 松间距（2026-10-17 用户实测反馈「挤在一起」）：31 项挤 651px 每颗
+    // 仅 21px，钳 8px 呼吸感（总宽 ~900px，横条余量 ~1220px 装得下）
     row.style.setProperty('margin', '0', 'important')
     row.style.setProperty('display', 'flex', 'important')
     row.style.setProperty('align-items', 'center', 'important')
     row.style.setProperty('flex-wrap', 'nowrap', 'important')
     row.style.setProperty('width', 'auto', 'important')
+    row.style.setProperty('gap', '8px', 'important')
     slot.appendChild(row)
   }
   const restoreNativeFormatToolbar = () => {
@@ -1059,6 +1062,7 @@ export function createSidePanel(): PanelRefs {
     row.style.removeProperty('align-items')
     row.style.removeProperty('flex-wrap')
     row.style.removeProperty('width')
+    row.style.removeProperty('gap')
     row.style.removeProperty('margin')
     formatMode = false
   }
