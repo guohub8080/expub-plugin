@@ -1052,6 +1052,7 @@ export function createSidePanel(): PanelRefs {
   const sendShellHome = (shell: HTMLElement, why: string) => {
     const home = insertHomeParent instanceof HTMLElement ? insertHomeParent : null
     if (home == null) { logDebug('顶栏', why + '：原位不可用，只能留在槽里'); return }
+    shell.dataset.expubgoShell = '1'
     shell.style.removeProperty('display')
     shell.style.removeProperty('min-width')
     if (insertHomeNext != null && insertHomeNext.parentElement === home) home.insertBefore(shell, insertHomeNext)
@@ -1081,6 +1082,7 @@ export function createSidePanel(): PanelRefs {
       populated.classList.remove('expubgo-decoy')
       populated.style.removeProperty('display')
     }
+    delete populated.dataset.expubgoShell
     populated.style.setProperty('margin', '0', 'important')
     populated.style.setProperty('min-width', '0', 'important')
     populated.style.setProperty('display', 'flex', 'important')
@@ -1486,6 +1488,7 @@ export function createSidePanel(): PanelRefs {
         for (const n of m.addedNodes) {
           if (!(n instanceof HTMLElement)) continue
           if (n.classList.contains('expubgo-decoy')) continue
+          if (n.hasAttribute('data-expubgo-shell') || n.closest?.('[data-expubgo-shell]') != null) continue
           const isBox = n.classList.contains('media_list_box')
           const inner = n.querySelector?.('.media_list_box')
           if (!isBox && inner == null) continue
