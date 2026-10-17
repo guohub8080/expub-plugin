@@ -869,6 +869,7 @@ export function createSidePanel(): PanelRefs {
     if (formatMode) {
       moveFormatToolbar()
       moveImportChip()
+      document.getElementById('expubgo-format-host')?.style.setProperty('margin-left', '10px')
       const strip = document.querySelector<HTMLElement>('.media_header_wrap .media_list_box')
       if (strip != null) strip.style.setProperty('display', 'none', 'important')
     } else {
@@ -1301,6 +1302,8 @@ export function createSidePanel(): PanelRefs {
       startPopupClampGuard()
       instrumentFormatDiag()
       widenComboxHotArea()
+      // 格式行与切换钮留 10px 呼吸（2026-10-18 用户反馈「左边贴着切换钮太近」）
+      slot.style.setProperty('margin-left', '10px')
       if (nativeStrip != null) nativeStrip.style.setProperty('display', 'none', 'important')
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'flex'
@@ -1310,6 +1313,7 @@ export function createSidePanel(): PanelRefs {
       unwidenComboxHotArea()
       const row = slot.querySelector<HTMLElement>('.edui-toolbar')
       if (row != null) row.style.display = 'none'
+      slot.style.removeProperty('margin-left')
       const chip = slot.querySelector<HTMLElement>('.media_extra_list')
       if (chip != null) chip.style.setProperty('display', 'none', 'important')
       if (nativeStrip != null) nativeStrip.style.removeProperty('display')
