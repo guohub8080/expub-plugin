@@ -1329,6 +1329,11 @@ export function createSidePanel(): PanelRefs {
     st.textContent = [
       '#expubgo-top-bar .tpl_item,#expubgo-top-bar .media_list_box,#expubgo-top-bar .media_list_box_inner,#expubgo-top-bar .tpl_list,#expubgo-top-bar .media_extra_item,#expubgo-top-bar .media_extra_inner{background:transparent!important}',
       '#expubgo-top-bar .tpl_item:hover{background:#f0f2f5!important}',
+      // 「更多」钮三个点自绘（2026-10-17 实测）：#editor_showmore 的图标节点是
+      // Vue 条件渲染、当前状态下是空注释（<!---->）——原生深色栏里那颗白点
+      // 图标在我们白色横条上既不存在也不可见，钮成 44×36 空白隐身。::before
+      // 画深色 ··· 兜底，hover 由上面 tpl_item 规则带
+      '#expubgo-top-bar #editor_showmore::before{content:"···";color:#333;font-size:15px;font-weight:700;letter-spacing:1px;line-height:36px;padding:0 6px;}',
     ].join('\n')
     document.head.appendChild(st)
   }
