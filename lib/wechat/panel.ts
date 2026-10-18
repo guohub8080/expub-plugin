@@ -1968,7 +1968,7 @@ export function createSidePanel(): PanelRefs {
     // 双配方（2026-10-17 用户定则）：收纳位维持 [2.35 原生 | 1:1 预览] 并排
     // （calc 比例配方）；**不收纳（原生位）时 1:1 直接放封面 DOM 下面**、
     // 高度限 120 别太高——原生卡 ~768 宽，30% 宽的方图会到 200+ 太占版面
-    const stowed = coverGroup.closest('#' + CONFIG_RAIL_ID) != null
+    const stowed = document.getElementById(CONFIG_RAIL_ID) != null
     if (stowed) {
       row.style.setProperty('flex-direction', 'row', 'important')
       row.style.setProperty('gap', '10px', 'important')
@@ -2015,19 +2015,28 @@ export function createSidePanel(): PanelRefs {
       configHomeNext = sections.nextElementSibling
       attachConfigObserver()
     }
-    if (sections.parentElement !== rail) {
-      logRail('搬容器入挂栏（内含 ' + sections.children.length + ' 块）')
-      // 软还原结束闭环（2026-10-16 用户需求：时长进 console 才能定位哪次久）：
-      // 开始/结束都有带时间戳的日志行，本次持续秒数直接可读
-      if (document.getElementById(RAIL_HINT_ID) != null) {
-        logRail('软还原结束 · 本次共 ' + ((Date.now() - lastNativeRestoreAt) / 1000).toFixed(1) + 's')
-      }
-      document.getElementById(RAIL_HINT_ID)?.remove()
-      rail.appendChild(sections)
-      // 每次实际搬入后拍几何快照（2026-10-17 排障：删除文章后挂栏偏移到
-      // 畸形上方——搬入后的落点必须留痕）
+    // C 方案（2026-10-18，用户定则「借鉴顶栏思路消除闪烁」）：**不搬容器**。
+    // 原生位就在面板下方（面板插在 remain_modify_count 之前、设置在它之后）；
+    // 搬动只带来「软还原来回搬 = 闪烁」与原生流程崩溃两份代价。改为：头卡插到
+    // 容器前、容器原地整形成同宽白卡——零移动、零软还原
+    if (sections.previousElementSibling !== rail) {
+      const host = sections.parentElement
+      if (host != null) host.insertBefore(rail, sections)
+      logRail('容器保持原位（C 方案）· 头卡前置 · 内含 ' + sections.children.length + ' 块')
       railGeometryProbe('收纳后')
     }
+    // 容器原地白卡整形（与头卡拼成一张卡：上圆角在头卡、下圆角在容器）
+    const railW = Math.round(rail.getBoundingClientRect().width) || 374
+    sections.style.setProperty('background', '#fff', 'important')
+    sections.style.setProperty('border', '1px solid #ececec', 'important')
+    sections.style.setProperty('border-top', 'none', 'important')
+    sections.style.setProperty('border-radius', '0 0 8px 8px', 'important')
+    sections.style.setProperty('width', railW + 'px', 'important')
+    sections.style.setProperty('max-width', '100%', 'important')
+    sections.style.setProperty('box-sizing', 'border-box', 'important')
+    sections.style.setProperty('padding-left', '12px', 'important')
+    sections.style.setProperty('padding-right', '12px', 'important')
+    sections.style.setProperty('margin-top', '0', 'important')
     // 容器原生 padding-top:40px（微信给编辑器原生位的上间距，诊断 v8 实锤：
     // head 底 713 → 封面组顶 754，41px 几乎全是它）——挂栏内归零，否则叠在
     // rail head 下面成大空隙；上下都归零（还原时撤）。原生 border-top 同理
@@ -2070,13 +2079,13 @@ export function createSidePanel(): PanelRefs {
     // （防嵌套叠加）；行级统一节奏——margin-top 10px、横向 padding 左右 12px、margin 0，
     // 两族（原创/赞赏系 origined 行与合集/原文链接系 checkbox 行）左右边缘对齐同一条线；
     // 封面行的 content_main 排除不受扰
-    const railContainers = rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')
+    const railContainers = sections.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp')
     for (const el of railContainers) {
       for (const prop of ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right', 'border-top', 'border-bottom']) {
         el.style.setProperty(prop, prop.startsWith('border') ? 'none' : '0', 'important')
       }
     }
-    const railRows = rail.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
+    const railRows = sections.querySelectorAll<HTMLElement>('.setting-group__content.origined__area-new,.setting-group__checkbox-item,.setting-group__content:not(.setting-group__checkbox-wrp):not(.setting-group__content_main)')
     // 行间分割线（2026-10-16 用户需求·设置列范式）：首行无线（上方已有封面区留白），
     // 其余行 border-top 发丝线 + 「线 → 10px → 内容」节奏；横向统一 12px
     railRows.forEach((el, i) => {
@@ -2101,29 +2110,29 @@ export function createSidePanel(): PanelRefs {
     // checkbox 系行内右对齐（2026-10-16 用户定则：结构性对齐、不用像素计算——内容变
     // 化自适应）：label 转 flex 全宽，值容器 margin-left:auto 推到行尾，同时清掉内件
     // （icon、值 span）的原生 margin/padding 防微缩进
-    for (const lbl of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .frm_checkbox_label')) {
+    for (const lbl of sections.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .frm_checkbox_label')) {
       lbl.style.setProperty('display', 'flex', 'important')
       lbl.style.setProperty('align-items', 'center', 'important')
       lbl.style.setProperty('width', '100%', 'important')
       lbl.style.setProperty('box-sizing', 'border-box', 'important')
     }
-    for (const opr of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .allow_click_opr')) {
+    for (const opr of sections.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .allow_click_opr')) {
       opr.style.setProperty('margin-left', 'auto', 'important')
       opr.style.setProperty('margin-right', '0', 'important')
       opr.style.setProperty('padding-right', '0', 'important')
     }
-    for (const icn of rail.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .read-more__icon__more')) {
+    for (const icn of sections.querySelectorAll<HTMLElement>('.setting-group__checkbox-item .read-more__icon__more')) {
       icn.style.setProperty('margin-right', '0', 'important')
       icn.style.setProperty('padding-right', '0', 'important')
     }
     // 长描述文字换行（2026-10-16 用户截图实锤：「声明原创成功后…」在窄栏里挤开行）——
     // 约束 info 容器宽度 + 强制换行，标题/值不被描述文字顶飞
-    for (const info of rail.querySelectorAll<HTMLElement>('.setting-group__content-info')) {
+    for (const info of sections.querySelectorAll<HTMLElement>('.setting-group__content-info')) {
       info.style.setProperty('min-width', '0', 'important')
       info.style.setProperty('overflow-wrap', 'break-word', 'important')
       info.style.setProperty('word-break', 'break-all', 'important')
     }
-    for (const desc of rail.querySelectorAll<HTMLElement>('.origined__area-desc, .setting-group__switch-tips')) {
+    for (const desc of sections.querySelectorAll<HTMLElement>('.origined__area-desc, .setting-group__switch-tips')) {
       desc.style.setProperty('white-space', 'normal', 'important')
       desc.style.setProperty('overflow-wrap', 'break-word', 'important')
       desc.style.setProperty('max-width', '200px', 'important')
@@ -2136,15 +2145,15 @@ export function createSidePanel(): PanelRefs {
     // ② 全子树 white-space:normal + overflow-wrap:anywhere——两属性可继承，
     //    一行打穿微信自带的 nowrap，长 URL 在任意字符处可断行；
     // ③ 输入框按 100% 重定宽——微信原生定宽按 677px 卡片设计，窄栏必溢出
-    for (const el of rail.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp,.setting-group__checkbox-item,.setting-group__content')) {
+    for (const el of sections.querySelectorAll<HTMLElement>('.appmsg-editor__setting-group,.appmsg-editor__setting-group-box,.appmsg-editor__setting-group-box-list,.setting-group__checkbox-wrp,.setting-group__checkbox-item,.setting-group__content')) {
       el.style.setProperty('max-width', '100%', 'important')
       el.style.setProperty('min-width', '0', 'important')
     }
-    for (const el of rail.querySelectorAll<HTMLElement>('#article_setting_area *')) {
+    for (const el of sections.querySelectorAll<HTMLElement>('#article_setting_area *')) {
       el.style.setProperty('white-space', 'normal', 'important')
       el.style.setProperty('overflow-wrap', 'anywhere', 'important')
     }
-    for (const el of rail.querySelectorAll<HTMLElement>('#article_setting_area input:not([type=checkbox]):not([type=radio]), #article_setting_area textarea, #article_setting_area select')) {
+    for (const el of sections.querySelectorAll<HTMLElement>('#article_setting_area input:not([type=checkbox]):not([type=radio]), #article_setting_area textarea, #article_setting_area select')) {
       for (const prop of ['width', 'max-width']) el.style.setProperty(prop, '100%', 'important')
       el.style.setProperty('box-sizing', 'border-box', 'important')
     }
@@ -2174,6 +2183,12 @@ export function createSidePanel(): PanelRefs {
   // 副标题归位必须在容器离开挂栏**之前**做（选择器以挂栏为根，离开后查不到）
   const RAIL_HINT_ID = 'expubgo-config-rail-hint'
   const restoreBlocksToNative = (rail: HTMLElement) => {
+    // C 方案：容器从不离位——没有块要还原，只清原地整形样式（闪烁消失）
+    const areaEl = document.getElementById('article_setting_area')
+    if (areaEl != null && areaEl.parentElement !== rail) {
+      for (const prop of ['background', 'border', 'border-top', 'border-radius', 'width', 'max-width', 'box-sizing', 'padding-left', 'padding-right', 'padding-top', 'padding-bottom', 'margin-top', 'margin-left', 'margin-right']) areaEl.style.removeProperty(prop)
+      return
+    }
     const sections = document.getElementById('article_setting_area')
     if (sections == null || sections.parentElement !== rail) return
     // 被挪到挂栏旁的原文链接弹层先释放定位——容器回原生位后弹层要跟微信的
@@ -2247,6 +2262,8 @@ export function createSidePanel(): PanelRefs {
   const unstowForNativeFlow = (reason: string, holdMs = 1200) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
     if (rail == null) return
+    const areaEl = document.getElementById('article_setting_area')
+    if (areaEl != null && areaEl.parentElement !== rail) return // C 方案：容器不离位，无软还原
     if (document.getElementById(RAIL_HINT_ID) != null) return // 已是软还原态
     logRail(reason + ' → 软还原（框驻留）')
     lastNativeRestoreAt = Date.now()
@@ -2285,7 +2302,7 @@ export function createSidePanel(): PanelRefs {
       const widthSrc = document.getElementById(EXPUB_PANEL_ID)
       const cardEl = document.getElementById('add_appmsg_container')
       const colW = Math.round(defaultTo(widthSrc?.getBoundingClientRect().width, 0)) || Math.round(defaultTo(cardEl?.getBoundingClientRect().width, 0)) || 216
-      newRail.style.cssText = 'width:' + colW + 'px;max-width:100%;overflow:hidden;margin-top:10px;background:#fff;border:1px solid #ececec;border-radius:4px;padding:12px;box-sizing:border-box;'
+      newRail.style.cssText = 'width:' + colW + 'px;max-width:100%;overflow:hidden;margin-top:10px;background:#fff;border:1px solid #ececec;border-bottom:none;border-radius:8px 8px 0 0;padding:12px 12px 6px;box-sizing:border-box;'
       // head：「公众号原生配置」+ 三叶草 SVG icon（2026-10-16 用户提供）
       const railHead = document.createElement('div')
       railHead.id = 'expubgo-config-rail-head'
@@ -2921,7 +2938,7 @@ export function createSidePanel(): PanelRefs {
     // 软还原态（框在块走）或挂栏缺块：与无框态**同一套门**——弹窗不可见 +
     // 静默窗过了才收，否则微信流程中途被抢收 = renderIconTips 崩
     const softState = document.getElementById(RAIL_HINT_ID) != null
-    const emptyRail = area != null && area.children.length > 0 && (rail.children.length <= 1 || softState)
+    const emptyRail = area != null && area.parentElement === rail && area.children.length > 0 && (rail.children.length <= 1 || softState)
     if (emptyRail) {
       let reason = ''
       if (hasOpenDialog()) reason = '弹窗在场'
