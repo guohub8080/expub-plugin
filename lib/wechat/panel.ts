@@ -2276,32 +2276,18 @@ export function createSidePanel(): PanelRefs {
     logRail(reason + ' → 软还原（框驻留）')
     lastNativeRestoreAt = Date.now()
     nativeHoldUntil = Date.now() + holdMs
-    // 锁高（2026-10-18 空隙根修）：克隆剥 id 后微信按 id 写的样式失配、内部
-    // 布局比真身高 55px——只设 min-height 时栏会被撑高，head 下出现一段空隙。
-    // 改为定高 + 裁切：栏高与还原前逐像素一致，视觉零变化
+    // 锁高（2026-10-18 空隙根修）：克隆剥 id 后按 id 写的样式失配、内部布局
+    // 会变；只设 min-height 时栏被撑高（head 下出现空隙）。定高 + 裁切
     const railH = Math.round(rail.getBoundingClientRect().height)
     const areaH = Math.round(document.getElementById('article_setting_area')?.getBoundingClientRect().height ?? 0)
-    rail.style.height = railH + 'px'
-    rail.style.overflow = 'hidden'
-    restoreBlocksToNative(rail)
-    configObserver?.disconnect()
-    configObserver = null
-    // 残留去抖必须一并取消（15:46 日志实锤的二次坑：断开前已排定的 200ms
-    // 尾随调用在抢救后 142ms 把块又搬回挂栏，链继续时二次崩、重试耗尽）
-    debouncedApplyConfig.cancel()
-    // 到点直调对账（十二轮）：静默保持到期的那一拍立刻尝试收回，省掉对账
-    // 循环最多 1s 的节拍延迟——弹窗在场/区空等门照旧拦着，不会误抢
-    setTimeout(() => { reconcileConfigRail() }, holdMs + 60)
-    // 抗闪烁 v2（2026-10-18 用户定则「DOM 必须搬到左边」→ C 思路不可行，改为
-    // 「视觉替身」）：软还原时真身必须回右侧原生位（微信流程按原生位查询），
-    // 左栏内容会空掉 → 用户看到内容跳走。这里把容器克隆一份留在栏里当替身：
-    // 剥掉所有 id/name/for（防与真身撞 id 干扰微信查询与我们自己的选择器）、
-    // 输入控件 disabled、pointer-events:none（纯视觉，不可交互），根 id 用
-    // RAIL_HINT_ID（软还原态既有判据不变）。真身搬回后由既有清场逻辑按
-    // RAIL_HINT_ID 移除替身
-    const sections = document.getElementById('article_setting_area')
-    if (sections != null) {
-      const clone = sections.cloneNode(true) as HTMLElement
+    // 克隆必须在 restoreBlocksToNative **之前**拍（2026-10-18 闪烁根修实锤）：
+    // restore 会撤掉挂栏专用内联样式（封面并排/定宽/间距），后拍得到的替身是
+    // 原生外观——每轮切换「栏内真身 ↔ 原生替身」外观不同 = 用户看到的闪烁。
+    // 先拍则替身带着挂栏样式，视觉与切换前一致
+    const sectionsForClone = document.getElementById('article_setting_area')
+    let clone: HTMLElement | null = null
+    if (sectionsForClone != null) {
+      clone = sectionsForClone.cloneNode(true) as HTMLElement
       for (const el of [clone, ...clone.querySelectorAll('*')]) {
         el.removeAttribute('id')
         el.removeAttribute('name')
@@ -2311,10 +2297,20 @@ export function createSidePanel(): PanelRefs {
       clone.id = RAIL_HINT_ID
       clone.style.pointerEvents = 'none'
       clone.style.userSelect = 'none'
-      // 高度锁死为真身实测高、超出裁掉（剥 id 后内部样式失配导致 657 vs 602）
       if (areaH > 0) clone.style.height = areaH + 'px'
       clone.style.overflow = 'hidden'
       clone.style.boxSizing = 'border-box'
+    }
+    rail.style.height = railH + 'px'
+    rail.style.overflow = 'hidden'
+    restoreBlocksToNative(rail)
+    configObserver?.disconnect()
+    configObserver = null
+    // 残留去抖必须一并取消（断开前已排定的尾随调用会把块又搬回挂栏致二次崩）
+    debouncedApplyConfig.cancel()
+    // 到点直调对账：静默保持到期那一拍立刻尝试收回
+    setTimeout(() => { reconcileConfigRail() }, holdMs + 60)
+    if (clone != null) {
       rail.appendChild(clone)
     } else {
       const hint = document.createElement('div')
