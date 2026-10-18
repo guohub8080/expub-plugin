@@ -132,6 +132,9 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 - **导入流程钉原生位**：见 §3.4。
 - **动作钮转调先软还原**：见 §3.6（挂栏态转调 → renderIconTips 崩 → 序列化参数脏 → 服务端 ret=200002「参数错误」；BJ-REPORT 拦截吞掉 unhandledrejection，事后抢救失明，必须事前还原）。
 
+**配置区不能套用顶栏的 C 思路（2026-10-18 实测）**：`#article_setting_area` 的原生位在**编辑器右侧列**（实测 x≈963、宽 462），不在侧栏列表里——「收纳到左边」必须跨列搬 DOM，不存在「原地只改样式」的选项。闪烁根源即软还原必须把真身搬回右侧（微信原生流程按原生位做作用域查询）。
+
+**软还原抗闪烁 v2 = 视觉替身（2026-10-18）**：软还原时把容器 `cloneNode(true)` 留在挂栏当替身——剥掉全部 id/name/for（防与真身撞 id 干扰微信查询与我们的选择器）、输入控件 `disabled`、`pointer-events:none`（纯视觉不可交互）、根 id 复用 `RAIL_HINT_ID`（软还原态既有判据与清场逻辑不变）。真身回右侧供微信查询，弹窗/流程期间左栏视觉纹丝不动；搬回时替身随既有清场移除。实测：弹窗开 → 替身 349×657 撑住栏（栏高稳定 743）；关弹窗 3.5s → 替身消失、真身回栏、栏高回 658。
 **软还原抗闪烁**：临时还原不 `rail.remove()` 整框删除重建（白卡「消失→重生」闪跳）——`unstowForNativeFlow` 只把**块**送回原生位，**框驻留**：minHeight 快照钉住原高度 + 框内灰字提示行（id `expubgo-config-rail-hint`，其存在即软还原态判据）。静默保持 1.2s（到点直调对账，提示停留 ≈1.3s 收回；批次链显式 2.5s、抢救 3s、导入钉住 90s）。还原原语 `restoreBlocksToNative`（硬关/软还原共用）。**残留去抖必须 cancel**：软还原/硬关断观察器时一律 `debouncedApplyConfig.cancel()`——断开前已排定的尾随调用会把块又搬回挂栏致二次崩。
 
 **换文章/新建的自愈 = 「意图态/实际态」对账**（1s `reconcileConfigRail`；初版 URL appmsgid 检测 + pushState 钩子已废——都晚于渲染）：意图态 = 开关勾选，实际态 = 挂栏在不在页上。无挂栏且无弹窗且静默窗过且新区有块 → 重新收纳；挂栏在但容器断链/更换或挂栏缺块 → 弃旧块重搬（容器更换检测在搬块**之前**）。**弹窗判定必须认「可见」而非「存在」**：微信弹窗是 v-show 常驻壳，display:none 后仍被 querySelector 命中，按存在判定把对账循环永久堵死；终版 `hasOpenDialog`：`[class*="dialog" i]` 子串匹配 + `getClientRects().length > 0`（不用 offsetParent，fixed 恒 null）+ 交互叶元素排除 + 尺寸门槛（≥240×120）——子串会误命中按钮级元素（工具栏「图片」按钮 `pop-opr__button.js_imagedialog` class 含 dialog 且常年可见 → 判定恒真 → 开关拉锯）。对账中途抢收的代价实锤：onOk 渲染崩 → **微信 patch 中断成「脏补丁」，旧封面永久残留（只能 F5）**。
