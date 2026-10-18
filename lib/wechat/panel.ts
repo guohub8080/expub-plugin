@@ -2293,13 +2293,24 @@ export function createSidePanel(): PanelRefs {
         el.removeAttribute('name')
         el.removeAttribute('for')
       }
-      for (const el of clone.querySelectorAll<HTMLInputElement>('input,textarea,select,button')) el.disabled = true
+      // 计算样式快照（2026-10-18 视觉一致根修）：剥 id 后微信按 id 写的样式对
+      // 替身失配（实测最后一块高 42px、封面块矮 13px）——逐元素把真身（此刻
+      // 仍是挂栏样式）的 computed style 写到替身上，像素级对齐；不设 disabled
+      //（:disabled 样式会让输入框变灰，外观就不同了），仅 pointer-events 禁用交互
+      const SNAP_PROPS = ['display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'float', 'clear', 'box-sizing', 'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'border-top-style', 'border-top-color', 'border-right-width', 'border-right-style', 'border-right-color', 'border-bottom-width', 'border-bottom-style', 'border-bottom-color', 'border-left-width', 'border-left-style', 'border-left-color', 'border-radius', 'background-color', 'background-image', 'background-position', 'background-size', 'background-repeat', 'box-shadow', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-decoration-line', 'white-space', 'word-break', 'overflow-wrap', 'overflow', 'vertical-align', 'opacity', 'visibility', 'flex', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self', 'justify-content', 'gap', 'row-gap', 'column-gap', 'order', 'transform']
+      const realAll = [sectionsForClone, ...sectionsForClone.querySelectorAll('*')]
+      const cloneAll = [clone, ...clone.querySelectorAll('*')]
+      const pairCount = Math.min(realAll.length, cloneAll.length)
+      for (let i = 0; i < pairCount; i++) {
+        const realEl = realAll[i]
+        const cloneEl = cloneAll[i]
+        if (realEl == null || cloneEl == null) break
+        const rc = getComputedStyle(realEl)
+        for (const prop of SNAP_PROPS) (cloneEl as HTMLElement).style.setProperty(prop, rc.getPropertyValue(prop))
+      }
       clone.id = RAIL_HINT_ID
       clone.style.pointerEvents = 'none'
       clone.style.userSelect = 'none'
-      if (areaH > 0) clone.style.height = areaH + 'px'
-      clone.style.overflow = 'hidden'
-      clone.style.boxSizing = 'border-box'
     }
     rail.style.height = railH + 'px'
     rail.style.overflow = 'hidden'
