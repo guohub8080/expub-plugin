@@ -2261,11 +2261,33 @@ export function createSidePanel(): PanelRefs {
     // 到点直调对账（十二轮）：静默保持到期的那一拍立刻尝试收回，省掉对账
     // 循环最多 1s 的节拍延迟——弹窗在场/区空等门照旧拦着，不会误抢
     setTimeout(() => { reconcileConfigRail() }, holdMs + 60)
-    const hint = document.createElement('div')
-    hint.id = RAIL_HINT_ID
-    hint.textContent = '微信流程进行中，稍后自动恢复'
-    hint.style.cssText = 'padding:18px 0;text-align:center;color:#bbb;font-size:12px;'
-    rail.appendChild(hint)
+    // 抗闪烁 v2（2026-10-18 用户定则「DOM 必须搬到左边」→ C 思路不可行，改为
+    // 「视觉替身」）：软还原时真身必须回右侧原生位（微信流程按原生位查询），
+    // 左栏内容会空掉 → 用户看到内容跳走。这里把容器克隆一份留在栏里当替身：
+    // 剥掉所有 id/name/for（防与真身撞 id 干扰微信查询与我们自己的选择器）、
+    // 输入控件 disabled、pointer-events:none（纯视觉，不可交互），根 id 用
+    // RAIL_HINT_ID（软还原态既有判据不变）。真身搬回后由既有清场逻辑按
+    // RAIL_HINT_ID 移除替身
+    const sections = document.getElementById('article_setting_area')
+    if (sections != null) {
+      const clone = sections.cloneNode(true) as HTMLElement
+      for (const el of [clone, ...clone.querySelectorAll('*')]) {
+        el.removeAttribute('id')
+        el.removeAttribute('name')
+        el.removeAttribute('for')
+      }
+      for (const el of clone.querySelectorAll<HTMLInputElement>('input,textarea,select,button')) el.disabled = true
+      clone.id = RAIL_HINT_ID
+      clone.style.pointerEvents = 'none'
+      clone.style.userSelect = 'none'
+      rail.appendChild(clone)
+    } else {
+      const hint = document.createElement('div')
+      hint.id = RAIL_HINT_ID
+      hint.textContent = '微信流程进行中，稍后自动恢复'
+      hint.style.cssText = 'padding:18px 0;text-align:center;color:#bbb;font-size:12px;'
+      rail.appendChild(hint)
+    }
   }
   const toggleConfigRail = (on: boolean) => {
     const rail = document.getElementById(CONFIG_RAIL_ID)
