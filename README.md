@@ -44,7 +44,7 @@ ExPubGo 页面 postMessage ──► expubgo.content.ts ──► chrome.storage
 微信公众号编辑器 ◄── wechat.content.ts 侧栏面板「一键导入」┘
 ```
 
-- 探测与数据通道解耦：页面通过 `expubgo-plugin-hello` 探测扩展（回执携带协议版本与扩展版本），文章数据走 `expubgo-plugin-inject`
+- 探测与数据通道解耦：页面通过 `expub-plugin-hello` 探测扩展（回执携带协议版本与扩展版本），文章数据走 `expub-plugin-inject`
 - 微信侧正文写入优先走编辑器 JSAPI（`page-bridge.content.ts` 主世界桥接），不可用时回退 DOM 直写 + 代码锁
 - 图片防盗链由 background service worker 注册 `declarativeNetRequest` **会话规则**处理：仅对两个微信图床域名的图片请求生效、仅限白名单发起页，不拦截、不重定向、不读取任何请求内容
 

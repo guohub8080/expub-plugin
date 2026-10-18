@@ -16,10 +16,10 @@
 |---|---|
 | `wxt.config.ts` | WXT 配置，manifest 全量字段（`defineManifest`）。要点：i18n（`__MSG_extensionName__`/`__MSG_extensionDescription__` + `default_locale: "zh_CN"`，`_locales` 存在则 `default_locale` 必填，缺失整个扩展加载失败）；`minimum_chrome_version: 111`（`world: "MAIN"` 需要）；host_permissions 全量 `*://` 通配 scheme（杜绝 http/https 盲区——mmbiz 那次只写 https 导致 http 图链防盗链未绕过）；版本号在 `package.json` 与 `manifest.version` 两处，发版同步改 |
 | `entrypoints/background.ts` | service worker（`defineBackground`）三件职责：① DNR 会话规则给 mmbiz 两域补 Referer（注册后回读自证）；② `ensureNoReferrerRegistration` 持久注册 `public/no-referrer.js`；③ `webNavigation.onCommitted` 保险丝 + DNR onRuleMatchedDebug 命中日志（2s 节流）。透明性说明在文件头；DNR 的坑见 §5.3 |
-| `entrypoints/expubgo.content.ts` | ExPubGo 侧转发器（document_start）：no-referrer meta 注入 + `expubgo-plugin-inject` 收文写 storage + `expubgo-plugin-hello` 探测回执。细节见 §4 |
+| `entrypoints/expubgo.content.ts` | ExPubGo 侧转发器（document_start）：no-referrer meta 注入 + `expub-plugin-inject` 收文写 storage + `expub-plugin-hello` 探测回执。细节见 §4 |
 | `entrypoints/page-bridge.content.ts` | 主世界桥接层（`world: "MAIN"`、document_start）：唯一能直接访问 `window.__MP_Editor_JSAPI__` 的扩展代码；apiName 白名单（get_isready / get_content / set_content / change_cover），与隔离世界经 CustomEvent 通信（detail 为 JSON 字符串）；另承载方形封面探测通道（hook fetch/XHR 捕获 `cropimage?action=crop_multi` + 沿 `#js_cover_area` 只读遍历 `__vue__`）和 console 包装嗅探（批次弹窗/settle 信号/CONSOLE_TAP，见 §3.7）。主世界脚本没有扩展 API |
 | `entrypoints/wechat.content.ts` | 微信编辑器侧主入口（隔离世界、document_idle）：面板挂载、导入/保存流程编排、封面流程、清空编辑器。见 §3 |
-| `lib/messages.ts` | 消息协议单一事实源：ExPubGo shell 的 postMessage 协议（v3：v2 + 可选 `cover` 载荷 `{oriImgUrl, picCrop_235_1?, picCrop_1_1?}`，键名与 mp_editor_change_cover 参数一一对应原样透传。**外部协议**，ExPubGo 项目同源实现，改字段要两边同步并 bump protocolVersion）+ 主世界桥接 CustomEvent 协议（内部）+ 方形封面探测协议 + `PendingInject` 等共享类型 |
+| `lib/messages.ts` | 消息协议单一事实源：**外部协议（ExPubGo shell ⇄ 插件）的常量与载荷类型从 `@guohub8080/expub-tool/protocol` re-export**（v4：`expub-plugin-*`，消息名/版本/类型以 tool 为准，改字段两边同步并在 tool bump）+ 主世界桥接 CustomEvent 协议（内部）+ 方形封面探测协议 + `PendingInject` 等共享类型 |
 | `lib/referer-rules.ts` | DNR 规则数据单一事实源：`INITIATOR_ALLOWLIST`（本地 + guohub.top 全域 + 四大托管平台全域，给别的站开白名单往这加）+ `REFERER_RULES`（含全部坑的注释） |
 | `lib/wechat/editor.ts` | 编辑器交互原语：DOM 锚点（标题/正文/摘要，新版 ProseMirror + 旧版 UEditor 双兜底）/ 填充原语 / JSAPI 客户端（invokeMpEditorApi / editorJsapiReady，经 page-bridge 中转）/ 代码锁引擎（strictLock 三件套）/ 正文读写（writeBody / clearBody）/ getEditorHtml / triggerWechatSave / waitForStableDoc / logDebug。攻防背景在文件头 |
 | `lib/wechat/panel.ts` | 侧栏面板 + 界面优化 + 配置收纳全部 UI 与机具（本文件最大的模块，见 §3.1 / §3.5 / §3.6） |
@@ -196,8 +196,8 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 `entrypoints/expubgo.content.ts`（document_start）三件事：
 
 1. 先于一切子资源注入 `<meta name="referrer" content="no-referrer">`（ExPubGo 页面 index.html 零 referrer 声明——定则：DNR 的 set 盖不过页面自带 Referer，防盗链插件全责；页面自带 meta 则尊重不覆盖）。
-2. 监听 `expubgo-plugin-inject` postMessage，写 storage 后回执 ack。
-3. 监听 `expubgo-plugin-hello` 探测（回 hello-ack 带 `protocolVersion`/`extVersion`，与数据通道解耦）。
+2. 监听 `expub-plugin-inject` postMessage，写 storage 后回执 ack。
+3. 监听 `expub-plugin-hello` 探测（回 hello-ack 带 `protocolVersion`/`extVersion`，与数据通道解耦）。
 
 matches = localhost/127.0.0.1（`*://`）+ 四大托管平台（`*.github.io` / `*.pages.dev` / `*.vercel.app` / `*.netlify.app`）+ `file:///*`。**ExPubGo 侧 matches 必须 `allFrames: true`**——网络文章/fkg 渲染在跨域 iframe（独立文档），顶层注入管不到。
 
@@ -287,6 +287,6 @@ mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为�
   - 空值默认 `defaultTo(x, fallback)`，**禁止 `??`**；非空判断用 `isNotNil`（类型守卫）；主动赋空值用 `void 0`。
 - **路径别名**：`@lib/...` → `lib/`（wxt.config.ts 的 vite.resolve.alias）；`@/` 是 WXT 内置 srcDir 别名；禁止超过两层的相对路径。
 - 侧栏面板**全内联样式自绘**，不复用微信任何 class；主色微信绿 `#07c160`（面板激活 tab 用 blue800 #1565C0）。
-- **命名前缀统一 `expubgo-`**（内部标识符）：消息类型（`expubgo-plugin-inject` / `-ack` / `expubgo-plugin-hello` / `-ack`）、桥接事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（`[expubgo-helper]` / `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）——不要用 `expub-` 前缀。
-- **品牌名与内部标识符分离**：插件**品牌名 = ExPubPlugin**（注意大小写）——品牌展示面（locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案自称）一律用 ExPubPlugin；**内部标识符的 `expubgo-` 前缀永不同步改名**——消息协议是与 ExPubGo 外壳项目共享的外部契约（改名要两边同步 + bump protocolVersion），存储键改名会丢用户存量设置。文中的「ExPubGo」指 ExPubGo 产品本身（插件可搭配的对象）。商店素材 dev/store-assets 里的旧名截图未重渲，下次重制素材时一并更新。
+- **内部标识符命名前缀 `expubgo-`**：桥接事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（`[expubgo-helper]` / `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）、存储键——不要用 `expub-` 前缀。**外部协议消息名是例外：由 `@guohub8080/expub-tool/protocol` 提供（`expub-plugin-*`，v4），插件只 re-export，不手写。**
+- **品牌名与内部标识符分离**：插件**品牌名 = ExPubPlugin**（注意大小写）——品牌展示面（locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案自称）一律用 ExPubPlugin；**内部标识符的 `expubgo-` 前缀永不同步改名**——存储键改名会丢用户存量设置。**外部协议消息名以 tool 的 `expub-plugin-*` 为准**（两边同步版本）；文中的「ExPubGo」指 ExPubGo 产品本身（插件可搭配的对象）。商店素材 dev/store-assets 里的旧名截图未重渲，下次重制素材时一并更新。
 - DOM 锚点全是微信页面内部结构（类名/id），微信改版即失效——改选择器优先在真实页面用 CDP 验证。

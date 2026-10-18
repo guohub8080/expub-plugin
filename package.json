@@ -15,6 +15,7 @@
     "wxt": "^0.21.4"
   },
   "dependencies": {
+    "@guohub8080/expub-tool": "^0.3.0",
     "es-toolkit": "^1.52.0"
   }
 }

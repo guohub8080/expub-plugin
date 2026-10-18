@@ -1,67 +1,36 @@
 /**
- * lib/messages.ts —— 消息协议的单一事实源（类型 + 常量）。
+ * lib/messages.ts —— 插件消息词汇表。
  *
- * 这里承载三条通道：
- * 1. 与 expubgo 外壳的 postMessage 协议（**外部协议**：外壳构建「发送至插件」
- *    按钮并按此协议通信，改字段名/类型要两边同步并 bump protocolVersion）
+ * 1. 与 expubgo 外壳的 postMessage 协议（外部协议）单一事实源在
+ *    @guohub8080/expub-tool/protocol：消息名 / PROTOCOL_VERSION / 载荷类型
+ *    全部从 tool re-export，插件不再手抄一份（v4：expub-plugin-*）
  * 2. page-bridge.content.ts（主世界）与 wechat.content.ts（隔离世界）之间的
  *    CustomEvent 桥接协议 —— 本扩展内部使用（JSAPI 白名单转发）
  * 3. 方形封面预览探测（同为内部 CustomEvent，见文末）
  */
 
-// ── 1. expubgo 外壳 ⇄ 扩展（window.postMessage，同源） ──
+// ── 1. expubgo 外壳 ⇄ 扩展（window.postMessage，同源）：直接复用 tool 协议 ──
 
-export const PROTOCOL_VERSION = 3
+import {
+  PROTOCOL_VERSION,
+  MSG_PLUGIN_INJECT as MSG_INJECT,
+  MSG_PLUGIN_INJECT_ACK as MSG_INJECT_ACK,
+  MSG_PLUGIN_HELLO as MSG_HELLO,
+  MSG_PLUGIN_HELLO_ACK as MSG_HELLO_ACK,
+  type I_InjectCover as InjectCover,
+  type I_InjectPayload as InjectPayload,
+  type I_InjectMessage as InjectMessage,
+  type I_InjectAck as InjectAck,
+  type I_HelloAck as HelloAck,
+} from '@guohub8080/expub-tool/protocol'
 
-export const MSG_INJECT = 'expubgo-plugin-inject'
-export const MSG_INJECT_ACK = 'expubgo-plugin-inject-ack'
-export const MSG_HELLO = 'expubgo-plugin-hello'
-export const MSG_HELLO_ACK = 'expubgo-plugin-hello-ack'
+export { PROTOCOL_VERSION, MSG_INJECT, MSG_INJECT_ACK, MSG_HELLO, MSG_HELLO_ACK }
+export type { InjectCover, InjectPayload, InjectMessage, InjectAck, HelloAck }
 
-/** 外壳随载荷发来的封面信息（微信归一化裁剪模型）——键名与官方 JSAPI
- *  mp_editor_change_cover 的参数一一对应，插件侧原样透传即可；picCrop_* 缺失
- *  = 该比例按微信官方规则自动居中裁剪 */
-export interface InjectCover {
-  oriImgUrl: string
-  picCrop_235_1?: number[]
-  picCrop_1_1?: number[]
-}
-
-/** 外壳随 MSG_INJECT 发来的文章载荷 */
-export interface InjectPayload {
-  title?: string
-  subtitle?: string
-  html: string
-  articleId?: string
-  /** v3：封面信息（外壳配置了封面且校验通过时携带） */
-  cover?: InjectCover
-  timestamp?: number
-}
-
-export interface InjectMessage {
-  type: typeof MSG_INJECT
-  reqId: string | number
-  payload: InjectPayload
-}
-
-export interface InjectAck {
-  type: typeof MSG_INJECT_ACK
-  reqId: string | number
-  ok: boolean
-  error?: string
-}
-
+/** 探测请求形状（tool 侧无独立类型：hello 是 reqId 配对的极简消息） */
 export interface HelloMessage {
   type: typeof MSG_HELLO
   reqId: string | number
-}
-
-export interface HelloAck {
-  type: typeof MSG_HELLO_ACK
-  reqId: string | number
-  protocolVersion: number
-  /** 内容脚本实例已孤儿化（扩展重载后页面未刷新）时为 '' */
-  extVersion: string
 }
 
 /** 以 STORAGE_KEY_PENDING 为键暂存进 browser.storage.local 的数据 */

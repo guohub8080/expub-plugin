@@ -158,7 +158,7 @@ export default defineContentScript({
       return window.location.protocol === 'file:' && (e.origin === 'file://' || e.origin === 'null')
     }
 
-    // ── 数据通道：expubgo-plugin-inject ──
+    // ── 数据通道：expub-plugin-inject（消息名来自 expub-tool/protocol v4） ──
     window.addEventListener('message', (e: MessageEvent) => {
       if (!isSelfMessage(e)) return
       const data = e.data as { type?: string; reqId?: string | number; payload?: InjectPayload } | null
