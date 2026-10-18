@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # generate-notes 需要完整 tag 历史
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.23.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 构建依赖 @guohub8080/expub-tool（GitHub Packages 私有包）。
+      # 优先 PACKAGES_READ_TOKEN（classic PAT，read:packages）；没有时退回 GITHUB_TOKEN
+      #（需在 tool 包设置里给本仓库 Actions 读取权限，否则 401）。
+      - name: Auth GitHub Packages
+        run: |
+          echo "@guohub8080:registry=https://npm.pkg.github.com" >> ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" >> ~/.npmrc
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN || github.token }}
+
+      - name: Check tag matches package version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v${VERSION}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} 与 package.json version ${VERSION} 不一致"
+            exit 1
+          fi
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Pack ZIP
+        run: pnpm pack-zip
+
+      # Release 只挂 ZIP：WXT 产物名按 package name，这里改成 repo 名 expub-plugin-<版本>.zip
+      - name: Prepare release asset
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          SRC=$(find .output -maxdepth 1 -name "*-${VERSION}-chrome.zip" | head -n 1)
+          if [ -z "${SRC}" ]; then
+            echo "未找到 .output/*-${VERSION}-chrome.zip"
+            exit 1
+          fi
+          cp "${SRC}" ".output/expub-plugin-${VERSION}.zip"
+          ls -lh ".output/expub-plugin-${VERSION}.zip"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          ASSET=".output/expub-plugin-${VERSION}.zip"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${ASSET}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${ASSET}" --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

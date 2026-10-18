@@ -24,6 +24,10 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 3. 「加载已解压」选择 **`.output/chrome-mv3`** 目录
 4. 改代码后重新 `pnpm build` 并在扩展页点「重新加载」；开发期建议直接用 `pnpm dev`（见下），免去这两步
 
+### 方式三：GitHub Release ZIP
+
+打开 <https://github.com/guohub8080/expub-plugin/releases> 下载最新 `expub-plugin-<版本>.zip`，解压后在扩展页「加载已解压」选择解压目录。Release 只挂 ZIP，免登录下载。
+
 ## 使用
 
 **独立使用**：打开公众号图文编辑器（mp.weixin.qq.com），页面右侧出现 ExPubPlugin 面板——「手动导入」粘贴 HTML 点「导入并保存」，或到「界面优化」调整编辑器界面与宽度。
@@ -73,6 +77,14 @@ pnpm build                 # 编译到 .output/chrome-mv3
 pnpm pack-zip              # 编译 + 打商店 zip（.output/expubgo-browser-plugin-<版本>-chrome.zip）
 pnpm compile               # 仅类型检查（tsc --noEmit）
 ```
+
+## 发布（GitHub Releases）
+
+1. 同步 `package.json` 的 `version` 与 `wxt.config.ts` 的 `manifest.version`
+2. commit 后打 tag 并推送（人工）：`git tag v0.4.28 && git push origin v0.4.28`
+3. `.github/workflows/release.yml` 自动 `pnpm build` + `pnpm pack-zip`，把 `.output/expub-plugin-<版本>.zip` 挂到 GitHub Release（**只发 ZIP**）
+
+**前置**：构建依赖 `@guohub8080/expub-tool@^0.3.0`（GitHub Packages 私有包）。仓库 secret 配 `PACKAGES_READ_TOKEN`（classic PAT，`read:packages`）；tool 0.3.0 发布后更新并提交 `pnpm-lock.yaml`（workflow 用 `--frozen-lockfile`）。
 
 ### 应用商店描述
 
