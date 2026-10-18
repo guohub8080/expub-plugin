@@ -1,8 +1,11 @@
 /**
- * lib/wechat/panel.ts —— 侧栏面板的 UI（创建 / 反馈 / 快照刷新），由
- * entrypoints/wechat.content.ts 消费。
+ * lib/wechat/panel/createSidePanel.ts —— 面板本体的 UI（创建 / 快照刷新），由
+ * entrypoints/wechat.content.ts 消费（经 panel/index.ts 转口）。
  *
- * 从 wechat.content.ts 按功能拆出（2026-10-12）：本模块只管「面板长什么样、
+ * panel/ 拆分（2026-10-18，原单文件 panel.ts 3896 行）：refs 单例与导入钉住桥
+ * 在 ./refs，改写报告渲染在 ./report，操作反馈/快照刷新在 ./feedback；本文件
+ * 只剩 createSidePanel 巨函数（顶栏/配置收纳/可变宽度等子系统见体内分区）。
+ * 更早一次拆分（2026-10-12 自 wechat.content.ts）：本模块只管「面板长什么样、
  * 怎么随 pendingInject 刷新」，动作逻辑（导入/清空/获取源码/手动导入）在
  * 入口，编辑器交互在 editor.ts，封面数学在 cover.ts。
  *
@@ -36,95 +39,21 @@
  * 会戳出侧栏）。
  */
 import { browser } from 'wxt/browser'
-import { isNil, isNotNil, isString } from 'es-toolkit/predicate'
+import { isNil, isString } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import { debounce } from 'es-toolkit'
 import {
-  STORAGE_KEY_PENDING,
   RENDER_ERROR_EVENT,
   CONSOLE_PULL_EVENT,
   CONSOLE_PULL_RESULT_EVENT,
   BATCH_FLOW_EVENT,
   PREVIEW_URL_EVENT,
-  type PendingInject,
 } from '@lib/messages'
-import {
-  applyCropBackground,
-  combinedCoverCrops,
-  normalizeCrop,
-  probeImageAspect,
-  watchSquarePreview,
-} from '@lib/wechat/cover'
+import { watchSquarePreview } from '@lib/wechat/cover'
 import { logDebug, getEditorHtml, triggerWechatSave } from '@lib/wechat/editor'
-
-export const EXPUB_PANEL_ID = 'expubgo-side-panel'
-
-export interface PanelRefs {
-  panel: HTMLDivElement
-  /** 草稿箱 tab 的操作反馈（按钮行下方） */
-  status: HTMLDivElement
-  /** 小工具 tab 的操作反馈（获取源码/清空编辑器两按钮正下方——反馈跟
-   *  动作走，落到手动导入折叠区下面不合适，2026-10-12 用户定则） */
-  snapshotText: HTMLDivElement
-  titleText: HTMLDivElement
-  subtitleText: HTMLDivElement
-  btn: HTMLButtonElement
-  btnClear: HTMLButtonElement
-  btnGetSource: HTMLButtonElement
-  /** 草稿箱 tab 左下角的暗色「扔掉草稿」（常驻显示——曾按暂存有无联动
-   *  显隐，用户无暂存时看不到灰字以为没做，2026-10-12 定则：常驻） */
-  btnClearStash: HTMLButtonElement
-  /** 小工具 tab 手动导入粘贴框（textarea + 导入按钮，常驻折叠区内） */
-  manualInput: HTMLTextAreaElement
-  /** 导入并保存（唯一动作）：写正文 → 调微信「保存为草稿」→ 两阶段改写
-   *  报告**必做**（2026-10-13 用户定则：保存与 diff 都是必要环节，单按钮
-   *  全流程，不再分两个按钮） */
-  btnManualGo: HTMLButtonElement
-  /** 「导入日志」独立卡片（ActionPanel SectionHead 形态：标题 + 改写数
-   *  徽标 + SVG 箭头）：首次出报告才出现，标题行即折叠开关，体内是最近
-   *  一次的两阶段改写报告 */
-  diffLogCard: HTMLDivElement
-  diffLogBadge: HTMLSpanElement
-  /** 手动导入折叠区内的操作反馈（导入 / 导入并 diff 的进度与结果都落
-   *  这里——动作从哪发起反馈就在哪，落到上方通用反馈区会被折叠头隔断，
-   *  2026-10-13 用户定则） */
-  statusManual: HTMLDivElement
-  /** 改写报告阅读区：Markdown 渲染容器（标题/列表/表格摘要/行内 code），
-   *  原文经「复制」进剪贴板——面板里直接读渲染后的样子，2026-10-13 */
-  reportBox: HTMLDivElement
-  reportView: HTMLDivElement
-  bigShot: HTMLDivElement
-  smallShot: HTMLDivElement
-  bigEmpty: HTMLSpanElement
-  smallEmpty: HTMLSpanElement
-}
-
-/** 面板 refs 单例（storage 变化、动作流程、挂载逻辑共享同一实例） */
-let panelRefs: PanelRefs | null = null
-
-export function getPanelRefs(): PanelRefs | null {
-  return panelRefs
-}
-
-export function setPanelRefs(refs: PanelRefs | null) {
-  panelRefs = refs
-}
-
-/** 导入/保存流程前置：把配置容器送回原生位并钉住——微信保存管线对封面
- *  状态的读取按原生位做作用域查询，容器在挂栏（缩到左边）时封面不进草稿
- *  （2026-10-16 用户实锤「用插件导入时缩到左边封面没保存上」）。流程结束
- *  必须调 releaseNativeImportHold 释放；异常泄漏由 90s 上限兜底自愈 */
-export function holdNativeForImport(): void {
-  defaultTo(holdNativeForImportImpl, () => {})()
-}
-/** 释放导入钉住：保持砍短并直调对账，配置容器尽快收回挂栏 */
-export function releaseNativeImportHold(): void {
-  defaultTo(releaseNativeImportHoldImpl, () => {})()
-}
-// 模块级晚绑定桥：收纳机具活在 createSidePanel 闭包内，入口文件经这两个
-// 导出函数触发（impl 在面板创建时注入；面板未建时是安全 no-op）
-let holdNativeForImportImpl: (() => void) | null = null
-let releaseNativeImportHoldImpl: (() => void) | null = null
+import { EXPUB_PANEL_ID, bindNativeImportHoldImpls, type PanelRefs } from './refs'
+import { setFeedback } from './feedback'
+import { getLastDiffMd } from './report'
 
 export function createSidePanel(): PanelRefs {
   const panel = document.createElement('div')
@@ -1905,15 +1834,17 @@ export function createSidePanel(): PanelRefs {
   // 导入流程钉原生位桥注入（微信保存管线读封面状态按原生位作用域查询——
   // 挂栏位封面不进草稿，2026-10-16 用户实锤）：钉 90s 上限防泄漏；已是软
   // 还原态也要延长保持（unstowForNativeFlow 幂等早退，保持在外层先行拉满）
-  holdNativeForImportImpl = () => {
-    nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 90000)
-    unstowForNativeFlow('导入流程钉住原生位', 90000)
-  }
-  releaseNativeImportHoldImpl = () => {
-    logRail('导入流程结束，释放原生位钉住')
-    nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 200)
-    setTimeout(() => { reconcileConfigRail() }, 200)
-  }
+  bindNativeImportHoldImpls(
+    () => {
+      nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 90000)
+      unstowForNativeFlow('导入流程钉住原生位', 90000)
+    },
+    () => {
+      logRail('导入流程结束，释放原生位钉住')
+      nativeHoldUntil = Math.min(nativeHoldUntil, Date.now() + 200)
+      setTimeout(() => { reconcileConfigRail() }, 200)
+    },
+  )
   window.addEventListener('error', (ev) => {
     const line = new Date().toISOString().slice(11, 23) + ' [error] ' + String(ev.message).slice(0, 120)
     recentErrors.push(line)
@@ -3427,12 +3358,12 @@ export function createSidePanel(): PanelRefs {
     void (async () => {
       let ok = false
       try {
-        await navigator.clipboard.writeText(lastDiffMd)
+        await navigator.clipboard.writeText(getLastDiffMd())
         ok = true
       } catch { /* 焦点/权限不满足——走回退 */ }
       if (!ok) {
         const ta = document.createElement('textarea')
-        ta.value = lastDiffMd
+        ta.value = getLastDiffMd()
         ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;'
         document.body.appendChild(ta)
         ta.focus()
@@ -3671,226 +3602,4 @@ export function createSidePanel(): PanelRefs {
   panel.appendChild(importView)
   panel.appendChild(thirdView)
   return { panel, status, statusManual, reportBox, reportView, snapshotText, titleText, subtitleText, btn, btnClear, btnGetSource, btnClearStash, manualInput, btnManualGo, diffLogCard, diffLogBadge, bigShot, smallShot, bigEmpty, smallEmpty }
-}
-
-
-/** 最近一次报告原文（Markdown）——「复制」按钮用 */
-let lastDiffMd = ''
-
-/** 行内渲染：**加粗** 与 `code` 两态（textContent 赋值天然防注入） */
-function appendInline(host: HTMLElement, text: string): void {
-  const re = /(\*\*[^*]+\*\*)|(`[^`]+`)/g
-  let last = 0
-  for (const m of text.matchAll(re)) {
-    const idx = defaultTo(m.index, -1)
-    const token = defaultTo(m[0], '')
-    if (idx < 0 || token === '') continue
-    if (idx > last) host.appendChild(document.createTextNode(text.slice(last, idx)))
-    if (token.startsWith('**')) {
-      const b = document.createElement('strong')
-      b.textContent = token.slice(2, -2)
-      host.appendChild(b)
-    } else {
-      const code = document.createElement('code')
-      code.textContent = token.slice(1, -1)
-      code.style.cssText = 'font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:10px;background:#eef3f9;color:#1565C0;border-radius:3px;padding:0 3px;'
-      host.appendChild(code)
-    }
-    last = idx + token.length
-  }
-  if (last < text.length) host.appendChild(document.createTextNode(text.slice(last)))
-}
-
-/** 渲染自家报告的 Markdown 子集（标题/列表/引用/表格→非零摘要行/行内加
- *  粗与 code）——零依赖手写；语法子集由 save-diff.ts 的产出可控，不追求
- *  通用 Markdown */
-function renderReportMarkdown(host: HTMLDivElement, md: string): void {
-  host.textContent = ''
-  let tableBuf: string[][] = []
-  const flushTable = (): void => {
-    if (tableBuf.length === 0) return
-    const [header, ...dataRows] = tableBuf
-    for (const cells of dataRows) {
-      const row = document.createElement('div')
-      row.style.cssText = 'margin:2px 0;'
-      const label = document.createElement('strong')
-      label.textContent = `${defaultTo(cells[0], '')}：`
-      row.appendChild(label)
-      const chips: string[] = []
-      for (let i = 1; i < cells.length; i++) {
-        const value = defaultTo(cells[i], '0')
-        if (value !== '0') chips.push(`${defaultTo(header?.[i], '')} ${value}`)
-      }
-      const text = chips.length > 0 ? chips.join(' · ') : '无改写'
-      row.appendChild(document.createTextNode(text))
-      host.appendChild(row)
-    }
-    tableBuf = []
-  }
-  // fenced 代码块（```…```）：等宽、限高滚动——附码不吞视图
-  let inFence = false
-  let fenceBuf: string[] = []
-  const flushFence = (): void => {
-    if (fenceBuf.length === 0) return
-    const block = document.createElement('div')
-    block.textContent = fenceBuf.join('\n')
-    block.style.cssText = `
-      max-height:220px;overflow-y:auto;box-sizing:border-box;
-      margin:4px 0;padding:8px 10px;background:#f5f7fa;
-      border:1px solid #e3e8ee;border-radius:4px;
-      font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;
-      font-size:10px;line-height:1.5;color:#444;
-      white-space:pre-wrap;word-break:break-all;
-    `
-    host.appendChild(block)
-    fenceBuf = []
-  }
-  for (const raw of md.split('\n')) {
-    if (raw.startsWith('```')) {
-      if (inFence) { flushFence(); inFence = false }
-      else inFence = true
-      continue
-    }
-    if (inFence) { fenceBuf.push(raw); continue }
-    const line = raw.trimEnd()
-    if (line.startsWith('|')) {
-      const cells = line.split('|').slice(1, -1).map((c) => c.trim())
-      if (cells.every((c) => /^-{2,}$/.test(c))) continue // 表头分隔行
-      tableBuf.push(cells)
-      continue
-    }
-    flushTable()
-    if (line === '') continue
-    const mk = (text: string, css: string): void => {
-      const el = document.createElement('div')
-      el.style.cssText = css
-      appendInline(el, text)
-      host.appendChild(el)
-    }
-    // 编号事件行（有序列表）：悬挂缩进，序号顶格——AI/人引用「第 N 条」，
-    // 不再是一排单调的 •（2026-10-13）。注：曾因补丁重打残留新旧两条
-    // if/else 链，每行渲染两次（标题双现），已并回一条（2026-10-13）
-    if (/^\d+\. /.test(line)) mk(line, 'margin:3px 0;word-break:break-all;text-indent:-18px;padding-left:18px;')
-    else if (line.startsWith('### ')) mk(line.slice(4), 'font-size:11px;font-weight:600;margin:7px 0 2px;color:#333;border-left:2px solid #1565C0;padding-left:6px;')
-    else if (line.startsWith('## ')) mk(line.slice(3), 'font-size:12px;font-weight:700;margin:9px 0 3px;color:#333;')
-    else if (line.startsWith('# ')) mk(line.slice(2), 'font-size:13px;font-weight:700;margin:0 0 6px;color:#333;')
-    else if (line.startsWith('> ')) mk(line.slice(2), 'font-size:10px;color:#999;margin:2px 0;')
-    else if (line.startsWith('- ')) mk(`• ${line.slice(2)}`, 'margin:2px 0;word-break:break-all;color:#666;')
-    else mk(line, 'margin:2px 0;')
-  }
-  flushTable()
-  flushFence()
-}
-
-/** 复位导入日志卡：每次「导入并保存」开头调用——上个流程的残留日志
- *  会在中途失败时冒充本次结果（2026-10-13 用户实锤）。整卡隐藏、内容/
- *  徽标/复制缓存清空、折叠态复位 */
-export function resetDiffLog(refs: PanelRefs): void {
-  refs.diffLogCard.style.display = 'none'
-  refs.diffLogBadge.textContent = ''
-  refs.reportView.textContent = ''
-  lastDiffMd = ''
-  const body = refs.reportView.parentElement
-  if (body != null) body instanceof HTMLElement ? (body.style.display = 'none') : void 0
-  const chev = refs.diffLogCard.querySelector('span[style*="rotate"]')
-  if (chev instanceof HTMLElement) chev.style.transform = 'rotate(-90deg)'
-}
-
-/** 报告落卡：渲染 + 徽标 + 原文留存（「复制」用）——入口在报告生成后调用 */
-export function showDiffLog(refs: PanelRefs, markdown: string, totalChanged: number): void {
-  refs.diffLogCard.style.display = 'flex'
-  refs.diffLogBadge.textContent = `${totalChanged} 处改写`
-  lastDiffMd = markdown
-  renderReportMarkdown(refs.reportView, markdown)
-}
-
-/** 操作反馈统一写入口：有文案 = 与上方内容拉开 10px；清空 = 连 margin
- *  一起收掉——否则空的反馈区留着 margin，和面板 padding-bottom 叠成双倍底距 */
-export function setFeedback(status: HTMLDivElement, msg: string, color = '#1976D2', asHtml = false) {
-  if (asHtml) status.innerHTML = msg
-  else status.textContent = msg
-  status.style.color = color
-  // 空文案 display:none——flex gap 容器里零高子项仍占一个 gap 槽（实测
-  // 按钮距下方莫名多一截，2026-10-13）。间距由各 status 元素的静态
-  // margin 承担（gap 容器里的 statusManual 不加 margin，用户嫌 8+10 叠加太宽）
-  status.style.display = msg ? '' : 'none'
-}
-
-/** 切换按钮可用态：有暂存 = 微信绿可点；无 = 灰置 */
-export function setBtnEnabled(btn: HTMLButtonElement, enabled: boolean) {
-  btn.disabled = !enabled
-  if (enabled) {
-    btn.style.background = '#07c160'
-    btn.style.color = '#fff'
-    btn.style.cursor = 'pointer'
-  } else {
-    btn.style.background = '#e7e7eb'
-    btn.style.color = '#aaa'
-    btn.style.cursor = 'not-allowed'
-  }
-}
-
-/** 刷新快照（标题/副标题/封面）+ 导入按钮可用态 + 头部「清空」按钮显隐。
-    全部只依赖 storage 里的 pendingInject——快照在 expubgo 发送那一刻定格，
-    编辑器后续怎么改都与这里无关；操作反馈区（status）由各操作流程自管 */
-export async function refreshStatus(btn: HTMLButtonElement | null) {
-  const { pendingInject } = await browser.storage.local.get(STORAGE_KEY_PENDING) as { pendingInject?: PendingInject }
-  if (pendingInject) {
-    // 快照文字：标题（两行省略）+ 副标题（两行省略）——textContent 赋值天然防注入
-    if (panelRefs) {
-      panelRefs.titleText.textContent = defaultToStr(pendingInject.title)
-      panelRefs.subtitleText.textContent = defaultToStr(pendingInject.subtitle)
-      const hasText = defaultToStr(pendingInject.title) !== '' || defaultToStr(pendingInject.subtitle) !== ''
-      panelRefs.snapshotText.style.display = hasText ? 'flex' : 'none'
-    }
-    const age = Math.floor((Date.now() - pendingInject.timestamp) / 1000)
-    const ageStr = age < 60 ? `${age}秒前` : `${Math.floor(age / 60)}分钟前`
-    console.info(`[expubgo-panel] 暂存就绪：《${defaultToStr(pendingInject.title)}》· ${ageStr}前`)
-    // 封面快照：pendingInject.cover 的归一化坐标 + 原图本地渲染（与微信
-    // crop 几何一致；坐标缺失 = 官方默认居中）。无封面 = 居中灰字占位
-    if (panelRefs) {
-      const cover = pendingInject.cover
-      if (cover?.oriImgUrl) {
-        const bigCrop = normalizeCrop(cover.picCrop_235_1)
-        const smallCrop = normalizeCrop(cover.picCrop_1_1)
-        applyCropBackground(panelRefs.bigShot, cover.oriImgUrl, bigCrop)
-        applyCropBackground(panelRefs.smallShot, cover.oriImgUrl, smallCrop)
-        panelRefs.bigEmpty.style.display = 'none'
-        panelRefs.smallEmpty.style.display = 'none'
-        // 任一比例坐标缺失 + 组合图：快照与导入行为对齐（缺哪个补哪个，
-        // 已声明的尊重原值）——异步探测 AR 后渲染，防错位守卫：仅当面板
-        // 仍显示同一张图时才覆盖
-        if (!isNotNil(bigCrop) || !isNotNil(smallCrop)) {
-          const url = cover.oriImgUrl
-          void probeImageAspect(url).then((ar) => {
-            const combined = isNotNil(ar) ? combinedCoverCrops(ar) : null
-            if (!isNotNil(combined) || !panelRefs) return
-            if (!panelRefs.bigShot.style.backgroundImage.includes(url.slice(0, 60))) return
-            applyCropBackground(panelRefs.bigShot, url, isNotNil(bigCrop) ? bigCrop : combined.big)
-            applyCropBackground(panelRefs.smallShot, url, isNotNil(smallCrop) ? smallCrop : combined.small)
-          })
-        }
-      } else {
-        panelRefs.bigShot.style.backgroundImage = 'none'
-        panelRefs.smallShot.style.backgroundImage = 'none'
-        panelRefs.bigEmpty.style.display = ''
-        panelRefs.smallEmpty.style.display = ''
-      }
-    }
-    if (btn) setBtnEnabled(btn, true)
-  } else {
-    if (panelRefs) {
-      panelRefs.snapshotText.style.display = 'none'
-      panelRefs.bigShot.style.backgroundImage = 'none'
-      panelRefs.smallShot.style.backgroundImage = 'none'
-      panelRefs.bigEmpty.style.display = ''
-      panelRefs.smallEmpty.style.display = ''
-    }
-    if (btn) setBtnEnabled(btn, false)
-  }
-}
-
-/** 空串兜底（pendingInject 的可选字符串字段展示用） */
-function defaultToStr(value: string | undefined): string {
-  return value == null ? '' : value
 }
