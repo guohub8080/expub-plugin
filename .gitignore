@@ -45,6 +45,10 @@ desktop.ini
 # ---- AI 工具产物（本地，不入库）----
 .mimosa/
 .video_agent/
+# AI 浏览器自动化快照/录像产物（page-*.yml、element-*.png 等会整目录堆积）
+.playwright-mcp/
+# 预览二维码 dataURL 一次性取证文件（dev 排障遗留，可再生）
+preview-qr-dataurl.txt
 
 # ---- AI 约定文件（本地，不入库；想公开则删除对应行）----
 # AGENTS.md 已入库（项目主文档：定位/职责表/踩坑/设计哲学）；仅 CLAUDE.md 保持本地
