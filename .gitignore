@@ -10,6 +10,8 @@ dist/
 
 # ---- Dependencies（将来加工具链时兜底）----
 node_modules/
+# 本地联调：把 @guohub8080/expub-tool override 到 ../expub-tool（见 AGENTS §2.3）
+pnpm-workspace.yaml
 
 # ---- Logs ----
 *.log
