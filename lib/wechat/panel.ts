@@ -2039,6 +2039,8 @@ export function createSidePanel(): PanelRefs {
     sections.style.setProperty('border-bottom', 'none', 'important')
     // 软还原期的高度快照解除（框里又有真内容了）
     rail.style.removeProperty('min-height')
+    rail.style.removeProperty('height')
+    rail.style.removeProperty('overflow')
     if (import.meta.env.DEV) {
       logDebug('rail', '容器内块清单: ' + [...sections.children].map((b) => b.id || b.className.split(' ')[0] || b.tagName).join(' | ') + ' · 封面[' + coverSnapshot() + ']')
     }
@@ -2251,7 +2253,13 @@ export function createSidePanel(): PanelRefs {
     logRail(reason + ' → 软还原（框驻留）')
     lastNativeRestoreAt = Date.now()
     nativeHoldUntil = Date.now() + holdMs
-    rail.style.minHeight = Math.round(rail.getBoundingClientRect().height) + 'px'
+    // 锁高（2026-10-18 空隙根修）：克隆剥 id 后微信按 id 写的样式失配、内部
+    // 布局比真身高 55px——只设 min-height 时栏会被撑高，head 下出现一段空隙。
+    // 改为定高 + 裁切：栏高与还原前逐像素一致，视觉零变化
+    const railH = Math.round(rail.getBoundingClientRect().height)
+    const areaH = Math.round(document.getElementById('article_setting_area')?.getBoundingClientRect().height ?? 0)
+    rail.style.height = railH + 'px'
+    rail.style.overflow = 'hidden'
     restoreBlocksToNative(rail)
     configObserver?.disconnect()
     configObserver = null
@@ -2280,6 +2288,10 @@ export function createSidePanel(): PanelRefs {
       clone.id = RAIL_HINT_ID
       clone.style.pointerEvents = 'none'
       clone.style.userSelect = 'none'
+      // 高度锁死为真身实测高、超出裁掉（剥 id 后内部样式失配导致 657 vs 602）
+      if (areaH > 0) clone.style.height = areaH + 'px'
+      clone.style.overflow = 'hidden'
+      clone.style.boxSizing = 'border-box'
       rail.appendChild(clone)
     } else {
       const hint = document.createElement('div')
