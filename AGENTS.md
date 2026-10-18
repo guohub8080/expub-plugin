@@ -22,7 +22,7 @@
 | `lib/messages.ts` | 消息协议单一事实源：**外部协议（ExPubGo shell ⇄ 插件）的常量与载荷类型从 `@guohub8080/expub-tool/protocol` re-export**（v4：`expub-plugin-*`，消息名/版本/类型以 tool 为准，改字段两边同步并在 tool bump）+ 主世界桥接 CustomEvent 协议（内部）+ 方形封面探测协议 + `PendingInject` 等共享类型 |
 | `lib/referer-rules.ts` | DNR 规则数据单一事实源：`INITIATOR_ALLOWLIST`（本地 + guohub.top 全域 + 四大托管平台全域，给别的站开白名单往这加）+ `REFERER_RULES`（含全部坑的注释） |
 | `lib/wechat/editor.ts` | 编辑器交互原语：DOM 锚点（标题/正文/摘要，新版 ProseMirror + 旧版 UEditor 双兜底）/ 填充原语 / JSAPI 客户端（invokeMpEditorApi / editorJsapiReady，经 page-bridge 中转）/ 代码锁引擎（strictLock 三件套）/ 正文读写（writeBody / clearBody）/ getEditorHtml / triggerWechatSave / waitForStableDoc / logDebug。攻防背景在文件头 |
-| `lib/wechat/panel.ts` | 侧栏面板 + 界面优化 + 配置收纳全部 UI 与机具（本文件最大的模块，见 §3.1 / §3.5 / §3.6） |
+| `lib/wechat/panel/` | 侧栏面板 + 界面优化 + 配置收纳全部 UI 与机具（见 §3.1 / §3.5 / §3.6）。**2026-10-18 由单文件 panel.ts（3896 行）拆为文件夹**：`index.ts` 唯一转口（引用方 `@lib/wechat/panel` 零变化）、`refs.ts`（refs 单例 + EXPUB_PANEL_ID + 导入钉住晚绑定桥）、`createSidePanel.ts`（面板本体巨函数，顶栏/配置收纳/可变宽度子系统在体内——三子系统互相以闭包共享状态，外提需做依赖注入改造，未拆）、`report.ts`（两阶段改写报告渲染）、`feedback.ts`（操作反馈/快照刷新） |
 | `lib/wechat/cover.ts` | 封面数学与探测：normalizeCrop / applyCropBackground（微信归一化裁剪模型的校验与同款几何本地渲染）、probeImageAspect / combinedCoverCrops（组合图 AR≈3.35 智能默认）+ 方图预览卡（crop-hook 真图 → Vue 坐标还原 → 大图近似三层降级） |
 | `lib/wechat/save-diff.ts` | 改写 diff 纯逻辑：DOM 级对比 + Markdown 报告，`twoStageDiffReport` 两阶段（导入期 + 保存期）。算法要点见 §3.3 |
 | `public/` | 原样拷贝进产物根：`_locales/`（zh_CN/en 文案，商店语言识别源）、`icons/`（16/32/48/128 PNG）、`no-referrer.js`（no-referrer meta 持久注册版，删它防盗链少一层，见 §5.3） |
