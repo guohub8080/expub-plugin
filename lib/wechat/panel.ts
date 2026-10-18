@@ -143,6 +143,29 @@ export function createSidePanel(): PanelRefs {
   panel.style.fontSize = '12px'
   panel.style.color = '#333'
 
+  // ── dev 高度采样（2026-10-18 用户要求取证「配置栏高度一直闪」）──
+  // 每 50ms 采样 rail 高度/替身在场/内联 height，任一变化记一行：
+  // [ExPubPlugin-Dev][..][高度] rail h=… 替身=… styleH=…
+  if (import.meta.env.DEV) {
+    let lastKey = ''
+    window.setInterval(() => {
+      const rail = document.getElementById('expubgo-config-rail')
+      if (rail == null) {
+        if (lastKey !== 'none') { lastKey = 'none'; logDebug('高度', 'rail 不在场') }
+        return
+      }
+      const h = Math.round(rail.getBoundingClientRect().height)
+      const clone = document.getElementById('expubgo-config-rail-hint')
+      const area = document.getElementById('article_setting_area')
+      const inRail = area != null && rail.contains(area)
+      const key = h + '|' + (clone != null ? 'C' : '-') + '|' + (inRail ? 'R' : 'N') + '|' + (rail.style.height || '-')
+      if (key !== lastKey) {
+        lastKey = key
+        logDebug('高度', 'rail h=' + h + ' 替身=' + (clone != null ? '在' : '无') + ' 真身=' + (inRail ? '栏内' : '栏外') + ' styleH=' + (rail.style.height || '无'))
+      }
+    }, 50)
+  }
+
   // ── 头部 = tab 栏（胶囊形态）──
   // logo + 两个 tab（右上无按钮——「清空」迁至草稿箱 tab 左下角）。激活 tab = blue800 胶囊 + 加粗白字
   //（绿底像按钮 → 深字+深下划线不够醒目 → 蓝胶囊定稿，2026-10-12 用户
