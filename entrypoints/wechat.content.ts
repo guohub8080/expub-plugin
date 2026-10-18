@@ -92,9 +92,11 @@ export default defineContentScript({
 
       // 候选控件：class 线索（js_del_cover 等未见实证，防御性枚举）+ 精确文案匹配
       const byText = [...coverArea.querySelectorAll<HTMLElement>('a, button, span, div')]
-        .find(el => /删除封面|移除封面|清除封面/.test((el.textContent ?? '').replace(/\s+/g, '')))
-      const del = byText
-        ?? coverArea.querySelector<HTMLElement>('.js_del_cover, .js_delCover, .js_delete_cover, .js_remove_cover')
+        .find(el => /删除封面|移除封面|清除封面/.test(defaultTo(el.textContent, '').replace(/\s+/g, '')))
+      const del = defaultTo(
+        byText,
+        coverArea.querySelector<HTMLElement>('.js_del_cover, .js_delCover, .js_delete_cover, .js_remove_cover'),
+      )
       // 埋点（2026-10-16 用户清空封面排障）：命中路径（文案 vs class）、控件
       // 身份与可见性、封面区所在容器（原生位/挂栏）——失败时每一步有迹可循
       logDebug('clear', '封面移除: 候选=' + (byText != null ? '文案匹配' : 'class 枚举')
@@ -113,7 +115,7 @@ export default defineContentScript({
         const confirmBtn = [...document.querySelectorAll<HTMLElement>(
           '.weui-desktop-dialog__wrapper .weui-desktop-btn_primary, .weui-desktop-dialog .weui-desktop-btn_primary',
         )].filter(el => el.offsetParent !== null).pop()
-        logDebug('clear', '确认按钮=' + (confirmBtn != null ? '命中<' + confirmBtn.tagName.toLowerCase() + '> label=' + String(confirmBtn.textContent ?? '').trim() : '未找到'))
+        logDebug('clear', '确认按钮=' + (confirmBtn != null ? '命中<' + confirmBtn.tagName.toLowerCase() + '> label=' + String(defaultTo(confirmBtn.textContent, '')).trim() : '未找到'))
         confirmBtn?.click()
         await delay(600)
       }
@@ -386,7 +388,7 @@ export default defineContentScript({
         // 1. 写入正文（JSAPI 被拒如实记录——DOM 回退绕过导入门禁）
         const wOutcome = await writeBody(sourceHtml)
         flowNotes.push(`write route=${wOutcome.route}${wOutcome.jsapiError != null ? ` warn=jsapi_rejected msg="${wOutcome.jsapiError}"` : ''}`)
-        logTs('manual', '1/5 写入完成', wOutcome.route, wOutcome.jsapiError ?? '')
+        logTs('manual', '1/5 写入完成', wOutcome.route, defaultTo(wOutcome.jsapiError, ''))
         const rejectNote = wOutcome.jsapiError != null ? `；⚠ 接口曾被拒（${wOutcome.jsapiError}），已走 DOM 回退` : ''
         if (wOutcome.jsapiError != null) {
           setFeedback(status, `⚠ 微信导入接口拒绝：${wOutcome.jsapiError}——已走 DOM 直写回退`, '#B26A00')
@@ -546,14 +548,14 @@ export default defineContentScript({
       // 宽度对齐侧栏原生卡片（实测坑：all:unset 后的块级面板默认占满容器
       // 宽，比卡片宽一圈、戳出侧栏挡住相邻区域）——读「新建内容」卡片的
       // 实际宽度跟随；读不到时退回保守固定值
-      const siblingCard = sideList.querySelector('#add_appmsg_container') ?? sideList.firstElementChild
+      const siblingCard = defaultTo(sideList.querySelector('#add_appmsg_container'), sideList.firstElementChild)
       const cardWidth = siblingCard ? Math.round(siblingCard.getBoundingClientRect().width) : 0
       refs.panel.style.width = `${cardWidth > 0 ? cardWidth : 216}px`
       refs.panel.style.maxWidth = '100%'
       // 插入锚点：remain_modify_count（历史区上方的间隔条）之前；找不到就
       // 追加到侧栏末尾。埋点（2026-10-17 删除文章排障）：重挂时刻的插入
       // 模式与落点——列表重排后面板被冲掉重插，位置漂移的第一现场
-      const anchor = sideList.querySelector('.remain_modify_count') ?? sideList.querySelector('#js_editor_history_bar')?.parentElement
+      const anchor = defaultTo(sideList.querySelector('.remain_modify_count'), sideList.querySelector('#js_editor_history_bar')?.parentElement)
       if (anchor && anchor.parentElement === sideList) {
         sideList.insertBefore(refs.panel, anchor)
       } else {

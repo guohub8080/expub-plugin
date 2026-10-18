@@ -20,7 +20,7 @@
  * - 编辑器分片异步初始化 → 操作前 waitForStableDoc
  */
 import { delay } from 'es-toolkit'
-import { isString } from 'es-toolkit/predicate'
+import { isPlainObject, isString } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import {
   MP_INVOKE_EVENT,
@@ -51,8 +51,8 @@ export function setNativeValue(el: HTMLTextAreaElement | HTMLInputElement, value
 /** 标题编辑器：新版 = 标题 ProseMirror；旧版 = #title textarea */
 export function findTitleEditor(): HTMLElement | null {
   const pm = [...document.querySelectorAll<HTMLElement>('.ProseMirror[contenteditable="true"]')]
-    .find(el => (el.dataset.placeholder ?? '').includes('标题'))
-  return pm ?? document.querySelector<HTMLElement>('#title')
+    .find(el => defaultTo(el.dataset.placeholder, '').includes('标题'))
+  return defaultTo(pm, document.querySelector<HTMLElement>('#title'))
 }
 
 /** 正文编辑器：CDP 验证过的锚点 = 正文 ProseMirror（无 data-placeholder，
@@ -65,12 +65,18 @@ export function findBodyEditor(): HTMLElement | null {
   const candidates = [...document.querySelectorAll<HTMLElement>('[contenteditable="true"]')]
     .filter(el => el !== title && el.offsetParent !== null)
   if (candidates.length === 0) return null
-  return candidates.sort((a, b) => (b.textContent ?? '').length - (a.textContent ?? '').length)[0] ?? null
+  return defaultTo(
+    candidates.sort((a, b) => defaultTo(b.textContent, '').length - defaultTo(a.textContent, '').length)[0],
+    null,
+  )
 }
 
 /** 摘要输入框：新版 = #js_description；旧版 = #digest */
 export function findDigestEditor(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('#js_description') ?? document.querySelector<HTMLElement>('#digest')
+  return defaultTo(
+    document.querySelector<HTMLElement>('#js_description'),
+    document.querySelector<HTMLElement>('#digest'),
+  )
 }
 
 /** 摘要可能藏在折叠区里：找不到输入框时点一下「摘要」标签展开 */
@@ -198,7 +204,7 @@ const LOCK_MAX_WRITES = 20    // 熔断：武装期间累计重写超限即停�
  * - 内容目标（导入）：当前 HTML 包含 canonical 的签名切片、或长度接近即满足
  */
 function lockSatisfied(currentHtml: string): boolean {
-  const c = strictLock.canonicalHtml ?? ''
+  const c = defaultTo(strictLock.canonicalHtml, '')
   if (currentHtml === c) return true
   const textLen = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s|\u00a0|<br\/?>/gi, '').length
   if (textLen(c) === 0) {
@@ -372,11 +378,11 @@ export async function getEditorHtml(): Promise<string> {
   logDebug('read', 'editorJsapiReady =', ready)
   if (ready) {
     const result = await invokeMpEditorApi('mp_editor_get_content', {}, 8000)
-    logDebug('read', 'get_content ok =', result.ok, 'value =', isString(result.value) ? `str(${result.value.length})` : JSON.stringify(result.value ?? '').slice(0, 80))
+    logDebug('read', 'get_content ok =', result.ok, 'value =', isString(result.value) ? `str(${result.value.length})` : JSON.stringify(defaultTo(result.value, '')).slice(0, 80))
     if (result.ok) {
       const value = result.value
       if (isString(value)) return value
-      if (value != null && typeof value === 'object') {
+      if (isPlainObject(value)) {
         const obj = value as Record<string, unknown>
         const candidate = defaultTo(obj.content, obj.html)
         if (isString(candidate)) return candidate
@@ -427,7 +433,7 @@ export interface SaveTriggerResult {
  *  用户实锤微信报「正文不得超过xxx字」插件没记录），与点击前已存在的
  *  提示集比对只认新出现的。 */
 export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string): Promise<SaveTriggerResult> {
-  const labelOf = (el: Element): string => String(el.textContent ?? '').replace(/\s+/g, '')
+  const labelOf = (el: Element): string => String(defaultTo(el.textContent, '')).replace(/\s+/g, '')
   const isVisible = (el: Element): boolean => (el as HTMLElement).offsetParent !== null
   const scanToasts = (): string[] => {
     const nodes = document.querySelectorAll<HTMLElement>(
@@ -436,7 +442,7 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
     const seen = new Set<string>()
     return [...nodes]
       .filter(isVisible)
-      .map((el) => (el.textContent ?? '').trim().slice(0, 300))
+      .map((el) => defaultTo(el.textContent, '').trim().slice(0, 300))
       .filter((t) => t.length >= 2 && t.length <= 300 && !seen.has(t) && seen.add(t) === undefined)
   }
   const existed = new Set(scanToasts())
@@ -493,8 +499,10 @@ export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string
       logDebug('save', '提示原文：', fresh)
     }
     // 主判定取第一条匹配的（成功/拒绝），不匹配的留在 notes
-    const primary = freshList.find((t) => /成功|已保存/.test(t))
-      ?? freshList.find((t) => /失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|太长|过长|过多|敏感|违规/.test(t))
+    const primary = defaultTo(
+      freshList.find((t) => /成功|已保存/.test(t)),
+      freshList.find((t) => /失败|不得|超过|超限|不能|请先|请输入|错误|限制|太大|太长|过长|过多|敏感|违规/.test(t)),
+    )
     if (primary != null && primary === freshList[0]) {
       await delay(800) // 提示出现后留时间让保存管线收尾
       if (/成功|已保存/.test(primary)) return { outcome: 'saved', toast: primary, notes: allNotes }

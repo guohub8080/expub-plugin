@@ -612,7 +612,7 @@ export function createSidePanel(): PanelRefs {
   const nativeActionBtn = (sel: string): HTMLElement | null => {
     const wrap = document.querySelector<HTMLElement>(sel)
     if (wrap == null) return null
-    return wrap.querySelector<HTMLElement>('button') ?? wrap
+    return defaultTo(wrap.querySelector<HTMLElement>('button'), wrap)
   }
   // 图标态随原生真钮同步：真钮壳 display:none（微信状态机会换钮/藏钮）→ 图标
   // 整个隐藏；内层 button disabled → 图标置灰；文案（send_wording）→ tooltip
@@ -1239,7 +1239,7 @@ export function createSidePanel(): PanelRefs {
     const whereOf = (el: Element | null): string => {
       const hit = el?.closest(FORMAT_DIAG_BTNS)
       if (hit == null) return ''
-      const key = (String(hit.className).match(/edui-for-([\w-]+)/) || [])[1] ?? '?'
+      const key = defaultTo((String(hit.className).match(/edui-for-([\w-]+)/) || [])[1], '?')
       const kind = hit.classList.contains('edui-popup') ? '弹层' : hit.classList.contains('edui-combox') ? 'combox钮' : hit.classList.contains('edui-splitbutton') ? 'split钮' : '钮'
       return key + '(' + kind + ')'
     }
@@ -1255,7 +1255,7 @@ export function createSidePanel(): PanelRefs {
       formatDiagCleanups.push(() => document.removeEventListener(type, h, true))
     }
     for (const el of document.querySelectorAll<HTMLElement>(FORMAT_DIAG_BTNS)) {
-      const key = (String(el.className).match(/edui-for-([\w-]+)/) || [])[1] ?? '?'
+      const key = defaultTo((String(el.className).match(/edui-for-([\w-]+)/) || [])[1], '?')
       const kind = el.classList.contains('edui-popup') ? '弹层' : '钮'
       const obs = new MutationObserver(() => {
         // 带 rect + 子项数（2026-10-17 第二轮取证）：区分「开了但位置飞了」
@@ -2279,7 +2279,7 @@ export function createSidePanel(): PanelRefs {
     // 锁高（2026-10-18 空隙根修）：克隆剥 id 后按 id 写的样式失配、内部布局
     // 会变；只设 min-height 时栏被撑高（head 下出现空隙）。定高 + 裁切
     const railH = Math.round(rail.getBoundingClientRect().height)
-    const areaH = Math.round(document.getElementById('article_setting_area')?.getBoundingClientRect().height ?? 0)
+    const areaH = Math.round(defaultTo(document.getElementById('article_setting_area')?.getBoundingClientRect().height, 0))
     // 克隆必须在 restoreBlocksToNative **之前**拍（2026-10-18 闪烁根修实锤）：
     // restore 会撤掉挂栏专用内联样式（封面并排/定宽/间距），后拍得到的替身是
     // 原生外观——每轮切换「栏内真身 ↔ 原生替身」外观不同 = 用户看到的闪烁。
@@ -2442,7 +2442,7 @@ export function createSidePanel(): PanelRefs {
       bottom?.style.removeProperty(prop)
     }
     // 内层链的重置一并撤（fixed 居中时写过）
-    for (const inner of [...(bottom?.querySelectorAll<HTMLElement>('#js_button_area, .js_bot_bar, .tool_bar') ?? [])]) {
+    for (const inner of [...(defaultTo(bottom?.querySelectorAll<HTMLElement>('#js_button_area, .js_bot_bar, .tool_bar'), []))]) {
       for (const prop of ['width', 'margin-left', 'margin-right', 'left', 'right']) inner.style.removeProperty(prop)
     }
   }
@@ -2566,7 +2566,7 @@ export function createSidePanel(): PanelRefs {
     let applying = false
     readMoreLock = new MutationObserver(() => {
       if (applying) return
-      const attr = host.getAttribute('style') ?? ''
+      const attr = defaultTo(host.getAttribute('style'), '')
       if (attr.includes('display: none') || attr.includes('display:none')) {
         releaseReadMorePanel()
         return
@@ -2673,7 +2673,7 @@ export function createSidePanel(): PanelRefs {
       const fresh = [...now].filter((el) => !before.has(el))
         .filter((el) => readMoreCaught == null || (!readMoreCaught.contains(el) && !el.contains(readMoreCaught)))
         .map((el) => {
-          const txt = el.textContent ?? ''
+          const txt = defaultTo(el.textContent, '')
           // 打分：设置族 popover 类名 > 文字特征——行推广后（十一轮）弹层可能
           // 是平台推荐等无「链接」字样的，族类名 popover_article_setting* 是
           // 最稳的信号
@@ -2728,7 +2728,7 @@ export function createSidePanel(): PanelRefs {
   const railReadMoreProbe = (reason: string) => {
     if (!import.meta.env.DEV) return
     const rows = [...document.querySelectorAll<HTMLElement>('.setting-group__checkbox-item')]
-      .filter((r) => (r.textContent ?? '').includes('原文链接'))
+      .filter((r) => defaultTo(r.textContent, '').includes('原文链接'))
     if (rows.length === 0) { logRail('原文链接[' + reason + '] 行未找到'); return }
     const row = rows[0]
     if (isNil(row)) return
@@ -2876,7 +2876,7 @@ export function createSidePanel(): PanelRefs {
     }
     // 还原目标留痕（dev）：下次「框漂移」类问题，点的什么一眼可辨
     if (import.meta.env.DEV) {
-      logRail('默认面还原 · 点击=' + target.tagName + '.' + [...target.classList].slice(0, 2).join('.') + '「' + (target.textContent ?? '').trim().slice(0, 12) + '」' + dialogCensus())
+      logRail('默认面还原 · 点击=' + target.tagName + '.' + [...target.classList].slice(0, 2).join('.') + '「' + defaultTo(target.textContent, '').trim().slice(0, 12) + '」' + dialogCensus())
     }
     unstowForNativeFlow('原生流程前整体还原（默认面）')
   }, true)

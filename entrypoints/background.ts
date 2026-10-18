@@ -121,7 +121,7 @@ export default defineBackground(async () => {
       injectImmediately: true,
       func: ensureNoReferrerMetaInPage,
     }).catch((err) => {
-      console.warn(`[expubgo-helper] 保险丝注入失败（${details.url.slice(0, 60)}）：`, err?.message ?? err)
+      console.warn(`[expubgo-helper] 保险丝注入失败（${details.url.slice(0, 60)}）：`, defaultTo(err?.message, err))
     })
   })
 

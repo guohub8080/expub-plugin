@@ -90,7 +90,7 @@ const clip = (value: string, max = 120): string =>
 /** 元素的可读描述：tag + #id / .首个class，便于报告里定位 */
 function describe(el: Element): string {
   const id = el.getAttribute('id')
-  const cls = (el.getAttribute('class') ?? '').trim().split(/\s+/)[0]
+  const cls = defaultTo(el.getAttribute('class'), '').trim().split(/\s+/)[0]
   return `${el.tagName.toLowerCase()}${id != null ? `#${id}` : ''}${cls != null && cls !== '' ? `.${cls}` : ''}`
 }
 
@@ -150,7 +150,7 @@ function attrOverlapScore(a: Element, b: Element): number {
 function findMovedMatch(node: ChildNode, candidates: ChildNode[], claimed: Set<ChildNode>): ChildNode | null {
   const isText = node.nodeType === 3
   const nodeSig = subtreeSig(node)
-  const nodeText = isText ? normText((node as Text).data) : normText((node as Element).textContent ?? '')
+  const nodeText = isText ? normText((node as Text).data) : normText(defaultTo((node as Element).textContent, ''))
   let best: ChildNode | null = null
   let bestScore = 0
   for (const cand of candidates) {
@@ -167,7 +167,7 @@ function findMovedMatch(node: ChildNode, candidates: ChildNode[], claimed: Set<C
     // 移动检测全体失灵，2026-10-13 SVG 提取载荷插桩实锤）
     if (c.tagName.toLowerCase() !== el.tagName.toLowerCase()) continue
     if (subtreeSig(c) === nodeSig) return c
-    if (nodeText !== '' && normText(c.textContent ?? '') === nodeText) return cand
+    if (nodeText !== '' && normText(defaultTo(c.textContent, '')) === nodeText) return cand
     // 无文本元素（img/svg 形状/空壳包装）：按属性重合度评分配最高分且
     // ≥1 的候选——几何属性（x/y/width/height）天然区分形状。裸同标签
     // 兜底会连环毒化（实测：t37 空壳 inner g 配走 t38 提取组 → g38 配
@@ -377,7 +377,7 @@ function walkPair(baseNode: ChildNode, postNode: ChildNode, path: string, events
     if (node.nodeType === 3) return `#text[${idx}]("${clip(normText((node as Text).data), 14)}")`
     const el = node as Element
     const tag = el.tagName.toLowerCase()
-    const text = clip(normText(el.textContent ?? ''), 14)
+    const text = clip(normText(defaultTo(el.textContent, '')), 14)
     return text !== '' ? `${tag}[${idx}]("${text}")` : `${tag}[${idx}]`
   }
   const betweenOf = (kids: ChildNode[], index: number): string => {

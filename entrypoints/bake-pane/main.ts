@@ -67,6 +67,7 @@
  *   元素全部自然排除。顺带修复：whitelist 全量烤出的「max-width: none」
  *   默认值噪音会挡掉满宽分支的 max-width 保底（hasMaxWidth 只认真值）。
  */
+import { isNil, isNotNil, isPlainObject } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 
 // ── chrome.devtools 最小环境类型（本页跑在 DevTools 上下文）──
@@ -1111,7 +1112,7 @@ function render() {
     // 作参数注入（编译后参数原样保留）
     const expression = `(${bakeInPage.toString()}).call(null, ${JSON.stringify(mode)}, ${JSON.stringify(WHITELIST_PROPS)}, ${materialize}, ${fluid}, ${keepClass}, (${buildRuleMatcher.toString()})(document), ${collectRuleCss.toString()})`
     chrome.devtools.inspectedWindow.eval(expression, async (result, error) => {
-      if (error != null || result == null || typeof result !== 'object') {
+      if (isNotNil(error) || isNil(result) || !isPlainObject(result)) {
         hint.textContent = `执行失败：${defaultTo(error?.value, '未知错误')}`
         return
       }

@@ -262,7 +262,7 @@ export default defineContentScript({
       for (const node of nodes) {
         const vm = (node as Element & { __vue__?: unknown }).__vue__
         if (vm == null) continue
-        collect((vm as { $data?: unknown }).$data ?? vm, 0)
+        collect(defaultTo((vm as { $data?: unknown }).$data, vm), 0)
         if (matches.length >= 3) break
       }
       return matches
