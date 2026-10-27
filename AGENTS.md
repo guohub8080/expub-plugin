@@ -28,7 +28,7 @@
 | `public/` | 原样拷贝进产物根：`_locales/`（zh_CN/en 文案，商店语言识别源）、`icons/`（16/32/48/128 PNG）、`no-referrer.js`（no-referrer meta 持久注册版，删它防盗链少一层，见 §5.3） |
 | `dev/` | 开发工具，不打包：`icon.svg` 矢量源、`render-icon.html` 图标栅格化（输出到 `public/icons/`）、`store-assets/` 商店素材（见其目录 README；promo-tile 手工维护勿重渲） |
 
-仓库结构（WXT 布局）：`entrypoints/` 四入口；`lib/` 共享模块（`@/lib/...`，WXT 内置 `@` → 源码根；另有 `@lib/...` → `lib/`，wxt.config.ts 的 vite.resolve.alias）；`.output/`（已 gitignore：`chrome-mv3` 生产、`chrome-mv3-dev` 开发、`expubgo-browser-plugin-<版本>-chrome.zip` 商店包）。
+仓库结构（WXT 布局）：`entrypoints/` 四入口；`lib/` 共享模块（`@/lib/...`，WXT 内置 `@` → 源码根；另有 `@lib/...` → `lib/`，wxt.config.ts 的 vite.resolve.alias）；`.output/`（已 gitignore：`chrome-mv3` 生产、`chrome-mv3-dev` 开发、`expub-plugin-<版本>-chrome.zip` 商店包）。
 
 ### 2.2 世界隔离铁律（贯穿所有模块）
 
@@ -292,6 +292,6 @@ mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为�
   - 空值默认 `defaultTo(x, fallback)`，**禁止 `??`**；非空判断用 `isNotNil`（类型守卫）；主动赋空值用 `void 0`。
 - **路径别名**：`@lib/...` → `lib/`（wxt.config.ts 的 vite.resolve.alias）；`@/` 是 WXT 内置 srcDir 别名；禁止超过两层的相对路径。
 - 侧栏面板**全内联样式自绘**，不复用微信任何 class；主色微信绿 `#07c160`（面板激活 tab 用 blue800 #1565C0）。
-- **内部标识符命名前缀 `expubgo-`**：桥接事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（`[expubgo-helper]` / `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）、存储键——不要用 `expub-` 前缀。**外部协议消息名是例外：由 `@guohub8080/expub-tool/protocol` 提供（`expub-plugin-*`，v4），插件只 re-export，不手写。**
-- **品牌名与内部标识符分离**：插件**品牌名 = ExPubPlugin**（注意大小写）——品牌展示面（locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案自称）一律用 ExPubPlugin；**内部标识符的 `expubgo-` 前缀永不同步改名**——存储键改名会丢用户存量设置。**外部协议消息名以 tool 的 `expub-plugin-*` 为准**（两边同步版本）；文中的「ExPubGo」指 ExPubGo 产品本身（插件可搭配的对象）。商店素材 dev/store-assets 里的旧名截图未重渲，下次重制素材时一并更新。
+- **内部标识符命名前缀 `expubgo-`（遗留，待终裁）**：桥接事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（`[expubgo-helper]` / `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）、存储键——不要用 `expub-` 前缀。**外部协议消息名是例外：由 `@guohub8080/expub-tool/protocol` 提供（`expub-plugin-*`，v4），插件只 re-export，不手写。** 2026-10-27 命名法定为「仅 expub-plugin / ExPubPlugin 两个拼写」后，`expubgo-` 严格说属「其他」——但改名涉及 storage 键迁移（不迁移即丢用户存量设置）与新前缀形式待定（`expub-plugin-` 与外部协议消息家族撞形），**终裁前维持现状不动**。
+- **命名法与品牌（2026-10-27 用户定则）**：全项目**只允许两个拼写**——`expub-plugin`（kebab：Git 仓库名、本地文件夹名、package.json name、商店 zip 名，与远程仓 github.com/guohub8080/expub-plugin 一致）与 `ExPubPlugin`（驼峰：品牌展示面——locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案自称），两者视为同名，**其他拼写一律不允许**。**外部协议消息名以 tool 的 `expub-plugin-*` 为准**（两边同步版本）；文中的「ExPubGo」指 ExPubGo 产品本身（插件可搭配的对象），不参与本命名法。商店素材 dev/store-assets 里的旧名截图未重渲，下次重制素材时一并更新。
 - DOM 锚点全是微信页面内部结构（类名/id），微信改版即失效——改选择器优先在真实页面用 CDP 验证。

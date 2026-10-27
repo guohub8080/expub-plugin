@@ -74,7 +74,7 @@ ExPubGo 页面 postMessage ──► expubgo.content.ts ──► chrome.storage
 pnpm install               # 首次
 pnpm dev                   # 开发模式：把 .output/chrome-mv3-dev 加载为已解压扩展，之后保存代码即自动重载
 pnpm build                 # 编译到 .output/chrome-mv3
-pnpm pack-zip              # 编译 + 打商店 zip（.output/expubgo-browser-plugin-<版本>-chrome.zip）
+pnpm pack-zip              # 编译 + 打商店 zip（.output/expub-plugin-<版本>-chrome.zip）
 pnpm compile               # 仅类型检查（tsc --noEmit）
 ```
 

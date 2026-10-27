@@ -1,5 +1,5 @@
 {
-  "name": "expubgo-browser-plugin",
+  "name": "expub-plugin",
   "version": "0.4.28",
   "private": true,
   "type": "module",
