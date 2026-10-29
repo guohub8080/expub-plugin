@@ -50,7 +50,7 @@ import {
   PREVIEW_URL_EVENT,
 } from '@lib/messages'
 import { watchSquarePreview } from '@lib/weixin-mp/cover'
-import { logDebug, getEditorHtml, triggerWechatSave } from '@lib/weixin-mp/editor'
+import { logDebug, getEditorHtml, triggerWeixinMpSave } from '@lib/weixin-mp/editor'
 import { EXPUB_PANEL_ID, bindNativeImportHoldImpls, type PanelRefs } from './refs'
 import { setFeedback } from './feedback'
 import { getLastDiffMd } from './report'
@@ -493,11 +493,11 @@ export function createSidePanel(): PanelRefs {
   // ── 三颗动作钮定义（图标转调版，2026-10-16）──顺序=保存/预览/发表（2026-10-18 用户定则）。
   // 图标为**完整自包含 `<svg>` 字符串**（2026-10-17 起）——换图标源（iconfont 等）
   // 时整段替换 svg 字段即可，viewBox/填充/描边属性随图标自带，渲染侧不再包壳。
-  // 图标钮无文字——triggerWechatSave 的文案匹配永远命不中它们（自点回环免疫）。
+  // 图标钮无文字——triggerWeixinMpSave 的文案匹配永远命不中它们（自点回环免疫）。
   // spinWatch=点击后转圈的完成信号（2026-10-17 用户定则：三钮统一用旋转表达
   // 「正在处理」，命中不用闪色）：'dialog'=微信弹窗出现即恢复（预览/发表——
   // 弹窗开了就是交到下一步，确认之后的进度由微信自家 UI 表达）；
-  // 'outcome'=保存族专用，走 triggerWechatSave 的成败感知（toast 扫描 +
+  // 'outcome'=保存族专用，走 triggerWeixinMpSave 的成败感知（toast 扫描 +
   // 内容变化早退，与导入保存流程同款），转圈持续到 outcome 落定再打结果标
   const ACTION_BTNS: Array<{ sel: string; title: string; svg: string; spinWatch: 'dialog' | 'outcome' }> = [
     // 发表 = iconfont 纸飞机线框版（2026-10-17 用户换图；原 200×200 归一 18、
@@ -746,15 +746,15 @@ export function createSidePanel(): PanelRefs {
         b.dataset.spinning = '1'
         b.innerHTML = SPINNER_SVG
         if (def.spinWatch === 'outcome') {
-          // 保存走成败感知（与导入保存流程同款 triggerWechatSave：自带找钮 +
+          // 保存走成败感知（与导入保存流程同款 triggerWeixinMpSave：自带找钮 +
           // 点击 + toast/内容变化判定，此处不再自点真钮防双击）。先取基线再
           // 触发，内容变化早退才有对照；转圈持续到 outcome 落定——saved 绿勾
           // 1.2s / rejected 红叉 2.5s 且 title 带拒绝提示原文 / clicked（约 3
-          // 秒无内容变化，无结论）恢复原图标了事；15s 与 triggerWechatSave
+          // 秒无内容变化，无结论）恢复原图标了事；15s 与 triggerWeixinMpSave
           // 超时同量级
           void (async () => {
             const baseline = await getEditorHtml()
-            const res = await triggerWechatSave(15000, baseline === '' ? void 0 : baseline)
+            const res = await triggerWeixinMpSave(15000, baseline === '' ? void 0 : baseline)
             stopSpin(b, def.svg)
             logDebug('动作钮', '保存结果 outcome=' + res.outcome + ' toast=' + res.toast + (res.notes.length > 0 ? ' notes=' + res.notes.join('｜') : ''))
             if (res.outcome === 'saved') {

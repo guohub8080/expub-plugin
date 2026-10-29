@@ -36,7 +36,7 @@ import {
   invokeMpEditorApi,
   editorJsapiReady,
   getEditorHtml,
-  triggerWechatSave,
+  triggerWeixinMpSave,
   writeBody,
   clearBody,
 } from '@lib/weixin-mp/editor'
@@ -419,7 +419,7 @@ export default defineContentScript({
         setFeedback(status, '规范化已稳定，正在触发「保存为草稿」…', '#1976D2')
         await delay(300) // 写入落定的小缓冲
         // 传导入后基线：保存等待走内容早退（成功约 1s 返回，不再傻等 20s 超时）
-        const { outcome, toast, notes } = await triggerWechatSave(20000, afterImport)
+        const { outcome, toast, notes } = await triggerWeixinMpSave(20000, afterImport)
         const toastNote = toast !== '' ? `「${toast}」` : ''
         flowNotes.push(`save trigger=${outcome}${toast !== '' ? ` toast=${toastNote}` : ' toast=none msg="成功时微信常不弹提示，以内容变化为准"'}`)
         // 非主判定的提示（图片保存失败等资产迁移警告）逐条入档——不是保存被

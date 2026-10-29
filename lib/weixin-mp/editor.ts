@@ -432,7 +432,7 @@ export interface SaveTriggerResult {
  *  类可见元素（拒绝类提示常走 dialog 或 error 容器，只扫 toast 会漏——
  *  用户实锤微信报「正文不得超过xxx字」插件没记录），与点击前已存在的
  *  提示集比对只认新出现的。 */
-export async function triggerWechatSave(timeoutMs = 20000, baselineHtml?: string): Promise<SaveTriggerResult> {
+export async function triggerWeixinMpSave(timeoutMs = 20000, baselineHtml?: string): Promise<SaveTriggerResult> {
   const labelOf = (el: Element): string => String(defaultTo(el.textContent, '')).replace(/\s+/g, '')
   const isVisible = (el: Element): boolean => (el as HTMLElement).offsetParent !== null
   const scanToasts = (): string[] => {
