@@ -1,9 +1,9 @@
 /**
- * lib/wechat/editor.ts —— 微信编辑器交互原语（DOM 锚点 / JSAPI 客户端 /
- * 代码锁引擎 / 正文读写），由 entrypoints/wechat.content.ts 消费。
+ * lib/weixin-mp/editor.ts —— 微信编辑器交互原语（DOM 锚点 / JSAPI 客户端 /
+ * 代码锁引擎 / 正文读写），由 entrypoints/weixin-mp.content.ts 消费。
  *
- * 从 wechat.content.ts 按功能拆出（2026-10-12）：本模块只管「怎么和编辑器
- * 打交道」，不涉及面板 UI（panel.ts）与封面逻辑（cover.ts）。
+ * 从原 wechat.content.ts 按功能拆出（2026-10-12）：本模块只管「怎么和编辑器
+ * 打交道」，不涉及面板 UI（panel/）与封面逻辑（cover.ts）。
  *
  * 三层能力（由浅入深）：
  * 1. DOM 锚点与填充原语——标题/正文/摘要的查找（新版 ProseMirror + 旧版
@@ -13,7 +13,7 @@
  * 3. 正文写入双路线——JSAPI set_content 优先（走编辑器自身 PM 管线，无攻防），
  *    DOM 直写 + 代码锁回退（攻防架构，经 CDP 实测定型）。
  *
- * 关键实测结论（完整背景见原 wechat.content.ts 文件头与 AGENTS.md）：
+ * 关键实测结论（完整背景见 weixin-mp.content.ts 文件头与 AGENTS.md）：
  * - 世界隔离铁律：隔离世界看不见 __MP_Editor_JSAPI__，必经桥接层
  * - PM 视图同步会回滚外部 DOM 改动 → 回退路线需要代码锁三件套
  * - 换正文前必须先 disarmStrictLock，否则旧 canonical 会回滚新内容

@@ -4,7 +4,7 @@
  * 1. 与 expubgo 外壳的 postMessage 协议（外部协议）单一事实源在
  *    @guohub8080/expub-tool/protocol：消息名 / PROTOCOL_VERSION / 载荷类型
  *    全部从 tool re-export，插件不再手抄一份（v4：expub-plugin-*）
- * 2. page-bridge.content.ts（主世界）与 wechat.content.ts（隔离世界）之间的
+ * 2. page-bridge.content.ts（主世界）与 weixin-mp.content.ts（隔离世界）之间的
  *    CustomEvent 桥接协议 —— 本扩展内部使用（JSAPI 白名单转发）
  * 3. 方形封面预览探测（同为内部 CustomEvent，见文末）
  */
@@ -95,7 +95,7 @@ export interface MpResult {
 //      result[1].cdnurl —— 微信亲手生成的真 1:1 图（用户本会话裁过封面才有）
 //   b) vue-state：沿 #js_cover_area 遍历元素 __vue__ 状态，找 picCrop_1_1 /
 //      oriImgUrl / cdn_1_1_url 等键（坐标 + 原图 → 隔离世界做同款几何渲染）
-// 两路都空时由 wechat.content.ts 降级为「大图居中裁剪」近似预览。
+// 两路都空时由 weixin-mp.content.ts 降级为「大图居中裁剪」近似预览。
 
 export const COVER_QUERY_EVENT = 'expubgo-cover-query'
 export const COVER_RESULT_EVENT = 'expubgo-cover-result'

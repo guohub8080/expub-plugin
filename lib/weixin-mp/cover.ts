@@ -1,9 +1,9 @@
 /**
- * lib/wechat/cover.ts —— 封面数学与探测（裁剪几何 / 组合图智能默认 /
- * 主世界探测通道 / 方图预览卡），由 entrypoints/wechat.content.ts 与
- * panel.ts 消费。
+ * lib/weixin-mp/cover.ts —— 封面数学与探测（裁剪几何 / 组合图智能默认 /
+ * 主世界探测通道 / 方图预览卡），由 entrypoints/weixin-mp.content.ts 与
+ * panel/ 消费。
  *
- * 从 wechat.content.ts 按功能拆出（2026-10-12）。两类职责：
+ * 从原 wechat.content.ts 按功能拆出（2026-10-12）。两类职责：
  *
  * 1. 纯数学（无副作用，panel 快照与导入共用）：
  *    - normalizeCrop / applyCropBackground：微信归一化裁剪模型 [x1,y1,x2,y2]

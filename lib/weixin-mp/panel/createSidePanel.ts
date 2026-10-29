@@ -1,11 +1,11 @@
 /**
- * lib/wechat/panel/createSidePanel.ts —— 面板本体的 UI（创建 / 快照刷新），由
- * entrypoints/wechat.content.ts 消费（经 panel/index.ts 转口）。
+ * lib/weixin-mp/panel/createSidePanel.ts —— 面板本体的 UI（创建 / 快照刷新），由
+ * entrypoints/weixin-mp.content.ts 消费（经 panel/index.ts 转口）。
  *
  * panel/ 拆分（2026-10-18，原单文件 panel.ts 3896 行）：refs 单例与导入钉住桥
  * 在 ./refs，改写报告渲染在 ./report，操作反馈/快照刷新在 ./feedback；本文件
  * 只剩 createSidePanel 巨函数（顶栏/配置收纳/可变宽度等子系统见体内分区）。
- * 更早一次拆分（2026-10-12 自 wechat.content.ts）：本模块只管「面板长什么样、
+ * 更早一次拆分（2026-10-12 自原 wechat.content.ts）：本模块只管「面板长什么样、
  * 怎么随 pendingInject 刷新」，动作逻辑（导入/清空/获取源码/手动导入）在
  * 入口，编辑器交互在 editor.ts，封面数学在 cover.ts。
  *
@@ -49,8 +49,8 @@ import {
   BATCH_FLOW_EVENT,
   PREVIEW_URL_EVENT,
 } from '@lib/messages'
-import { watchSquarePreview } from '@lib/wechat/cover'
-import { logDebug, getEditorHtml, triggerWechatSave } from '@lib/wechat/editor'
+import { watchSquarePreview } from '@lib/weixin-mp/cover'
+import { logDebug, getEditorHtml, triggerWechatSave } from '@lib/weixin-mp/editor'
 import { EXPUB_PANEL_ID, bindNativeImportHoldImpls, type PanelRefs } from './refs'
 import { setFeedback } from './feedback'
 import { getLastDiffMd } from './report'

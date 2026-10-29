@@ -4,7 +4,7 @@
 
 **ExPubPlugin 是独立产品**：微信公众号编辑器增强工具——手动导入 HTML 源码（导入并保存 + 两阶段改写报告）、微信图床防盗链修复、编辑器界面优化（顶栏/浮层/配置收纳/可变宽度）、DevTools CSS 烘焙。**ExPubGo（本地发布工具）退居次要卖点：可搭配使用获得「文章页一键发送 → 编辑器一键导入」体验**，但插件的核心价值不依赖 ExPubGo。基于 [WXT](https://wxt.dev)（Vite 系扩展框架）+ TypeScript：`pnpm dev` 热重载开发、`pnpm build` 编译到 `.output/chrome-mv3`、`pnpm pack-zip` 出商店包、`pnpm compile` 类型检查。产物是纯标准 MV3 目录，无运行时依赖。
 
-**数据流（ExPubGo 搭配通道）**：ExPubGo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/wechat.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文/封面（封面经 `mp_editor_change_cover`）。
+**数据流（ExPubGo 搭配通道）**：ExPubGo 页面 `postMessage` → `entrypoints/expubgo.content.ts` 写入 `chrome.storage.local.pendingInject` →（`storage.onChanged` 实时联动）→ `entrypoints/weixin-mp.content.ts` 侧栏面板「一键导入」填充 标题/摘要/正文/封面（封面经 `mp_editor_change_cover`）。
 
 **设计哲学：助力微信编辑器，不另起炉灶。** 一切写操作优先走微信自己的官方管线——正文/封面用 JSAPI（`set_content`/`change_cover`）而不是绕开编辑器重建；对页面内部状态（Vue 探测、crop_multi 捕获）**只读不写**，因为键位/结构未经实证、裸赋值 Vue 2 也不认，盲写 = 与平台开战；平台没有的能力（如「移除封面」——官方只支持换图/裁剪）就**如实告知用户**并说明无害理由（下次导入即覆盖），绝不黑进内部状态硬造。正文「代码锁」攻防是 JSAPI 不可用时被逼出来的唯一例外，不是可推广的模式——新功能设计时先问：微信自己的管线有没有出口？
 
@@ -18,17 +18,18 @@
 | `entrypoints/background.ts` | service worker（`defineBackground`）三件职责：① DNR 会话规则给 mmbiz 两域补 Referer（注册后回读自证）；② `ensureNoReferrerRegistration` 持久注册 `public/no-referrer.js`；③ `webNavigation.onCommitted` 保险丝 + DNR onRuleMatchedDebug 命中日志（2s 节流）。透明性说明在文件头；DNR 的坑见 §5.3 |
 | `entrypoints/expubgo.content.ts` | ExPubGo 侧转发器（document_start）：no-referrer meta 注入 + `expub-plugin-inject` 收文写 storage + `expub-plugin-hello` 探测回执。细节见 §4 |
 | `entrypoints/page-bridge.content.ts` | 主世界桥接层（`world: "MAIN"`、document_start）：唯一能直接访问 `window.__MP_Editor_JSAPI__` 的扩展代码；apiName 白名单（get_isready / get_content / set_content / change_cover），与隔离世界经 CustomEvent 通信（detail 为 JSON 字符串）；另承载方形封面探测通道（hook fetch/XHR 捕获 `cropimage?action=crop_multi` + 沿 `#js_cover_area` 只读遍历 `__vue__`）和 console 包装嗅探（批次弹窗/settle 信号/CONSOLE_TAP，见 §3.7）。主世界脚本没有扩展 API |
-| `entrypoints/wechat.content.ts` | 微信编辑器侧主入口（隔离世界、document_idle）：面板挂载、导入/保存流程编排、封面流程、清空编辑器。见 §3 |
+| `entrypoints/weixin-mp.content.ts` | 微信编辑器侧主入口（隔离世界、document_idle）：面板挂载、导入/保存流程编排、封面流程、清空编辑器。见 §3 |
+| `entrypoints/devtools/` + `entrypoints/bake-pane/` | DevTools CSS 烘焙：devtools = manifest 的 devtools_page，只在 Elements 面板 `createSidebarPane('CSS 烘焙')` 挂侧栏；bake-pane = 侧栏页本体（无列名页，构建到产物根 `/bake-pane.html`）——F12 选中节点（$0）→ 子树全部计算样式烘焙为纯行内 style，输出 Markdown（烘焙结果 + 伪元素/尺寸定格等丢失说明逐条列出不静默）；核心烘焙函数序列化后经 `chrome.devtools.inspectedWindow.eval` 在被检页面执行。diff/whitelist 双模式与全部开关边界在 bake-pane/main.ts 文件头 |
 | `lib/messages.ts` | 消息协议单一事实源：**外部协议（ExPubGo shell ⇄ 插件）的常量与载荷类型从 `@guohub8080/expub-tool/protocol` re-export**（v4：`expub-plugin-*`，消息名/版本/类型以 tool 为准，改字段两边同步并在 tool bump）+ 主世界桥接 CustomEvent 协议（内部）+ 方形封面探测协议 + `PendingInject` 等共享类型 |
 | `lib/referer-rules.ts` | DNR 规则数据单一事实源：`INITIATOR_ALLOWLIST`（本地 + guohub.top 全域 + 四大托管平台全域，给别的站开白名单往这加）+ `REFERER_RULES`（含全部坑的注释） |
-| `lib/wechat/editor.ts` | 编辑器交互原语：DOM 锚点（标题/正文/摘要，新版 ProseMirror + 旧版 UEditor 双兜底）/ 填充原语 / JSAPI 客户端（invokeMpEditorApi / editorJsapiReady，经 page-bridge 中转）/ 代码锁引擎（strictLock 三件套）/ 正文读写（writeBody / clearBody）/ getEditorHtml / triggerWechatSave / waitForStableDoc / logDebug。攻防背景在文件头 |
-| `lib/wechat/panel/` | 侧栏面板 + 界面优化 + 配置收纳全部 UI 与机具（见 §3.1 / §3.5 / §3.6）。**2026-10-18 由单文件 panel.ts（3896 行）拆为文件夹**：`index.ts` 唯一转口（引用方 `@lib/wechat/panel` 零变化）、`refs.ts`（refs 单例 + EXPUB_PANEL_ID + 导入钉住晚绑定桥）、`createSidePanel.ts`（面板本体巨函数，顶栏/配置收纳/可变宽度子系统在体内——三子系统互相以闭包共享状态，外提需做依赖注入改造，未拆）、`report.ts`（两阶段改写报告渲染）、`feedback.ts`（操作反馈/快照刷新） |
-| `lib/wechat/cover.ts` | 封面数学与探测：normalizeCrop / applyCropBackground（微信归一化裁剪模型的校验与同款几何本地渲染）、probeImageAspect / combinedCoverCrops（组合图 AR≈3.35 智能默认）+ 方图预览卡（crop-hook 真图 → Vue 坐标还原 → 大图近似三层降级） |
-| `lib/wechat/save-diff.ts` | 改写 diff 纯逻辑：DOM 级对比 + Markdown 报告，`twoStageDiffReport` 两阶段（导入期 + 保存期）。算法要点见 §3.3 |
+| `lib/weixin-mp/editor.ts` | 编辑器交互原语：DOM 锚点（标题/正文/摘要，新版 ProseMirror + 旧版 UEditor 双兜底）/ 填充原语 / JSAPI 客户端（invokeMpEditorApi / editorJsapiReady，经 page-bridge 中转）/ 代码锁引擎（strictLock 三件套）/ 正文读写（writeBody / clearBody）/ getEditorHtml / triggerWechatSave / waitForStableDoc / logDebug。攻防背景在文件头 |
+| `lib/weixin-mp/panel/` | 侧栏面板 + 界面优化 + 配置收纳全部 UI 与机具（见 §3.1 / §3.5 / §3.6）。**2026-10-18 由单文件 panel.ts（3896 行）拆为文件夹**：`index.ts` 唯一转口（引用方 `@lib/weixin-mp/panel` 零变化）、`refs.ts`（refs 单例 + EXPUB_PANEL_ID + 导入钉住晚绑定桥）、`createSidePanel.ts`（面板本体巨函数，顶栏/配置收纳/可变宽度子系统在体内——三子系统互相以闭包共享状态，外提需做依赖注入改造，未拆）、`report.ts`（两阶段改写报告渲染）、`feedback.ts`（操作反馈/快照刷新） |
+| `lib/weixin-mp/cover.ts` | 封面数学与探测：normalizeCrop / applyCropBackground（微信归一化裁剪模型的校验与同款几何本地渲染）、probeImageAspect / combinedCoverCrops（组合图 AR≈3.35 智能默认）+ 方图预览卡（crop-hook 真图 → Vue 坐标还原 → 大图近似三层降级） |
+| `lib/weixin-mp/save-diff.ts` | 改写 diff 纯逻辑：DOM 级对比 + Markdown 报告，`twoStageDiffReport` 两阶段（导入期 + 保存期）。算法要点见 §3.3 |
 | `public/` | 原样拷贝进产物根：`_locales/`（zh_CN/en 文案，商店语言识别源）、`icons/`（16/32/48/128 PNG）、`no-referrer.js`（no-referrer meta 持久注册版，删它防盗链少一层，见 §5.3） |
 | `dev/` | 开发工具，不打包：`icon.svg` 矢量源、`render-icon.html` 图标栅格化（输出到 `public/icons/`）、`store-assets/` 商店素材（见其目录 README；promo-tile 手工维护勿重渲） |
 
-仓库结构（WXT 布局）：`entrypoints/` 四入口；`lib/` 共享模块（`@/lib/...`，WXT 内置 `@` → 源码根；另有 `@lib/...` → `lib/`，wxt.config.ts 的 vite.resolve.alias）；`.output/`（已 gitignore：`chrome-mv3` 生产、`chrome-mv3-dev` 开发、`expub-plugin-<版本>-chrome.zip` 商店包）。
+仓库结构（WXT 布局）：`entrypoints/` 六入口（expubgo / page-bridge / weixin-mp 三个 content 脚本 + background + devtools / bake-pane 两个 DevTools 页）；`lib/` 共享模块（`@/lib/...`，WXT 内置 `@` → 源码根；另有 `@lib/...` → `lib/`，wxt.config.ts 的 vite.resolve.alias）；`.output/`（已 gitignore：`chrome-mv3` 生产、`chrome-mv3-dev` 开发、`expub-plugin-<版本>-chrome.zip` 商店包）；根目录 `dist/`（已 gitignore，历史商店 zip 手工归档，非 WXT 构建产物）。
 
 ### 2.2 世界隔离铁律（贯穿所有模块）
 
@@ -38,7 +39,7 @@
 ### 2.3 开发与验证
 
 1. `pnpm install` → `pnpm build` → `chrome://extensions` 开发者模式「加载已解压」选 **`.output/chrome-mv3`**（不是仓库根！根目录无 manifest）。
-2. 开发用 `pnpm dev`：把 **`.output/chrome-mv3-dev`** 加载为已解压扩展（一次），之后保存代码 → 自动增量重编 + 重载扩展；已打开页面仍需 F5（扩展重载不重注入旧页面，旧实例靠 `browser.runtime?.id` 自检并提示刷新）。
+2. 开发用 `pnpm dev`：把 **`.output/chrome-mv3-dev`** 加载为已解压扩展（一次），之后保存代码 → 自动增量重编 + 重载扩展；已打开页面仍需 F5（扩展重载不重注入旧页面，旧实例靠 `browser.runtime?.id` 自检并提示刷新）。dev server 固定端口 **3060**（strictPort，`pnpm dev` 启动前预杀 3060 占用进程）——端口不漂移，排热重载失联时不猜端口；该 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），浏览器直接访问其根路径 404 属正常，不是故障。
 3. 联调两端：本地起 ExPubGo（localhost）点「发送至插件」，再开微信编辑器页面看面板。
 4. 商店 zip：`pnpm pack-zip`。版本号两处同步：`package.json` 与 `wxt.config.ts` 的 `manifest.version`。
 5. 重出图标：改 `dev/icon.svg` 后，用 `dev/render-icon.html` 文件头注释里的 headless Chrome 命令把 16/32/48/128 各渲染回 `public/icons/`。
@@ -106,7 +107,7 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 
 - 一键导入携带封面时走官方 JSAPI `mp_editor_change_cover`（picCrop_* 微信归一化坐标原样透传；缺失的比例按官方规则居中裁剪，组合图 AR≈3.35 时 `combinedCoverCrops` 智能默认补缺，已声明的坐标一律尊重不覆盖）。
 - **域名护栏（纵深防御）**：仅微信图床（qpic.cn 及子域）可进 JSAPI，非微信图床链接跳过并计入 missed。
-- **导入流程钉原生位**：微信保存管线对封面状态的读取按原生位做作用域查询——容器在挂栏时封面不进草稿（用户实锤「插件导入时缩到左边封面没保存上」）。一键导入 / 导入并保存全流程 `holdNativeForImport`（90s 上限防泄漏），finally 释放并直调对账收回。桥接 = panel.ts 模块级晚绑定 impl（收纳机具在 createSidePanel 闭包内，面板未建时 no-op）。
+- **导入流程钉原生位**：微信保存管线对封面状态的读取按原生位做作用域查询——容器在挂栏时封面不进草稿（用户实锤「插件导入时缩到左边封面没保存上」）。一键导入 / 导入并保存全流程 `holdNativeForImport`（90s 上限防泄漏），finally 释放并直调对账收回。桥接 = panel/refs.ts 模块级晚绑定 impl（收纳机具在 createSidePanel 闭包内，面板未建时 no-op）。
 - **方图（1:1）预览卡**：编辑器实时状态只读镜像（crop-hook 真图 → Vue 坐标还原 → 大图近似三层降级），挂「封面和摘要」组 content_main 紧后兄弟；仅头条图文注入。与面板快照（发送时刻定格）语义不同。
 - 清空编辑器尽力移除封面（候选控件/确认框全步埋点）。
 
@@ -272,8 +273,8 @@ mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为�
 
 ## 7 排障方法论
 
-- **WXT dev 重载扩展不重注入已开页面**——watcher 重编 ≠ 页面在跑新构建，**必须 F5**。判断新旧构建的记号：console 里 `panel.ts:NNN` 行号、新增诊断行是否存在；Preserve log 时旧条目残留，认页面加载时间戳（`[mp editor waterfalls timing] start` 那行）。
-- **dev watcher 会假死**（进程活着但不再构建，连续多轮测试跑旧包「什么都没变」）——验证：`.output/chrome-mv3-dev/content-scripts/wechat.js` 的 mtime 和 panel.ts 行号是否随提交变化；死了 kill 重起 `pnpm dev`。
+- **WXT dev 重载扩展不重注入已开页面**——watcher 重编 ≠ 页面在跑新构建，**必须 F5**。判断新旧构建的记号：console 里 `createSidePanel.ts:NNN` 之类 panel/ 子文件行号、新增诊断行是否存在；Preserve log 时旧条目残留，认页面加载时间戳（`[mp editor waterfalls timing] start` 那行）。
+- **dev watcher 会假死**（进程活着但不再构建，连续多轮测试跑旧包「什么都没变」）——验证：`.output/chrome-mv3-dev/content-scripts/weixin-mp.js` 的 mtime 和 panel/ 文件行号是否随提交变化；死了 kill 重起 `pnpm dev`。
 - **双实例叠加（2026-10-17 实锤，比假死更阴）**：watcher 的「reload 扩展」指令发出时 SW 恰在休眠 → 扩展没重载、MV3 动态注册不清空 → 新一轮注册叠加，**同一页面新旧两份 content script 同时注入**。症状：产物/源码全是新的，但页面行为停在旧版（如样式块缺新规则）；机制是幂等屏障——旧实例先建了旧版 `#expubgo-bar-native-style` 等幂等资源，新实例的 ensure 看到「已存在」直接 return，**新代码永不生效**，旧代码继续弹旧横幅。touch 入口、kill 重起 watcher 都救不了（注册在浏览器侧）；唯一解法：`edge://extensions` 手动点一次扩展「重新加载」清空全部动态注册，再 F5 页面。
 - **布局改动先量再改，不推演**：侧栏空隙先后被误判为「容器 padding」→「兄弟元素占位」，最后定位三件套（position=fixed）一锤定音。微信改版/分辨率/缩放变了，先点布局诊断再动手。
 - 同页对照测量：开关 ON/OFF 各点一次诊断即得原生 vs 优化对照，无需二次刷新。
@@ -294,4 +295,5 @@ mmbiz.qpic.cn / mmbiz.qlogo.cn 按 **Referer 白名单**放行——Referer 为�
 - 侧栏面板**全内联样式自绘**，不复用微信任何 class；主色微信绿 `#07c160`（面板激活 tab 用 blue800 #1565C0）。
 - **内部标识符命名前缀 `expubgo-`（遗留，待终裁）**：桥接事件（`expubgo-mp-invoke` / `expubgo-mp-result`）、日志前缀（`[expubgo-helper]` / `[expubgo-import]` / `[expubgo-clear]` 等）、面板 DOM id（`expubgo-side-panel`）、存储键——不要用 `expub-` 前缀。**外部协议消息名是例外：由 `@guohub8080/expub-tool/protocol` 提供（`expub-plugin-*`，v4），插件只 re-export，不手写。** 2026-10-27 命名法定为「仅 expub-plugin / ExPubPlugin 两个拼写」后，`expubgo-` 严格说属「其他」——但改名涉及 storage 键迁移（不迁移即丢用户存量设置）与新前缀形式待定（`expub-plugin-` 与外部协议消息家族撞形），**终裁前维持现状不动**。
 - **命名法与品牌（2026-10-27 用户定则）**：全项目**只允许两个拼写**——`expub-plugin`（kebab：Git 仓库名、本地文件夹名、package.json name、商店 zip 名，与远程仓 github.com/guohub8080/expub-plugin 一致）与 `ExPubPlugin`（驼峰：品牌展示面——locales 的 extensionName、console 用户可见前缀 `[ExPubPlugin]` / `[ExPubPlugin-Dev]`、README/文档自称、UI 文案自称），两者视为同名，**其他拼写一律不允许**。**外部协议消息名以 tool 的 `expub-plugin-*` 为准**（两边同步版本）；文中的「ExPubGo」指 ExPubGo 产品本身（插件可搭配的对象），不参与本命名法。商店素材 dev/store-assets 里的旧名截图未重渲，下次重制素材时一并更新。
+- **微信侧模块命名（2026-10-28 用户定则）**：微信侧模块/目录/入口文件不用 `wechat`，一律 `weixin-mp`（对齐平台自指 mp.weixin.qq.com 与官方拼写 Weixin）。**物理迁移已完成（2026-10-29 收尾）**：2026-10-28 无 shell 会话先做桶过渡（新真身 `weixin-mp.content.ts` + 旧入口覆写为死占位 + `lib/weixin-mp/` 转发桶，真实实现暂留 `lib/wechat/`）；2026-10-29 有 shell 会话按清单收尾——`git rm` 死占位、删各桶、`git mv lib/wechat/` 的 editor/cover/save-diff/panel 到 `lib/weixin-mp/`、迁入文件内部 `@lib/wechat/` 引用清零（含 messages/expubgo/page-bridge 文件头注释里的旧入口名）、`pnpm compile` 全绿、AGENTS.md 残留字样替换、单次原子 commit——`wechat.content.ts → weixin-mp.content.ts` 由 git 按内容相似度判 rename，历史可追。各文件头「自原 wechat.content.ts 拆出（2026-10-12）」类**历史溯源注释有意保留**（带「原」字标明）。代码内标识符含 Wechat/WeChat 的（`triggerWechatSave` 等）是否同改**待终裁**。
 - DOM 锚点全是微信页面内部结构（类名/id），微信改版即失效——改选择器优先在真实页面用 CDP 验证。

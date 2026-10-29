@@ -12,7 +12,7 @@ import {
   combinedCoverCrops,
   normalizeCrop,
   probeImageAspect,
-} from '@lib/wechat/cover'
+} from '@lib/weixin-mp/cover'
 import { getPanelRefs } from './refs'
 
 /** 空串兜底（pendingInject 的可选字符串字段展示用） */

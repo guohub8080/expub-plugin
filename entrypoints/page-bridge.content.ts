@@ -10,7 +10,7 @@
  *   window.__MP_Editor_JSAPI__.invoke({ apiName, apiParam, sucCb, errCb })
  *
  * 本文件是唯一直接接触该对象的扩展代码；它把固定的 apiName 白名单内的
- * 调用转发给 wechat.content.ts 使用，载体是 CustomEvent，detail 为 JSON
+ * 调用转发给 weixin-mp.content.ts 使用，载体是 CustomEvent，detail 为 JSON
  * 字符串（跨世界安全的载荷形态）。主世界脚本拿不到任何扩展 API：纯 DOM/JS。
  *
  * 协议（定义在 @lib/messages）：

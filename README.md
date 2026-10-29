@@ -45,7 +45,7 @@ Edge：<https://microsoftedge.microsoft.com/addons/detail/nbpemcmeidndafddcdoajm
 ```
 ExPubGo 页面 postMessage ──► expubgo.content.ts ──► chrome.storage.local.pendingInject
                                                           │ storage.onChanged 实时联动
-微信公众号编辑器 ◄── wechat.content.ts 侧栏面板「一键导入」┘
+微信公众号编辑器 ◄── weixin-mp.content.ts 侧栏面板「一键导入」┘
 ```
 
 - 探测与数据通道解耦：页面通过 `expub-plugin-hello` 探测扩展（回执携带协议版本与扩展版本），文章数据走 `expub-plugin-inject`
@@ -63,8 +63,8 @@ ExPubGo 页面 postMessage ──► expubgo.content.ts ──► chrome.storage
 ```
 ├── wxt.config.ts          # WXT 配置（manifest 全量字段：i18n、host_permissions 全 *:// 通配）
 ├── package.json           # scripts：dev / build / pack-zip / compile
-├── entrypoints/           # 入口：background.ts + expubgo/page-bridge/wechat 三个 *.content.ts
-├── lib/                   # 共享模块：messages.ts（消息协议类型）、referer-rules.ts（DNR 规则）
+├── entrypoints/           # 入口：background.ts + expubgo/page-bridge/weixin-mp 三个 *.content.ts + devtools/bake-pane 两个 DevTools 页
+├── lib/                   # 共享模块：messages.ts（消息协议类型）、referer-rules.ts（DNR 规则）、weixin-mp/（微信侧实现）
 ├── public/                # 原样拷贝进产物：_locales/（zh_CN/en）+ icons/
 ├── dev/                   # 开发工具：icon.svg 矢量源、render-icon.html 图标渲染、store-assets/ 商店素材
 └── .output/               # 构建产物（已 gitignore）

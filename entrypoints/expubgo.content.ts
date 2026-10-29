@@ -4,7 +4,7 @@
  *
  * 职责：转发器。监听 expubgo 页面「发送至插件」按钮 postMessage 出来的文章
  * 数据（标题 / 副标题 / 正文 HTML / articleId / 封面载荷），写入
- * browser.storage.local 的 pendingInject，留给微信编辑器侧的 wechat.content.ts
+ * browser.storage.local 的 pendingInject，留给微信编辑器侧的 weixin-mp.content.ts
  * 消费。
  *
  * 另一职责（document_start，先于一切子资源）：注入

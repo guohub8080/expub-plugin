@@ -1,7 +1,7 @@
 /**
- * lib/wechat/save-diff.ts —— 「导入并 diff」的纯逻辑：保存前（基线）与
+ * lib/weixin-mp/save-diff.ts —— 「导入并 diff」的纯逻辑：保存前（基线）与
  * 保存后两份正文 HTML 的 DOM 级对比 + Markdown 报告生成。由
- * entrypoints/wechat.content.ts 消费（保存触发与剪贴板在入口，编辑器
+ * entrypoints/weixin-mp.content.ts 消费（保存触发与剪贴板在入口，编辑器
  * 原语在 editor.ts）。
  *
  * 这是独立功能：回答「微信的导入/保存管线改写了我什么」——剥离/新增/

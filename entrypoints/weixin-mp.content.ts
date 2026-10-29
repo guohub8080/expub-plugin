@@ -1,11 +1,13 @@
 /**
- * entrypoints/wechat.content.ts —— 微信编辑器侧内容脚本（瘦入口，只做编排）。
+ * entrypoints/weixin-mp.content.ts —— 微信编辑器侧内容脚本（瘦入口，只做编排）。
+ * 原 wechat.content.ts，2026-10-28 按用户定则更名（微信侧模块命名一律
+ * weixin-mp，对齐平台自指 mp.weixin.qq.com）。
  *
- * 职责按功能拆到 lib/wechat/（2026-10-12 整理）：
- * - lib/wechat/editor.ts —— 编辑器交互（DOM 锚点 / JSAPI 客户端 / 代码锁 /
- *   正文读写），含全部「改 wechat.content.ts 前必读」的攻防背景注释
- * - lib/wechat/cover.ts —— 封面数学（裁剪几何 / 组合图智能默认）+ 方图预览卡
- * - lib/wechat/panel.ts —— 侧栏面板「ExPubPlugin草稿箱」UI（创建 / 反馈 / 快照刷新）
+ * 职责按功能拆到 lib/weixin-mp/（2026-10-12 整理；panel 2026-10-18 再拆文件夹）：
+ * - lib/weixin-mp/editor.ts —— 编辑器交互（DOM 锚点 / JSAPI 客户端 / 代码锁 /
+ *   正文读写），含全部「改本入口前必读」的攻防背景注释
+ * - lib/weixin-mp/cover.ts —— 封面数学（裁剪几何 / 组合图智能默认）+ 方图预览卡
+ * - lib/weixin-mp/panel/ —— 侧栏面板「ExPubPlugin草稿箱」UI（创建 / 反馈 / 快照刷新）
  *
  * 本文件保留：动作编排（导入 / 手动粘贴导入 / 清空 / 取消暂存 / 获取源码 /
  * 尽力清封面）、面板挂载与接线、storage 实时联动、启动 observer。
@@ -37,8 +39,8 @@ import {
   triggerWechatSave,
   writeBody,
   clearBody,
-} from '@lib/wechat/editor'
-import { twoStageDiffReport } from '@lib/wechat/save-diff'
+} from '@lib/weixin-mp/editor'
+import { twoStageDiffReport } from '@lib/weixin-mp/save-diff'
 import {
   extractBgUrl,
   probeImageAspect,
@@ -46,7 +48,7 @@ import {
   syncSquarePreview,
   watchSquarePreview,
   initCoverUpdatedListener,
-} from '@lib/wechat/cover'
+} from '@lib/weixin-mp/cover'
 import {
   EXPUB_PANEL_ID,
   resetDiffLog,
@@ -58,7 +60,7 @@ import {
   refreshStatus,
   holdNativeForImport,
   releaseNativeImportHold,
-} from '@lib/wechat/panel'
+} from '@lib/weixin-mp/panel'
 
 export default defineContentScript({
   matches: ['*://mp.weixin.qq.com/*'],
@@ -201,7 +203,7 @@ export default defineContentScript({
     }
 
     /** 一键导入：正文 → 标题 → 摘要 → 封面，按序填充；封面走官方 JSAPI
-        change_cover（域名护栏 + 组合图智能默认，见 lib/wechat/cover.ts） */
+        change_cover（域名护栏 + 组合图智能默认，见 lib/weixin-mp/cover.ts） */
     async function doImport(btn: HTMLButtonElement, status: HTMLDivElement) {
       const original = btn.textContent
       try {

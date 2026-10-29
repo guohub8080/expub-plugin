@@ -4,7 +4,7 @@
  *   createSidePanel.ts 面板本体巨函数（顶栏/配置收纳/可变宽度等子系统在体内）
  *   report.ts          两阶段改写报告的 Markdown 渲染与落卡
  *   feedback.ts        操作反馈/按钮可用态/快照刷新（refreshStatus）
- * 引用方（entrypoints/wechat.content.ts）的 `from '@lib/wechat/panel'` 不变——
+ * 引用方（entrypoints/weixin-mp.content.ts）的 `from '@lib/weixin-mp/panel'` 不变——
  * 本文件是唯一转口，导出面与拆分前的 panel.ts 完全一致。
  */
 export { EXPUB_PANEL_ID, getPanelRefs, setPanelRefs, holdNativeForImport, releaseNativeImportHold } from './refs'
