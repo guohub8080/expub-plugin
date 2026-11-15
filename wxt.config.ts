@@ -26,15 +26,17 @@ export default defineConfig({
   // 6768 的做法）；② strictPort: true 兜底——预杀失败时直接报错退出，绝不静默
   // 换端口。注意：这个 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），
   // 浏览器直接访问根路径是 404，属正常现象，不是故障。
-  // host: true = 双栈监听（0.0.0.0 + [::]）。不写 host 时 Vite 只绑 localhost
-  // 解析到的第一个栈——本机实测只绑 [::1]，而扩展 SW 把 localhost 解析成
-  // 127.0.0.1，WS 连接 ERR_CONNECTION_REFUSED → wxt:reload-content-script
-  // 收不到 → 动态注册不下发 → 页面零注入（2026-11-15 实锤）。
+  // host: '::' = IPv6 any + 双栈（IPv4-mapped 同收，运行效果同 Vite 的 true）。
+  // 不写 host 时默认 'localhost'，只绑解析到的第一个栈——本机实测只绑 [::1]，
+  // 而扩展 SW 把 localhost 解析成 127.0.0.1，WS 连接 ERR_CONNECTION_REFUSED →
+  // wxt:reload-content-script 收不到 → 动态注册不下发 → 页面零注入
+  // （2026-11-15 实锤）。注：WXT 的 dev.server.host 类型是 string，写 true
+  // 会 TS2322（运行时其实认，类型层不收，故用 '::' 等效）。
   dev: {
     server: {
       port: 3060,
       strictPort: true,
-      host: true,
+      host: '::',
     },
   },
   manifest: {

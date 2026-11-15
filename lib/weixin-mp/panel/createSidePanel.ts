@@ -296,9 +296,12 @@ export function createSidePanel(): PanelRefs {
   // 高度随 top 自动拉伸）。top=主区顶（.weui-desktop-layout__main 的 top，实测 30）时刚好
   // 落在全局顶栏之下、与编辑器白卡顶平齐，且高度比原生多出 70px——top:0 会盖住全局顶栏
   // （2026-10-15 定位三件套实测定案）；Math.max 防极端滚动态下量出负值
-  // 自绘横条高度（2026-10-15 用户定稿 50px，初版 70）：贴顶占位 + 全员避让的基准——
-  // CSS/避让偏移全部经此常量派生（模板字符串同源引用）
-  const TOPBAR_H = 50
+  // 顶栏高度基准：全员避让的派生源（模板字符串同源引用）。C 方案（2026-10-18）
+  // 后顶栏 = 原生页头 .weui-desktop-head，实高 54px（与本文件 #header{height:54px}
+  // 等注入同源）。⚠ 2026-10-15 自绘横条时代定稿 50px，换 C 方案原生页头时漏改：
+  // 侧栏 top 打到 50 被横条压住 4px、两列呼吸缝 10→6px（2026-11-15 用户报
+  // 「新版顶栏开启后侧栏高低不对」实锤修正 50→54）
+  const TOPBAR_H = 54
   // 避让间距：左右两列与横条底之间的呼吸空隙（对齐面板 10px 间距栅格）——不能紧挨着
   const TOPBAR_GAP = 10
   const applySidemenuTop = () => {
@@ -477,9 +480,10 @@ export function createSidePanel(): PanelRefs {
   }
   // 窄屏遮挡测量（2026-10-16）：诊断输出卡片左缘 vs 侧栏右缘的差值——原生预留量、
   // 还差多少一目了然，补差值而不是整条侧栏宽
-  // ── ExPubPlugin 自绘横条（顶栏优化的另一半）──藏掉微信粗顶栏后自占 50px 横条：
-  // 贴顶（主区顶起、铺满主区宽，微信全局条正下方占 30–80 带），其余内容避让
-  // （侧栏 top=主区顶+50、主容器 padding-top=50 把编辑区压到横条之下）。
+  // ── ExPubPlugin 顶栏自绘件容器 ──C 方案（2026-10-18）后不自占横条——挂进原生
+  // 页头 .media_header_wrap（54px），只承载格式钮/格式行宿主/三颗动作钮等追加件；
+  // 侧栏与编辑区的避让不经此容器，由 TOPBAR_H（applySidemenuTop /
+  // applyEditorOffset）统一派生。
   // 按钮 = 转调器：点击后代点微信自家（已 display:none 但仍在 DOM）的原生按钮，
   // 弹窗/交互全走微信官方管线，插件只做遥控器——对齐「助力不另起炉灶」。
   const TOPBAR_ID = 'expubgo-top-bar'
@@ -953,7 +957,7 @@ export function createSidePanel(): PanelRefs {
   // 昵称/类型 + 账号下拉：账号详情/认证详情/功能设置/切换账号/退出登录）从被
   // 隐藏的 #header 搬进横条末位。整块搬而非逐项转调：账号下拉是锚定在该节点
   // 上的原生交互，搬走节点锚点跟着走、功能原样——同 logo 搬家模式；原生块
-  // 实测 365×36，横条 50px 放得下，内部布局全留微信自己的，只钳外距
+  // 实测 365×36，横条 54px 放得下，内部布局全留微信自己的，只钳外距
   let accountHomeParent: Node | null = null
   let accountHomeNext: Node | null = null
   const moveNativeAccount = () => {
@@ -987,7 +991,7 @@ export function createSidePanel(): PanelRefs {
   // .media_list_box（图片/视频/音频/超链接/投票/小程序/视频号/搜索/模板）从被
   // 隐藏的 #header 搬进横条次位。图片/音频是 tpl_item_dropdown 锚定下拉——
   // 代理点击会把弹层甩到隐藏钮的 0,0 锚点，只有整排搬才保得住锚定与功能。
-  // 全排 9 项带图标文字，实测高 ~32px，50px 横条直落位，内部布局全留原生
+  // 全排 9 项带图标文字，实测高 ~32px，54px 横条直落位，内部布局全留原生
   let insertHomeParent: Node | null = null
   let insertHomeNext: Node | null = null
   // 现场快照（日志用）：全文档所有 .media_list_box 的位置 + 子项数 + 是否替身
