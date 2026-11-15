@@ -39,7 +39,7 @@
 ### 2.3 开发与验证
 
 1. `pnpm install` → `pnpm build` → `chrome://extensions` 开发者模式「加载已解压」选 **`.output/chrome-mv3`**（不是仓库根！根目录无 manifest）。
-2. 开发用 `pnpm dev`：把 **`.output/chrome-mv3-dev`** 加载为已解压扩展（一次），之后保存代码 → 自动增量重编 + 重载扩展；已打开页面仍需 F5（扩展重载不重注入旧页面，旧实例靠 `browser.runtime?.id` 自检并提示刷新）。dev server 固定端口 **3060**（strictPort，`pnpm dev` 启动前预杀 3060 占用进程）——端口不漂移，排热重载失联时不猜端口；该 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），浏览器直接访问其根路径 404 属正常，不是故障。
+2. 开发用 `pnpm dev`：把 **`.output/chrome-mv3-dev`** 加载为已解压扩展（一次），之后保存代码 → 自动增量重编 + 重载扩展；已打开页面仍需 F5（扩展重载不重注入旧页面，旧实例靠 `browser.runtime?.id` 自检并提示刷新）。dev server 固定端口 **3060**（strictPort，`pnpm dev` 启动前预杀 3060 占用进程）——端口不漂移，排热重载失联时不猜端口；该 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），浏览器直接访问其根路径 404 属正常，不是故障。server 已配 `host: true` **双栈监听**——不配时 Vite 只绑 localhost 解析到的第一个栈（本机实测仅 `[::1]`），而扩展 SW 把 localhost 解析成 127.0.0.1 → WS `ERR_CONNECTION_REFUSED` → 动态注册不下发 → **页面零注入**（2026-11-15 实锤；症状：SW 控制台 "Failed to connect to dev server"，但 DNR 等 background 功能一切正常——极易误判为扩展坏了）。
 3. 联调两端：本地起 ExPubGo（localhost）点「发送至插件」，再开微信编辑器页面看面板。
 4. 商店 zip：`pnpm pack-zip`。版本号两处同步：`package.json` 与 `wxt.config.ts` 的 `manifest.version`。
 5. 重出图标：改 `dev/icon.svg` 后，用 `dev/render-icon.html` 文件头注释里的 headless Chrome 命令把 16/32/48/128 各渲染回 `public/icons/`。

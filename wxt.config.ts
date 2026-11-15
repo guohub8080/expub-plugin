@@ -26,10 +26,15 @@ export default defineConfig({
   // 6768 的做法）；② strictPort: true 兜底——预杀失败时直接报错退出，绝不静默
   // 换端口。注意：这个 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），
   // 浏览器直接访问根路径是 404，属正常现象，不是故障。
+  // host: true = 双栈监听（0.0.0.0 + [::]）。不写 host 时 Vite 只绑 localhost
+  // 解析到的第一个栈——本机实测只绑 [::1]，而扩展 SW 把 localhost 解析成
+  // 127.0.0.1，WS 连接 ERR_CONNECTION_REFUSED → wxt:reload-content-script
+  // 收不到 → 动态注册不下发 → 页面零注入（2026-11-15 实锤）。
   dev: {
     server: {
       port: 3060,
       strictPort: true,
+      host: true,
     },
   },
   manifest: {
