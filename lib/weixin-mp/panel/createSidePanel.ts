@@ -317,17 +317,15 @@ export function createSidePanel(): PanelRefs {
     if (sm != null) {
       sm.style.setProperty('top', topVal + 'px', 'important')
       sm.style.setProperty('padding-top', TOPBAR_GAP + 'px', 'important')
-      // 原生 padding-bottom 归零（2026-11-16 用户报「侧栏底部多余空带」）：列被
-      // 拉长（top=TOPBAR_H）后钉底本身就是呼吸缝，原生底内边距在其上再叠一层
-      // 无主空带。归零让内容贴到列底；关闭开关 removeProperty 还原原生。
-      // 底缝同样归 TOPBAR_GAP 管（2026-11-16 ego 实测收口）：微信原生写
-      // bottom:-8 + margin-bottom:24（净 16px）——滚动条轨道止于视口底上方
-      // 16px 处，与顶部受管的 10px 不对称、轨道看着「提前结束」。改写为
-      // bottom:TOPBAR_GAP + margin-bottom:0，上下呼吸缝对称且全由常量派生。
-      // 写在 applySidemenuTop 内随 observer 重断言自愈（微信整体重写 style
-      // 属性也会补回）。
-      sm.style.setProperty('padding-bottom', '0', 'important')
-      sm.style.setProperty('bottom', TOPBAR_GAP + 'px', 'important')
+      // 底缝与顶部同构（2026-11-16 ego 实测两轮收口）：列体**贴死视口底**
+      //（bottom:0），呼吸缝以 padding-bottom(TOPBAR_GAP) 呈现在列内部——与
+      // 顶部「列体贴横条底 + padding-top 缝」完全镜像。此前两版都有轨道下悬空：
+      // ①微信原生 bottom:-8+margin-bottom:24（净 16px）；②bottom:TOPBAR_GAP
+      // 上浮（列不贴底，轨道下仍浮 10px）。滚动条轨道贯通列底（轨道铺满
+      // padding box，含上下 padding 区），窗口底不再露空带。写在
+      // applySidemenuTop 内随 observer 重断言自愈。
+      sm.style.setProperty('padding-bottom', TOPBAR_GAP + 'px', 'important')
+      sm.style.setProperty('bottom', '0', 'important')
       sm.style.setProperty('margin-bottom', '0', 'important')
     }
     let sideTop = document.getElementById(SIDE_TOP_STYLE_ID)

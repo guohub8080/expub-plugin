@@ -158,7 +158,7 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 **侧栏定位机制（一切布局改动的地基，实测三件套）**：
 
 - 侧栏 `#js_mp_sidemenu`（内含 `#js_side_article_list` = 面板挂载点）是 **position:fixed 悬浮层**（offsetParent=null）：原生 top:100 + 钉底 bottom:16，**高度 = 视口高 − top − 16 随 top 自动拉伸**——top 一个属性同时决定「上沿位置」和「列高」。「侧栏上方空隙」不是兄弟元素占位（wrp 子元素清单实测否决），是 fixed 层自己的原生 top 偏移。
-- 自绘横条上线后侧栏 top = TOPBAR_H（元素顶贴横条底，顶缝以 padding-top 呈现）+ 避让间距（TOPBAR_GAP=10）；编辑区避让目标 = TOPBAR_H + TOPBAR_GAP，与侧栏内容起点同常量派生。**TOPBAR_H = 54（C 方案原生页头实高）**——⚠ 曾滞留旧自绘横条的 50px，C 方案（2026-10-18）漏改 4px：侧栏顶被横条压住、两列呼吸缝 10→6px（2026-11-15 用户报「侧栏高低不对」实锤修正）。
+- 自绘横条上线后侧栏 top = TOPBAR_H（元素顶贴横条底，顶缝以 padding-top 呈现）+ 避让间距（TOPBAR_GAP=10）；编辑区避让目标 = TOPBAR_H + TOPBAR_GAP，与侧栏内容起点同常量派生。**TOPBAR_H = 54（C 方案原生页头实高）**——⚠ 曾滞留旧自绘横条的 50px，C 方案（2026-10-18）漏改 4px：侧栏顶被横条压住、两列呼吸缝 10→6px（2026-11-15 用户报「侧栏高低不对」实锤修正）。**底缝与顶部同构镜像**：列体贴死视口底（bottom:0 + margin-bottom:0，压掉微信原生 bottom:-8+margin-bottom:24 净 16px），缝以 padding-bottom(TOPBAR_GAP) 呈现——滚动条轨道贯通列底；「列体上浮式底缝」不论 16px 还是 10px 都会令轨道下悬空（2026-11-16 ego 实测两轮收口）。
 - **右侧编辑器避让 = area 的 padding-top**：`.weui-desktop-layout__main` 的 padding-top 由微信 JS 动态管理（sticky 收缩随滚动 30/20/0 变、带过渡动画、内联 important）。打法（applyEditorOffset）：以卡片容器 `.js_main_inner` 的**文档位**（rect.top+scrollY，滚动无关）为目标，差值折进 area 的 padding-top（inline important、≤3 轮收敛、150ms 防抖重断言）。**⚠ 载体排除史**：main 的 padding（对轰 sticky 动画 → 微任务风暴冻结整页）；area 的 margin（margin 折叠穿透无 padding 的 main 一路顶到 body）；transform（会让内部 fixed 侧栏改锚）。
 - 列表内容高度内容自适应（容器拉高后卡片下方有留白；列表撑满整列是未做的下一颗旋钮）。
 
