@@ -1582,10 +1582,15 @@ export function createSidePanel(): PanelRefs {
         // 这里只做样式整形：压高、白底、收紧 padding、隐藏空占位（让出 339px）
         '.edui-editor-toolbarbox,.editor-toolbarbox-placeholder,#bottom_main{display:none!important}',
         '#header{height:54px!important}',
-        '.weui-desktop-head{background:#fff!important;border-bottom:1px solid #ececec!important;box-shadow:0 1px 3px rgba(0,0,0,.04)!important;z-index:999!important}',
+        // head 原生实高 55px，比 #header 的 54 高 1px 会渗出底边——同步钉 54
+        '.weui-desktop-head{background:#fff!important;border-bottom:1px solid #ececec!important;box-shadow:0 1px 3px rgba(0,0,0,.04)!important;z-index:999!important;height:54px!important}',
         '.media_header_placeholder{display:none!important}',
-        // 左内边距让出 logo 列（logo 占 30..146）；右收紧
-        '.media_header_wrap{padding-top:9px!important;padding-bottom:9px!important;padding-left:158px!important;padding-right:16px!important}',
+        // 左内边距让出 logo 列（logo 占 30..146）；右收紧。⚠ wrap 高度钉死 54
+        // (border-box)（2026-11-16 ego 逐帧采样实锤）：格式模式隐藏原生插入排
+        // 后，行高随剩余最矮内容塌到 34（wrap 52≠54），右端图标 36↔34 压弹、
+        // 整行上移 1px——「图标蹦跳」真身。钉高后行内容区恒 36（54−9−9），
+        // 任何孩子显隐都不再牵动行高；head 亦钉 54（原生 55 渗出 #header 底边）。
+        '.media_header_wrap{padding-top:9px!important;padding-bottom:9px!important;padding-left:158px!important;padding-right:16px!important;height:54px!important;box-sizing:border-box!important}',
         // 追加件（动作钮组）靠右：margin-left:auto 吃掉中段剩余空间，紧贴账号区
         '#header #expubgo-top-bar{margin-left:auto!important}',
         // 账号区不参与 flex 生长（否则会把头像推离动作钮）
