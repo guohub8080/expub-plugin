@@ -318,12 +318,17 @@ export function createSidePanel(): PanelRefs {
       sm.style.setProperty('top', topVal + 'px', 'important')
       sm.style.setProperty('padding-top', TOPBAR_GAP + 'px', 'important')
       // 原生 padding-bottom 归零（2026-11-16 用户报「侧栏底部多余空带」）：列被
-      // 拉长（top=TOPBAR_H）且钉底 bottom:16 本身就是呼吸缝，原生底内边距在其
-      // 上再叠一层无主空带——列表下方凭空多一截空白。归零让内容贴到列底，底缝
-      // 只留 bottom:16 一层，与顶部受管的 padding-top(TOPBAR_GAP) 对称；关闭
-      // 开关 removeProperty 还原原生。写在 applySidemenuTop 内随 observer
-      // 重断言自愈（微信整体重写 style 属性也会补回）。
+      // 拉长（top=TOPBAR_H）后钉底本身就是呼吸缝，原生底内边距在其上再叠一层
+      // 无主空带。归零让内容贴到列底；关闭开关 removeProperty 还原原生。
+      // 底缝同样归 TOPBAR_GAP 管（2026-11-16 ego 实测收口）：微信原生写
+      // bottom:-8 + margin-bottom:24（净 16px）——滚动条轨道止于视口底上方
+      // 16px 处，与顶部受管的 10px 不对称、轨道看着「提前结束」。改写为
+      // bottom:TOPBAR_GAP + margin-bottom:0，上下呼吸缝对称且全由常量派生。
+      // 写在 applySidemenuTop 内随 observer 重断言自愈（微信整体重写 style
+      // 属性也会补回）。
       sm.style.setProperty('padding-bottom', '0', 'important')
+      sm.style.setProperty('bottom', TOPBAR_GAP + 'px', 'important')
+      sm.style.setProperty('margin-bottom', '0', 'important')
     }
     let sideTop = document.getElementById(SIDE_TOP_STYLE_ID)
     if (sideTop == null) {
@@ -1645,8 +1650,10 @@ export function createSidePanel(): PanelRefs {
       }
       if (sidemenu != null) {
         sidemenu.style.removeProperty('margin-top')
+        sidemenu.style.removeProperty('margin-bottom')
         sidemenu.style.removeProperty('padding-top')
         sidemenu.style.removeProperty('padding-bottom')
+        sidemenu.style.removeProperty('bottom')
         sidemenu.style.removeProperty('top')
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
