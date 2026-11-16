@@ -317,6 +317,13 @@ export function createSidePanel(): PanelRefs {
     if (sm != null) {
       sm.style.setProperty('top', topVal + 'px', 'important')
       sm.style.setProperty('padding-top', TOPBAR_GAP + 'px', 'important')
+      // 原生 padding-bottom 归零（2026-11-16 用户报「侧栏底部多余空带」）：列被
+      // 拉长（top=TOPBAR_H）且钉底 bottom:16 本身就是呼吸缝，原生底内边距在其
+      // 上再叠一层无主空带——列表下方凭空多一截空白。归零让内容贴到列底，底缝
+      // 只留 bottom:16 一层，与顶部受管的 padding-top(TOPBAR_GAP) 对称；关闭
+      // 开关 removeProperty 还原原生。写在 applySidemenuTop 内随 observer
+      // 重断言自愈（微信整体重写 style 属性也会补回）。
+      sm.style.setProperty('padding-bottom', '0', 'important')
     }
     let sideTop = document.getElementById(SIDE_TOP_STYLE_ID)
     if (sideTop == null) {
@@ -1639,6 +1646,7 @@ export function createSidePanel(): PanelRefs {
       if (sidemenu != null) {
         sidemenu.style.removeProperty('margin-top')
         sidemenu.style.removeProperty('padding-top')
+        sidemenu.style.removeProperty('padding-bottom')
         sidemenu.style.removeProperty('top')
       }
       document.querySelector<HTMLElement>('.weui-desktop-layout__main__area')?.style.removeProperty('padding-top')
