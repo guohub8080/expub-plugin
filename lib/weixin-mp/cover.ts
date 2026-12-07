@@ -16,6 +16,10 @@
  * 2. 方图预览卡（挂在编辑器「封面和摘要」组内，只读镜像编辑器实时状态）：
  *    三层降级探测 crop-hook 真图 → Vue 坐标还原 → 大图居中近似；徽标颜色
  *    标可信度（绿>蓝>琥珀）；协议见 @lib/messages 第 3 节。全程只读。
+ *
+ * 3. 主图（2.35:1）收纳态补刷：配置区收进侧栏后微信自己刷不到主图（2026-12-07
+ *    用户实报「换封面后 1:1 刷新了、主图停旧图」），按草稿真值（CoverTruth）
+ *    补渲染——仅收纳态、仅显示≠真值时介入，见 syncMainCoverFromTruth。
  */
 import { isString, isNumber } from 'es-toolkit/predicate'
 import { defaultTo, isArray } from 'es-toolkit/compat'
@@ -138,6 +142,7 @@ function queryCoverProbe(timeoutMs = 2000): Promise<CoverProbe> {
         squareUrl: data.squareUrl,
         wideUrl: data.wideUrl,
         vueMatches: data.vueMatches,
+        truth: data.truth,
       })
     }
     const timer = setTimeout(() => finish({ source: 'none' }), timeoutMs)
@@ -280,7 +285,9 @@ async function computeSquareRender(bigUrl: string): Promise<SquareRender> {
   if (probe.source === 'crop-hook' && isString(probe.squareUrl) && probe.squareUrl.length > 0) {
     return { url: probe.squareUrl, label: '微信生成方图', tone: 'green' }
   }
-  // 2. Vue 状态：方图 URL / 坐标还原 / 原图居中 / 宽图近似
+  // 2. Vue 状态：方图 URL / 坐标还原 / 原图居中 / 宽图近似。2026-12-07 起这层
+  //    由草稿真值供数（page-bridge readEditorCoverTruth）——草稿里就存着服务端
+  //    切好的真方图 cdn_1_1_url；此前探测够不着，页面加载后一直落到第 3 层近似
   const picked = pickVueCover(probe)
   if (picked) {
     if (picked.kind === 'square-url') return { url: picked.url, label: '微信方图（草稿数据）', tone: 'green' }
@@ -344,4 +351,78 @@ export function initCoverUpdatedListener() {
     clearTimeout(squareSyncTimer)
     squareSyncTimer = setTimeout(() => void syncSquarePreview(), 300)
   })
+  // 主图补刷轮询（500ms，与 reconcileConfigRail 同节拍）：微信落数据后不一定
+  // 会动 DOM（收纳态下它的作用域查询落空），光靠 DOM observer 收不到信号，只能
+  // 定时对账。未收纳时 syncMainCoverFromTruth 在发任何事件前就返回，开销可忽略
+  setInterval(() => void syncMainCoverFromTruth(), 500)
+}
+
+// ── 主图（2.35:1）收纳态补刷（2026-12-07） ──
+// 症状（用户实报）：配置区收纳进侧栏后换封面，1:1 预览刷新了、微信自己的主图
+// 停在旧图，F5 才恢复——F5 后显示的正是草稿真值，即微信的**数据**更新了、它按
+// 原生位作用域查询去刷 DOM 那一步在收纳态下落空（与 AGENTS §3.5「原生位纪律」
+// 同型；1:1 预览是插件自渲染、吃 crop-hook 广播所以不受影响）。
+// 对策（用户定则）：不追微信那个 div 为什么不刷，读真值自己渲染。纪律：
+//   · 仅收纳态介入——原生位是微信自己的地盘，它刷不刷都不插手
+//   · 仅「屏幕显示 ≠ 真值」才补刷——微信自己刷对了就一行不写
+//   · 失步须连续两拍都在才动手：防微信「先刷 DOM 后落数据」的乐观更新窗口里
+//     我们把新图倒回旧图
+//   · 真值 cdn_url 是服务端裁好的 2.35 成品——cover 铺满即可，不套坐标
+// 仅头条图文（setting-group__cover_primary，与方图预览同范围）。
+const CONFIG_RAIL_ID = 'expubgo-config-rail'
+const MAIN_COVER_SEL = '#js_cover_area.setting-group__cover_primary .js_cover_preview_new'
+
+/** 图片 URL 的身份段（mmbiz 路径倒数第二段）。比整条 URL 稳：微信显示时换域名
+ *  （mmbiz.qlogo.cn → mmbiz.qpic.cn）、还可能换尺寸变体（/0? /640?），都不改它 */
+function imageKeyOf(url: string): string {
+  try {
+    const segs = new URL(url.replace(/&amp;/g, '&')).pathname.split('/').filter((s) => s !== '')
+    return segs.length >= 2 ? defaultTo(segs[segs.length - 2], '') : ''
+  } catch {
+    // 空串 / data:URI 之外的怪形态解析不了——整串当身份
+    return url
+  }
+}
+
+/** 上一拍到失步时的真值身份（两拍确认用）；空串 = 上一拍同步 */
+let mainCoverMismatchKey = ''
+
+/** 收纳态下主图与草稿真值失步时按真值补刷。返回是否写了 DOM */
+export async function syncMainCoverFromTruth(): Promise<boolean> {
+  try {
+    const node = document.querySelector<HTMLDivElement>(MAIN_COVER_SEL)
+    if (!node || node.closest('#' + CONFIG_RAIL_ID) == null) {
+      mainCoverMismatchKey = ''
+      return false
+    }
+    const truth = (await queryCoverProbe()).truth
+    if (!truth) {
+      mainCoverMismatchKey = ''
+      return false
+    }
+    const mainUrl = truth.cdn235Url !== '' ? truth.cdn235Url : truth.cdnUrl
+    if (mainUrl === '') {
+      mainCoverMismatchKey = ''
+      return false
+    }
+    const shownKey = imageKeyOf(extractBgUrl(node))
+    // 两个成品字段任一对上即算同步（cdn_235_1_url 与 cdn_url 通常同图）
+    if (shownKey === imageKeyOf(mainUrl) || shownKey === imageKeyOf(truth.cdnUrl)) {
+      mainCoverMismatchKey = ''
+      return false
+    }
+    const mismatchKey = imageKeyOf(mainUrl)
+    if (mismatchKey !== mainCoverMismatchKey) {
+      // 第一拍到失步：先记账，下一拍还在才动手
+      mainCoverMismatchKey = mismatchKey
+      return false
+    }
+    mainCoverMismatchKey = ''
+    applyCropBackground(node, mainUrl)
+    console.info('[ExPubPlugin][cover] 主图与草稿真值失步，已按真值补刷')
+    return true
+  } catch (err) {
+    console.warn('[ExPubPlugin][cover] 主图补刷异常', err)
+    return false
+  }
 }

@@ -96,6 +96,10 @@ export interface MpResult {
 //   b) vue-state：沿 #js_cover_area 遍历元素 __vue__ 状态，找 picCrop_1_1 /
 //      oriImgUrl / cdn_1_1_url 等键（坐标 + 原图 → 隔离世界做同款几何渲染）
 // 两路都空时由 weixin-mp.content.ts 降级为「大图居中裁剪」近似预览。
+// **2026-12-07 现场修正（ego 实测）**：上面「没有独立 URL 可读」不成立——编辑器
+// 内存里就存着成品 URL（见 CoverTruth），此前 b) 的深搜深度不够、在真页面上
+// 零命中，才一直读到空。b) 现由 page-bridge 的 readEditorCoverTruth 按已验证
+// 路径供数，三种来源的应答都带 truth 字段。
 
 export const COVER_QUERY_EVENT = 'expubgo-cover-query'
 export const COVER_RESULT_EVENT = 'expubgo-cover-result'
@@ -139,6 +143,30 @@ export interface CoverQuery {
   requestId: string
 }
 
+/** 编辑器草稿里的封面真值（2026-12-07 ego 现场实证）：微信把草稿数据存在编辑器
+ *  根实例 #js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]，
+ *  由 page-bridge（主世界）只读取出。URL 字段**全是服务端裁好的成品**（实测
+ *  原图 1280×1809 → 2.35 成品 951×404、1:1 成品 1280×1279）——渲染时
+ *  background-size:cover 铺满即可，不能再套裁剪坐标（那是二次裁剪） */
+export interface CoverTruth {
+  /** 2.35:1 主图成品（cdn_url；微信显示时把域名 mmbiz.qlogo.cn 换成
+   *  mmbiz.qpic.cn，路径相同——比较图片身份不能比域名） */
+  cdnUrl: string
+  /** 2.35:1 成品的另一字段（cdn_235_1_url；可能为空串） */
+  cdn235Url: string
+  /** 1:1 方图成品（cdn_1_1_url；可能为空串——从未裁剪确认时） */
+  cdn11Url: string
+  /** 原图（cdn_url_back） */
+  originUrl: string
+  /** crop_list_percent 里 2.35_1 的归一化坐标 [x1,y1,x2,y2]（2026-12-07 实测：
+   *  原图尺寸 × 坐标 = 成品尺寸，逐项吻合）；该比例未裁（全零）或缺失时不带。
+   *  ⚠ 成品 URL 已是裁剪结果——这几个坐标只用于「拿原图自行还原」的场合，
+   *  渲染成品 URL 时不能再套（二次裁剪） */
+  crop235?: number[]
+  /** crop_list_percent 里 1_1 的归一化坐标，规则同 crop235 */
+  crop11?: number[]
+}
+
 /** 探测结果：source 标明数据来自哪一层（可信度 crop-hook > vue-state > none） */
 export interface CoverProbe {
   source: 'crop-hook' | 'vue-state' | 'none'
@@ -148,6 +176,8 @@ export interface CoverProbe {
   wideUrl?: string
   /** vue-state：捞到的疑似封面状态对象（浅拷贝，只保留 string/number/array 值） */
   vueMatches?: Record<string, unknown>[]
+  /** 草稿真值（三种来源下都尽量带上；编辑器未就绪/页面改版取不到则缺省） */
+  truth?: CoverTruth
 }
 
 export interface CoverQueryResult extends CoverProbe {

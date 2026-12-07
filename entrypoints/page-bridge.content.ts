@@ -20,13 +20,17 @@
  * 另承载「方形封面（1:1）预览」的只读探测通道（协议第 3 节）：document_start
  * 起 hook fetch/XHR 捕获 cropimage?action=crop_multi 响应（微信服务端生成的
  * 真 1:1 方图 URL），并提供沿 #js_cover_area 遍历 __vue__ 状态的封面坐标
- * 探测——两者都严格只读，绝不写页面任何状态。
+ * 探测 + 按已验证路径读取草稿封面真值（readEditorCoverTruth，2026-12-07）
+ * ——全部严格只读，绝不写页面任何状态。
  *
  * 该 JSAPI 是内部未文档化接口（微信改版可能变）——调用方必须把每次调用
  * 当作可失败对待，并保留 DOM 回退路线。
  */
-import { isFunction, isString, isNumber, isNotNil } from 'es-toolkit/predicate'
-import { defaultTo, isArray, isPlainObject } from 'es-toolkit/compat'
+// isPlainObject 从 predicate 入口导入（2026-12-07）：compat 入口的签名是
+// (object?: any) => boolean——不是类型守卫，收窄不了 unknown；predicate 入口才是
+// value is Record<PropertyKey, any>。两者对普通对象判定一致（§8：isXxx 一律走 predicate）
+import { isFunction, isString, isNumber, isNotNil, isPlainObject } from 'es-toolkit/predicate'
+import { defaultTo, isArray } from 'es-toolkit/compat'
 import {
   MP_INVOKE_EVENT,
   MP_RESULT_EVENT,
@@ -43,6 +47,7 @@ import {
   type MpResult,
   type MpApiName,
   type CoverQueryResult,
+  type CoverTruth,
 } from '@lib/messages'
 
 /** 编辑器内部桥接对象的形状（未文档化，仅用到部分） */
@@ -218,7 +223,10 @@ export default defineContentScript({
       }
     }
 
-    /** 封面状态相关的键名（vue 状态里见过/预期会见的：坐标、URL、fileid） */
+    /** 封面状态相关的键名（vue 状态里见过/预期会见的：坐标、URL、fileid）。
+        ⚠ 仅旧的无差别深搜在用——真页面上够不着真值（2026-12-07 实测零命中），
+        真值由下方 readEditorCoverTruth 按已验证路径读取，这里留作页面改版后的
+        兜底 */
     function isCoverKey(key: string): boolean {
       return /pic_?crop/i.test(key)
         || /^crop_?list/i.test(key)
@@ -268,6 +276,154 @@ export default defineContentScript({
       return matches
     }
 
+    // ── 封面真值（2026-12-07 ego 现场实证）──上面的无差别深搜在真页面上够不着
+    // 真值（真值在 $data 下第 4 层、深搜只下钻 3 层，且只在收纳态才有带 __vue__
+    // 的祖先，实测零命中）：微信把草稿数据存在**编辑器根实例**上
+    //   #js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]
+    //（Vue 响应式对象；ueditor.opt.appmsg_data 只是初始快照，活数据在
+    // .appmsg_data；ueditor 本身是类实例，不是普通对象）。封面相关字段**全是
+    // 服务端裁好的成品 URL**（实测原图 1280×1809 → 2.35 成品 951×404、1:1
+    // 成品 1280×1279）：
+    //   cdn_url / cdn_235_1_url → 2.35:1 主图成品（微信显示时把域名换成
+    //                            mmbiz.qpic.cn，路径相同）
+    //   cdn_1_1_url             → 1:1 方图成品
+    //   cdn_url_back            → 原图
+    //   crop_list               → JSON 串，且**HTML 实体编码**（字面量 &quot;——
+    //     先解码再 parse）：{crop_list:[…], crop_list_percent:[…]}，两表同形
+    //     [{ratio,x1,y1,x2,y2,file_id}…]，ratio ∈ 2.35_1 / 1_1 / 3_4 / 16_9 /
+    //     video / finder。**归一化坐标在 crop_list_percent**——实测反推与成品
+    //     逐项吻合：原图 1280×1809 × [1_1]=[0,0,1,0.7076] → 1280×1280、×
+    //     [2.35_1]=[0,0,0.7435,0.2238] → 952×405（成品 1280×1279 / 951×404，
+    //     差 1 为取整）；crop_list 实测全零（含义未明）。未裁过的比例全零。
+    //     ⚠ 手工拖过裁剪框后的坐标形态未验证（手头草稿是默认裁剪）
+    // 多图文的「当前篇」定位同样**未现场验证**（手头只有单篇草稿）：唯一一篇 →
+    // 即它；多篇 → 标题与 #title 唯一匹配的那篇，否则退 [0]（头条）。全程只读。
+
+    /** 逐键下钻对象字面量（Vue 响应式数据仍是 plain object）；任一层不符即 undefined */
+    function dig(obj: unknown, ...keys: string[]): unknown {
+      let cur = obj
+      for (const key of keys) {
+        if (!isPlainObject(cur)) return void 0
+        cur = cur[key]
+      }
+      return cur
+    }
+
+    /** 解 HTML 实体（crop_list 实测带 &quot;）。纯替换、不碰 DOM */
+    function decodeHtmlEntities(raw: string): string {
+      return raw
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&apos;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&')
+    }
+
+    function pickCurrentItem(items: unknown): Record<string, unknown> | undefined {
+      if (!isArray(items)) return void 0
+      const list: Record<string, unknown>[] = []
+      for (const item of items) {
+        if (isPlainObject(item)) list.push(item)
+      }
+      const first = list[0]
+      if (!isNotNil(first)) return void 0
+      if (list.length === 1) return first
+      const titleEl = document.getElementById('title')
+      const rawTitle = isNotNil(titleEl)
+        ? defaultTo((titleEl as HTMLInputElement).value, defaultTo(titleEl.textContent, ''))
+        : ''
+      const title = rawTitle.trim()
+      if (title !== '') {
+        const titled = list.filter((item) => item['title'] === title)
+        if (titled.length === 1 && isNotNil(titled[0])) return titled[0]
+      }
+      return first
+    }
+
+    /** 解出两份裁剪表，按优先级排：[crop_list_percent, crop_list]（归一化坐标在
+        percent 表，见上方实证；全零的 crop_list 排后自然落空） */
+    function parseCropLists(raw: unknown): Record<string, unknown>[][] {
+      if (!isString(raw) || raw === '') return []
+      try {
+        const data: unknown = JSON.parse(decodeHtmlEntities(raw))
+        const out: Record<string, unknown>[][] = []
+        for (const key of ['crop_list_percent', 'crop_list']) {
+          const list = dig(data, key)
+          if (!isArray(list)) continue
+          const entries: Record<string, unknown>[] = []
+          for (const entry of list) {
+            if (isPlainObject(entry)) entries.push(entry)
+          }
+          out.push(entries)
+        }
+        return out
+      } catch {
+        /* 结构不符（页面改版）——视为无裁剪表 */
+        return []
+      }
+    }
+
+    /** 裁剪表里指定比例的归一化坐标 [x1,y1,x2,y2]；全零（该比例未裁）、越出
+        0-1（量纲不符）或缺失 → undefined */
+    function cropOf(cropLists: Record<string, unknown>[][], ratio: string): number[] | undefined {
+      for (const entries of cropLists) {
+        for (const entry of entries) {
+          if (entry['ratio'] !== ratio) continue
+          const coords = [entry['x1'], entry['y1'], entry['x2'], entry['y2']]
+          if (!coords.every(isNumber)) continue
+          const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = coords
+          const inRange = coords.every((n) => n >= -0.001 && n <= 1.001)
+          if (inRange && x2 > x1 && y2 > y1) return coords
+        }
+      }
+      return void 0
+    }
+
+    function readEditorCoverTruth(): CoverTruth | undefined {
+      const root = document.getElementById('js_side_article_list') as (Element & { __vue__?: unknown }) | null
+      const vm = root?.__vue__ as { $data?: unknown } | undefined
+      const data: unknown = vm?.$data
+      // ⚠ ueditor 是类实例（原型是页面自带的压缩类，实测非 Object.prototype）——
+      // 过不了 isPlainObject，这一跳按结构取、不走 dig；appmsg_data 及以下都是
+      // 普通对象
+      const ueditor: unknown = isPlainObject(data) ? data['ueditor'] : void 0
+      const appmsgData = (ueditor as { appmsg_data?: unknown } | undefined)?.appmsg_data
+      const item = pickCurrentItem(dig(appmsgData, 'multi_item'))
+      if (!item) return void 0
+      const urlOf = (key: string): string => {
+        const value = item[key]
+        return isString(value) && value.length > 0 ? value : ''
+      }
+      const truth: CoverTruth = {
+        cdnUrl: urlOf('cdn_url'),
+        cdn235Url: urlOf('cdn_235_1_url'),
+        cdn11Url: urlOf('cdn_1_1_url'),
+        originUrl: urlOf('cdn_url_back'),
+      }
+      const cropLists = parseCropLists(item['crop_list'])
+      const crop235 = cropOf(cropLists, '2.35_1')
+      const crop11 = cropOf(cropLists, '1_1')
+      if (isNotNil(crop235)) truth.crop235 = crop235
+      if (isNotNil(crop11)) truth.crop11 = crop11
+      const hasAnyUrl = truth.cdnUrl !== '' || truth.cdn235Url !== ''
+        || truth.cdn11Url !== '' || truth.originUrl !== ''
+      return hasAnyUrl ? truth : void 0
+    }
+
+    /** vue-state 层供数：真值取到就折成隔离世界 pickVueCover 认识的键形（真值
+        里本就有 cdn_1_1_url、cdn_url_back=原图）；取不到（页面改版 / 编辑器未
+        就绪）才退回上面的无差别深搜 */
+    function vueMatchesOf(truth: CoverTruth | undefined): Record<string, unknown>[] {
+      if (isNotNil(truth)) {
+        const usable = truth.cdn11Url !== '' || truth.originUrl !== '' || truth.cdnUrl !== ''
+        return usable
+          ? [{ cdn_1_1_url: truth.cdn11Url, oriImgUrl: truth.originUrl, picCrop_1_1: truth.crop11, cdn_url: truth.cdnUrl }]
+          : []
+      }
+      return probeVueCoverState()
+    }
+
     document.addEventListener(COVER_QUERY_EVENT, (event) => {
       let query: { requestId?: string } | undefined
       try { query = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
@@ -281,17 +437,20 @@ export default defineContentScript({
         } catch { /* 页面正在卸载——尽力而为 */ }
       }
       try {
-        // 优先级：crop_multi 捕获（真图）> Vue 状态（坐标/URL）> 什么都没有
+        // 优先级：crop_multi 捕获（真图）> 草稿真值 / Vue 状态（坐标/URL）>
+        // 什么都没有。truth（已验证路径的草稿真值）三种来源下都随包返回——
+        // 隔离世界的主图补刷只认它（见 cover.ts syncMainCoverFromTruth）
+        const truth = readEditorCoverTruth()
         if (isNotNil(cropCache.squareUrl)) {
-          reply({ source: 'crop-hook', squareUrl: cropCache.squareUrl, wideUrl: cropCache.wideUrl })
+          reply({ source: 'crop-hook', squareUrl: cropCache.squareUrl, wideUrl: cropCache.wideUrl, truth })
           return
         }
-        const vueMatches = probeVueCoverState()
+        const vueMatches = vueMatchesOf(truth)
         if (vueMatches.length > 0) {
-          reply({ source: 'vue-state', vueMatches })
+          reply({ source: 'vue-state', vueMatches, truth })
           return
         }
-        reply({ source: 'none', wideUrl: cropCache.wideUrl })
+        reply({ source: 'none', wideUrl: cropCache.wideUrl, truth })
       } catch (err) {
         console.warn('[ExPubPlugin][cover] 探测异常，走降级', err)
         reply({ source: 'none' })

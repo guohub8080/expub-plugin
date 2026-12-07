@@ -39,7 +39,7 @@
 ### 2.3 开发与验证
 
 1. `pnpm install` → `pnpm build` → `chrome://extensions` 开发者模式「加载已解压」选 **`.output/chrome-mv3`**（不是仓库根！根目录无 manifest）。
-2. 开发用 `pnpm dev`：把 **`.output/chrome-mv3-dev`** 加载为已解压扩展（一次），之后保存代码 → 自动增量重编 + 重载扩展；已打开页面仍需 F5（扩展重载不重注入旧页面，旧实例靠 `browser.runtime?.id` 自检并提示刷新）。dev server 固定端口 **3060**（strictPort，`pnpm dev` 启动前预杀 3060 占用进程）——端口不漂移，排热重载失联时不猜端口；该 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），浏览器直接访问其根路径 404 属正常，不是故障。server 已配 `host: true` **双栈监听**——不配时 Vite 只绑 localhost 解析到的第一个栈（本机实测仅 `[::1]`），而扩展 SW 把 localhost 解析成 127.0.0.1 → WS `ERR_CONNECTION_REFUSED` → 动态注册不下发 → **页面零注入**（2026-11-15 实锤；症状：SW 控制台 "Failed to connect to dev server"，但 DNR 等 background 功能一切正常——极易误判为扩展坏了）。
+2. 开发用 `pnpm dev`：把 **`.output/chrome-mv3-dev`** 加载为已解压扩展（一次），之后保存代码 → 自动增量重编 + 重载扩展；已打开页面仍需 F5（扩展重载不重注入旧页面，旧实例靠 `browser.runtime?.id` 自检并提示刷新）。dev server 固定端口 **3060**（strictPort，`pnpm dev` 启动前预杀 3060 占用进程）——端口不漂移，排热重载失联时不猜端口；该 server 只服务扩展运行时（模块加载 + 热重载 WebSocket），浏览器直接访问其根路径 404 属正常，不是故障。server 已配 `host: '::'` **双栈监听**（WXT 该项类型只收 string，写 `true` 会 TS2322，运行时等效）——不配时 Vite 只绑 localhost 解析到的第一个栈（本机实测仅 `[::1]`），而扩展 SW 把 localhost 解析成 127.0.0.1 → WS `ERR_CONNECTION_REFUSED` → 动态注册不下发 → **页面零注入**（2026-11-15 实锤；症状：SW 控制台 "Failed to connect to dev server"，但 DNR 等 background 功能一切正常——极易误判为扩展坏了）。**dev 卡离了 dev server 同样零注入**（2026-12-07 实锤）：装的是 `chrome-mv3-dev` 而没起 `pnpm dev` → 卡片挂「Errors」（内容即 `ws://localhost:3060` refused）→ 先起服务、再在扩展页点重载、再 F5。未打包扩展的 ID 由目录绝对路径哈希得出（`chrome-mv3` 与 `chrome-mv3-dev` 各一个），看卡片 ID 即知装的是哪份构建。
 3. 联调两端：本地起 ExPubGo（localhost）点「发送至插件」，再开微信编辑器页面看面板。
 4. 商店 zip：`pnpm pack-zip`。版本号两处同步：`package.json` 与 `wxt.config.ts` 的 `manifest.version`。
 5. 重出图标：改 `dev/icon.svg` 后，用 `dev/render-icon.html` 文件头注释里的 headless Chrome 命令把 16/32/48/128 各渲染回 `public/icons/`。
@@ -109,6 +109,8 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 - **域名护栏（纵深防御）**：仅微信图床（qpic.cn 及子域）可进 JSAPI，非微信图床链接跳过并计入 missed。
 - **导入流程钉原生位**：微信保存管线对封面状态的读取按原生位做作用域查询——容器在挂栏时封面不进草稿（用户实锤「插件导入时缩到左边封面没保存上」）。一键导入 / 导入并保存全流程 `holdNativeForImport`（90s 上限防泄漏），finally 释放并直调对账收回。桥接 = panel/refs.ts 模块级晚绑定 impl（收纳机具在 createSidePanel 闭包内，面板未建时 no-op）。
 - **方图（1:1）预览卡**：编辑器实时状态只读镜像（crop-hook 真图 → Vue 坐标还原 → 大图近似三层降级），挂「封面和摘要」组 content_main 紧后兄弟；仅头条图文注入。与面板快照（发送时刻定格）语义不同。
+- **封面真值（2026-12-07 ego 现场实证）**：微信把草稿数据存在**编辑器根实例**上——`#js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]`（Vue 响应式；`ueditor` 是类实例过不了 `isPlainObject`；`opt.appmsg_data` 只是初始快照，活数据在 `.appmsg_data`）。封面字段**全是服务端裁好的成品 URL**：`cdn_url` = `cdn_235_1_url`（2.35 主图）、`cdn_1_1_url`（1:1 方图）、`cdn_url_back`（原图）——实测原图 1280×1809 → 951×404 / 1280×1279。`crop_list` 是 **HTML 实体编码**的 JSON 串（字面量 `&quot;`，先解码再 parse），**归一化坐标在 `crop_list_percent`**（原图尺寸 × 坐标 = 成品尺寸逐项吻合；`crop_list` 实测全零）。微信显示时把域名 `mmbiz.qlogo.cn` 换成 `mmbiz.qpic.cn`、路径相同——**比较图片身份比路径 id 段，不能比域名**。由 page-bridge `readEditorCoverTruth` 只读取出、随 `COVER_RESULT` 的 `truth` 字段返回。旧 vue-state 深搜（沿 `#js_cover_area` 找 `__vue__`、`$data` 只下钻 3 层）在真页面上够不着、零命中——接上真值后 1:1 预览的 vue-state 层才真正生效（页面加载后不再落到「近似」）。
+- **主图收纳态补刷（`syncMainCoverFromTruth`）**：收纳后换封面，1:1 预览刷新、微信自己的主图停在旧图——微信的**数据**更新了，它按原生位作用域查询刷 DOM 那一步在收纳态落空（原生位纪律同型）。对策（用户定则）：不追微信那个 div 为什么不刷，读真值自己渲染。四条纪律：①仅收纳态介入（原生位是微信的地盘）；②仅「显示 ≠ 真值」才写一行（比路径 id 段，微信自己刷对了就不碰）；③失步须**连续两拍**都在才动手（500ms 节拍，防微信「先刷 DOM 后落数据」的乐观更新窗口里把新图倒回旧图）；④真值已是裁好的成品，`cover` 铺满即可、**不套坐标**（二次裁剪）。`applyConfigRail` 搬回挂栏时先拍第一拍（实测 286ms 补上；纯轮询 925ms）。仅头条图文。**未现场验证**：多图文的当前篇定位（现按标题唯一匹配、否则退 [0]）、手工拖过裁剪框后的坐标形态。ego 实测：原生位失步 1.6s 零写入、补刷后 2.3s 零写入。
 - 清空编辑器尽力移除封面（候选控件/确认框全步埋点）。
 
 ### 3.5 配置收纳到侧边（第三颗开关，storage 键 `expubgoSideConfig`）
@@ -134,6 +136,7 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 - **渲染崩塌抢救为最后防线**（`rescueUnstowOnRenderError`）：RENDER_ERROR_EVENT 报错即软还原 + 6s 静默保持；抢救日志带现场探针。还原路径守卫：`configHomeEl.isConnected` 断链不还原；还原循环跳过 railHead。
 - **导入流程钉原生位**：见 §3.4。
 - **动作钮转调先软还原**：见 §3.6（挂栏态转调 → renderIconTips 崩 → 序列化参数脏 → 服务端 ret=200002「参数错误」；BJ-REPORT 拦截吞掉 unhandledrejection，事后抢救失明，必须事前还原）。
+- **封面主图刷新在收纳态落空**：微信刷主图 DOM 的作用域查询够不着挂栏里的节点——按真值补刷解决，见 §3.4「主图收纳态补刷」。
 
 **配置区不能套用顶栏的 C 思路（2026-10-18 实测）**：`#article_setting_area` 的原生位在**编辑器右侧列**（实测 x≈963、宽 462），不在侧栏列表里——「收纳到左边」必须跨列搬 DOM，不存在「原地只改样式」的选项。闪烁根源即软还原必须把真身搬回右侧（微信原生流程按原生位做作用域查询）。
 
@@ -170,7 +173,7 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 
 **顶栏整形（C 方案，2026-10-18 定稿）**：**不搬任何微信原生节点**。原生页头 `.weui-desktop-head` 本身就是 `position:fixed` 的 54px 横条（内含 logo 150 + 插入排 `.media_list_box` 957 + 账号区 `.js_header_account`），所谓「新版顶栏」= 样式整形而非重建：
 
-- 注入样式：`#header{height:54px}`（回收 46px 空白）、`.weui-desktop-head` 白底/下边框/阴影/z-999、`.media_header_placeholder` 隐藏（让出 339px）、`.media_header_wrap` padding 收紧（**左 124px 让出 logo 列**）。
+- 注入样式：`#header{height:54px}`（回收 46px 空白）、`.weui-desktop-head` 白底/下边框/阴影/z-999、`.media_header_placeholder` 隐藏（让出 339px）、`.media_header_wrap` padding 收紧（**左 158px 让出 logo 列**）。**行高必须钉死**（2026-11-16 ego 逐帧采样实锤）：`.media_header_wrap` 钉 `height:54px`（border-box）+ `.weui-desktop-head` 同钉 54（原生实高 55，多 1px 渗出 `#header` 底边）——不钉时行高靠「当时最高的孩子」撑，格式模式一隐藏原生插入排（36px）就塌向剩余的动作钮组（34px），右端图标 36↔34 压弹、整行上移 1px（「顶栏切换时图标蹦跳」真身）。钉后行内容区恒 36（54−9−9），任何孩子显隐都不再牵动行高。
 - 自绘件只**追加**：`#expubgo-top-bar` 容器挂进 `.media_header_wrap`（账号区之前），内含「格式」切换钮 + 格式行宿主 `#expubgo-format-host` + 三颗动作钮；`margin-left:auto` 靠右、账号区 `flex:0 0 auto` 不生长（动作钮与头像间隙 ≈8px）。
 - 追加件被 Vue 重渲染摘掉时，`applyBarLayout`（600ms×10 重试 + resize + observer）幂等挂回。
 - **格式模式**：只对原生插入排 `display:none!important` 显隐（不搬），UEditor `.edui-toolbar` 行搬进格式宿主（jQuery 体系安全）；文档导入 chip 搬入格式宿主、退出时送回（v-show 会写回 display，需 inline important 压制）。

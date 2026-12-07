@@ -49,7 +49,7 @@ import {
   BATCH_FLOW_EVENT,
   PREVIEW_URL_EVENT,
 } from '@lib/messages'
-import { watchSquarePreview } from '@lib/weixin-mp/cover'
+import { syncMainCoverFromTruth, watchSquarePreview } from '@lib/weixin-mp/cover'
 import { logDebug, getEditorHtml, triggerWeixinMpSave } from '@lib/weixin-mp/editor'
 import { EXPUB_PANEL_ID, bindNativeImportHoldImpls, type PanelRefs } from './refs'
 import { setFeedback } from './feedback'
@@ -2025,6 +2025,10 @@ export function createSidePanel(): PanelRefs {
     // 换文章/新建时 #js_cover_area 是新节点——cover.ts 的观察器还盯着旧的，重调
     // watchSquarePreview 让它观察到新节点（探测来源从 none 恢复到跟随新封面）
     watchSquarePreview()
+    // 主图对账（2026-12-07）：刚搬回挂栏时先拍第一拍——软还原期间（真身在原生
+    // 位）微信已把封面数据更新、而它刷 DOM 那步在收纳态落空的话，下一拍（≤500ms）
+    // 即按真值补刷（两拍确认见 cover.ts syncMainCoverFromTruth）
+    void syncMainCoverFromTruth()
     // 副标题（摘要）区移出行外（原生在 content_main 内、会卡在两图之间）→ 封面组尾；
     // 输入盒与 textarea 行内撑满框宽（原生按 677 卡片定宽，窄框里会不满/溢出）
     const descArea = document.getElementById('js_description_area')
