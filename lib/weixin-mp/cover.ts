@@ -359,16 +359,25 @@ export function initCoverUpdatedListener() {
 
 // ── 主图（2.35:1）收纳态补刷（2026-12-07） ──
 // 症状（用户实报）：配置区收纳进侧栏后换封面，1:1 预览刷新了、微信自己的主图
-// 停在旧图，F5 才恢复——F5 后显示的正是草稿真值，即微信的**数据**更新了、它按
-// 原生位作用域查询去刷 DOM 那一步在收纳态下落空（与 AGENTS §3.5「原生位纪律」
-// 同型；1:1 预览是插件自渲染、吃 crop-hook 广播所以不受影响）。
-// 对策（用户定则）：不追微信那个 div 为什么不刷，读真值自己渲染。纪律：
+// 停在旧图。实测机理：微信的 coverChange 在裁剪接口响应后跑，写数据 + 刷 DOM
+// 是同一个函数——数据写进了**文章控制器的模型**（ctrl.data，左侧卡片缩略图随之
+// 更新），刷 DOM 却用初始化时缓存的 #js_appmsg_editor.find(".js_cover_preview_new")
+// ——对账赶在响应前把配置区搬回了侧栏，那几行静默落空。
+// 两道防线：
+//   ① 根因修复 = createSidePanel 的「封面流程在途闸门」：裁剪请求在途期间把
+//      配置区钉在原生位，让微信自己的 coverChange 完整跑完（首选）
+//   ② 本函数 = 兜底：万一还有流程漏网（不经过裁剪接口的 coverChange），收纳态
+//      下「屏幕显示 ≠ 模型真值」时按真值把图补对——只补主图这一张，微信在
+//      coverChange 里做的其它 DOM 收尾它管不了，所以不能替代 ①
+// 纪律：
 //   · 仅收纳态介入——原生位是微信自己的地盘，它刷不刷都不插手
 //   · 仅「屏幕显示 ≠ 真值」才补刷——微信自己刷对了就一行不写
 //   · 失步须连续两拍都在才动手：防微信「先刷 DOM 后落数据」的乐观更新窗口里
 //     我们把新图倒回旧图
 //   · 真值 cdn_url 是服务端裁好的 2.35 成品——cover 铺满即可，不套坐标
 // 仅头条图文（setting-group__cover_primary，与方图预览同范围）。
+// ⚠ 真值必须读活模型：2026-12-07 第一版读的是 Vue 初始化快照（换封面后不变），
+//   拿它当真值会把新图倒回旧图——活模型位置见 page-bridge readEditorCoverTruth。
 const CONFIG_RAIL_ID = 'expubgo-config-rail'
 const MAIN_COVER_SEL = '#js_cover_area.setting-group__cover_primary .js_cover_preview_new'
 

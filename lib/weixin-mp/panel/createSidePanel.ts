@@ -47,6 +47,7 @@ import {
   CONSOLE_PULL_EVENT,
   CONSOLE_PULL_RESULT_EVENT,
   BATCH_FLOW_EVENT,
+  COVER_FLOW_EVENT,
   PREVIEW_URL_EVENT,
 } from '@lib/messages'
 import { syncMainCoverFromTruth, watchSquarePreview } from '@lib/weixin-mp/cover'
@@ -1853,6 +1854,58 @@ export function createSidePanel(): PanelRefs {
     nativeHoldUntil = Math.max(nativeHoldUntil, Date.now() + 2500)
     unstowForNativeFlow('批次弹窗信号', 2500)
   })
+  // ── 封面流程在途闸门（2026-12-07 实测定位）──
+  // 微信的 coverChange（裁剪成功后：写封面数据 + 刷主图 DOM）用初始化时缓存的
+  // #js_appmsg_editor.find(".js_cover_preview_new") 刷主图——配置区在挂栏里就
+  // 找不到，主图停在旧图（数据模型已是新图、左侧卡片缩略图也已是新图，唯独
+  // 主图那几行静默落空）。而 coverChange 在裁剪接口 crop_multi 的**响应之后**
+  // 才跑；用户点「确定」那一刻弹窗已关，对账原有的三道闸门（弹窗在场 / 静默
+  // 保持 / 静默窗）全部放行，下一个 500ms 节拍就把配置区搬回侧栏——服务端
+  // 裁图还在路上，必输。
+  // 对策：page-bridge 把 crop_multi 的发出 / 到达广播过来（COVER_FLOW_EVENT），
+  // 请求在途期间钉住原生位——第四道闸门：
+  //   start：在途计数 +1；此刻配置区若还在挂栏（没有弹窗的封面流程，如自动
+  //     默认封面、外部 JSAPI 换封面），立即软还原——同步链路，赶在响应之前
+  //   end：计数 −1；归零后留宽限再放行对账（微信的成功回调经 Promise 微任务
+  //     续跑到 coverChange，就发生在 end 之后几毫秒）
+  // 兜底：30s 等不到 end（网络挂起）强制放行，防闸门泄漏
+  const COVER_FLOW_GRACE_MS = 1000
+  const COVER_FLOW_MAX_WAIT_MS = 30000
+  let coverFlowPending = 0
+  let coverFlowHoldUntil = 0
+  let coverFlowGuard: ReturnType<typeof setTimeout> | 0 = 0
+  document.addEventListener(COVER_FLOW_EVENT, (event) => {
+    let payload: { phase?: string } | undefined
+    try { payload = JSON.parse((event as CustomEvent<string>).detail) } catch { return }
+    if (payload?.phase === 'start') {
+      if (coverFlowPending === 0) logRail('封面裁剪请求发出 → 钉住原生位直到响应')
+      coverFlowPending += 1
+      coverFlowHoldUntil = 0
+      clearTimeout(coverFlowGuard)
+      coverFlowGuard = setTimeout(() => {
+        coverFlowGuard = 0
+        if (coverFlowPending === 0) return
+        logRail('封面裁剪请求 ' + (COVER_FLOW_MAX_WAIT_MS / 1000) + 's 无响应，强制放行原生位')
+        coverFlowPending = 0
+        coverFlowHoldUntil = 0
+        reconcileConfigRail()
+      }, COVER_FLOW_MAX_WAIT_MS)
+      // 开关关着不折腾（原生位本来就是原生）
+      if (!configToggle.cb.checked) return
+      unstowForNativeFlow('封面流程在途', 1500)
+      return
+    }
+    if (payload?.phase === 'end') {
+      // 双实例叠加时 start/end 可能不配对——钳到 0 不为负
+      coverFlowPending = Math.max(0, coverFlowPending - 1)
+      if (coverFlowPending > 0) return
+      clearTimeout(coverFlowGuard)
+      coverFlowGuard = 0
+      coverFlowHoldUntil = Date.now() + COVER_FLOW_GRACE_MS
+      logRail('封面裁剪响应到达 → ' + COVER_FLOW_GRACE_MS + 'ms 后收回')
+      setTimeout(() => { reconcileConfigRail() }, COVER_FLOW_GRACE_MS + 60)
+    }
+  })
   // 导入流程钉原生位桥注入（微信保存管线读封面状态按原生位作用域查询——
   // 挂栏位封面不进草稿，2026-10-16 用户实锤）：钉 90s 上限防泄漏；已是软
   // 还原态也要延长保持（unstowForNativeFlow 幂等早退，保持在外层先行拉满）
@@ -2916,7 +2969,8 @@ export function createSidePanel(): PanelRefs {
       // 弹窗在场 / 静默窗内 / 静默保持期：微信流程进行中，不抢搬（等弹窗
       // 关闭、新文章渲染落定再收）
       let reason = ''
-      if (hasOpenDialog()) reason = '弹窗在场'
+      if (coverFlowPending > 0 || Date.now() < coverFlowHoldUntil) reason = '封面流程在途'
+      else if (hasOpenDialog()) reason = '弹窗在场'
       else if (Date.now() < nativeHoldUntil) reason = '静默保持'
       else if (Date.now() - lastNativeRestoreAt < NATIVE_QUIET_MS) reason = '静默窗'
       else if (area == null || area.children.length === 0) reason = '区空(渲染中)'
@@ -2945,7 +2999,8 @@ export function createSidePanel(): PanelRefs {
     const emptyRail = area != null && area.children.length > 0 && (rail.children.length <= 1 || softState)
     if (emptyRail) {
       let reason = ''
-      if (hasOpenDialog()) reason = '弹窗在场'
+      if (coverFlowPending > 0 || Date.now() < coverFlowHoldUntil) reason = '封面流程在途'
+      else if (hasOpenDialog()) reason = '弹窗在场'
       else if (Date.now() < nativeHoldUntil) reason = '静默保持'
       else if (Date.now() - lastNativeRestoreAt < NATIVE_QUIET_MS) reason = '静默窗'
       if (reason !== '') {

@@ -38,6 +38,7 @@ import {
   COVER_QUERY_EVENT,
   COVER_RESULT_EVENT,
   COVER_UPDATED_EVENT,
+  COVER_FLOW_EVENT,
   RENDER_ERROR_EVENT,
   CONSOLE_PULL_EVENT,
   CONSOLE_PULL_RESULT_EVENT,
@@ -64,6 +65,8 @@ declare global {
   interface Window {
     __MP_Editor_JSAPI__?: MpEditorJsapi
     __EXPUBGO_MP_BRIDGE_INSTALLED__?: boolean
+    /** 页面自带的 jQuery（实测 1.9.1）——读文章卡片上挂的控制器要用它 */
+    jQuery?: unknown
   }
 }
 
@@ -163,6 +166,15 @@ export default defineContentScript({
       return url.includes('cropimage') && url.includes('crop_multi')
     }
 
+    /** 封面裁剪请求在途广播（协议见 @lib/messages COVER_FLOW_EVENT）。start 在
+        请求发出前同步发出——隔离世界据此抢在响应前把配置区钉到原生位；end 在
+        响应到达 / 失败后发出，隔离世界再留宽限让微信的 coverChange 跑完 */
+    function broadcastCoverFlow(phase: 'start' | 'end') {
+      try {
+        document.dispatchEvent(new CustomEvent(COVER_FLOW_EVENT, { detail: JSON.stringify({ phase }) }))
+      } catch { /* 页面卸载——尽力而为 */ }
+    }
+
     // ── 预览链接捕获（只读旁路；机理见 @lib/messages PREVIEW_URL_EVENT 注释）──
     // previewdraft?action=scan 的响应 redirect_url = 二维码内容 = 浏览器可开的
     // 预览页链接（2026-10-17 实测：二维码解码与响应逐字相同、普通浏览器直接
@@ -199,9 +211,21 @@ export default defineContentScript({
       return rawOpen.call(this, method, url, async, username, password)
     }
     XMLHttpRequest.prototype.send = function (this: XhrTagged, ...args: Parameters<typeof rawSend>) {
-      if (isCropMultiUrl(defaultTo(this.__expubgoUrl, ''))) {
-        this.addEventListener('load', () => cacheFromCropResponse(this.responseText))
-      } else if (isPreviewScanUrl(defaultTo(this.__expubgoUrl, ''))) {
+      const url = defaultTo(this.__expubgoUrl, '')
+      if (isCropMultiUrl(url)) {
+        // 在途广播（2026-12-07）：start 必须在 rawSend **之前**发出；收尾四种
+        // 事件互斥，各报一次 end。load 分支里微信自己的监听器先于本监听器注册、
+        // 先执行，其成功回调经 Promise 微任务续跑到 coverChange——end 之后的
+        // 宽限正落在那几毫秒之后
+        broadcastCoverFlow('start')
+        this.addEventListener('load', () => {
+          cacheFromCropResponse(this.responseText)
+          broadcastCoverFlow('end')
+        })
+        this.addEventListener('error', () => broadcastCoverFlow('end'), { once: true })
+        this.addEventListener('abort', () => broadcastCoverFlow('end'), { once: true })
+        this.addEventListener('timeout', () => broadcastCoverFlow('end'), { once: true })
+      } else if (isPreviewScanUrl(url)) {
         this.addEventListener('load', () => broadcastPreviewUrl(this.responseText))
       }
       return rawSend.apply(this, args)
@@ -211,14 +235,25 @@ export default defineContentScript({
     const rawFetch = window.fetch
     if (isFunction(rawFetch)) {
       window.fetch = async (...args: Parameters<typeof fetch>): Promise<Response> => {
-        const response = await rawFetch(...args)
+        // 在途广播（2026-12-07）：start 在请求发出前；end 在响应头到达后——此刻
+        // 页面自己的 then 链还没开始跑，隔离世界留宽限等 coverChange 执行完
+        const coverFlow = isCropMultiUrl(String(args[0]))
+        if (coverFlow) broadcastCoverFlow('start')
+        let response: Response
         try {
-          if (isCropMultiUrl(String(args[0]))) {
+          response = await rawFetch(...args)
+        } catch (err) {
+          if (coverFlow) broadcastCoverFlow('end')
+          throw err
+        }
+        try {
+          if (coverFlow) {
             void response.clone().text().then(cacheFromCropResponse).catch(() => {})
           } else if (isPreviewScanUrl(String(args[0]))) {
             void response.clone().text().then(broadcastPreviewUrl).catch(() => {})
           }
         } catch { /* 旁路失败不影响原响应 */ }
+        if (coverFlow) broadcastCoverFlow('end')
         return response
       }
     }
@@ -276,30 +311,31 @@ export default defineContentScript({
       return matches
     }
 
-    // ── 封面真值（2026-12-07 ego 现场实证）──上面的无差别深搜在真页面上够不着
-    // 真值（真值在 $data 下第 4 层、深搜只下钻 3 层，且只在收纳态才有带 __vue__
-    // 的祖先，实测零命中）：微信把草稿数据存在**编辑器根实例**上
-    //   #js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]
-    //（Vue 响应式对象；ueditor.opt.appmsg_data 只是初始快照，活数据在
-    // .appmsg_data；ueditor 本身是类实例，不是普通对象）。封面相关字段**全是
-    // 服务端裁好的成品 URL**（实测原图 1280×1809 → 2.35 成品 951×404、1:1
-    // 成品 1280×1279）：
-    //   cdn_url / cdn_235_1_url → 2.35:1 主图成品（微信显示时把域名换成
+    // ── 封面真值（2026-12-07 ego 现场实证；当天先读错过一次，以下是更正后的
+    // 结论）──活数据在**当前文章控制器的数据模型**里：微信把控制器挂在文章卡片
+    //（.js_appmsg_item，当前篇带 .current 类）的 jQuery data 上，键名 article，
+    // 模型 = ctrl.data（get / set / getData / setData；实测 getData() 返回 171
+    // 键的独立对象）。上面的无差别深搜只够得着 Vue 快照、够不着它。
+    // ⚠ 曾误读 #js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]
+    //   ——那是**初始化快照**，换封面后不变（实测：用户换完封面，快照里 cdn_url
+    //   仍是旧图，控制器模型里已是新图）。拿快照当真值会把新图倒回旧图。
+    // 封面相关字段**全是服务端裁好的成品 URL**（实测原图 1280×1809 → 2.35 成品
+    // 951×404、1:1 成品 1280×1279）：
+    //   cdn_url / cdn_235_1_url → 2.35:1 主图成品（头条；微信显示时把域名换成
     //                            mmbiz.qpic.cn，路径相同）
     //   cdn_1_1_url             → 1:1 方图成品
     //   cdn_url_back            → 原图
-    //   crop_list               → JSON 串，且**HTML 实体编码**（字面量 &quot;——
-    //     先解码再 parse）：{crop_list:[…], crop_list_percent:[…]}，两表同形
-    //     [{ratio,x1,y1,x2,y2,file_id}…]，ratio ∈ 2.35_1 / 1_1 / 3_4 / 16_9 /
-    //     video / finder。**归一化坐标在 crop_list_percent**——实测反推与成品
-    //     逐项吻合：原图 1280×1809 × [1_1]=[0,0,1,0.7076] → 1280×1280、×
-    //     [2.35_1]=[0,0,0.7435,0.2238] → 952×405（成品 1280×1279 / 951×404，
-    //     差 1 为取整）；crop_list 实测全零（含义未明）。未裁过的比例全零。
-    //     ⚠ 手工拖过裁剪框后的坐标形态未验证（手头草稿是默认裁剪）
-    // 多图文的「当前篇」定位同样**未现场验证**（手头只有单篇草稿）：唯一一篇 →
-    // 即它；多篇 → 标题与 #title 唯一匹配的那篇，否则退 [0]（头条）。全程只读。
+    //   crop_list               → 模型里是对象 {crop_list:[…], crop_list_percent:[…]}
+    //     （快照里是 HTML 实体编码的 JSON 串，字面量 &quot;——兼容解析）。两表同形
+    //     [{ratio,x1,y1,x2,y2,file_id}…]，ratio ∈ 2.35_1 / 1_1 / 3_4 / 16_9 / video
+    //     / finder。**归一化坐标在 crop_list_percent**——原图尺寸 × 坐标 = 成品
+    //     尺寸逐项吻合；crop_list 实测为 0（含义未深究）。未裁过的比例全零。
+    //     ⚠ 手工拖过裁剪框后的坐标形态未验证
+    // 多图文的「当前篇」靠卡片的 .current 类定位（**未现场验证**，手头只有单篇
+    // 草稿）：有 current 取它；只有一张卡取它；多张且无 current → 取不到（宁缺）。
+    // 全程只读；页面没有全局 jQuery / 结构不符 → undefined，不猜。
 
-    /** 逐键下钻对象字面量（Vue 响应式数据仍是 plain object）；任一层不符即 undefined */
+    /** 逐键下钻对象字面量；任一层不是普通对象即 undefined */
     function dig(obj: unknown, ...keys: string[]): unknown {
       let cur = obj
       for (const key of keys) {
@@ -309,7 +345,7 @@ export default defineContentScript({
       return cur
     }
 
-    /** 解 HTML 实体（crop_list 实测带 &quot;）。纯替换、不碰 DOM */
+    /** 解 HTML 实体（快照形态的 crop_list 带 &quot;）。纯替换、不碰 DOM */
     function decodeHtmlEntities(raw: string): string {
       return raw
         .replace(/&quot;/g, '"')
@@ -320,48 +356,31 @@ export default defineContentScript({
         .replace(/&amp;/g, '&')
     }
 
-    function pickCurrentItem(items: unknown): Record<string, unknown> | undefined {
-      if (!isArray(items)) return void 0
-      const list: Record<string, unknown>[] = []
-      for (const item of items) {
-        if (isPlainObject(item)) list.push(item)
-      }
-      const first = list[0]
-      if (!isNotNil(first)) return void 0
-      if (list.length === 1) return first
-      const titleEl = document.getElementById('title')
-      const rawTitle = isNotNil(titleEl)
-        ? defaultTo((titleEl as HTMLInputElement).value, defaultTo(titleEl.textContent, ''))
-        : ''
-      const title = rawTitle.trim()
-      if (title !== '') {
-        const titled = list.filter((item) => item['title'] === title)
-        if (titled.length === 1 && isNotNil(titled[0])) return titled[0]
-      }
-      return first
-    }
-
     /** 解出两份裁剪表，按优先级排：[crop_list_percent, crop_list]（归一化坐标在
-        percent 表，见上方实证；全零的 crop_list 排后自然落空） */
+        percent 表，见上方实证）。模型里已是对象、快照里是 HTML 实体编码的 JSON
+        串——两种都收 */
     function parseCropLists(raw: unknown): Record<string, unknown>[][] {
-      if (!isString(raw) || raw === '') return []
-      try {
-        const data: unknown = JSON.parse(decodeHtmlEntities(raw))
-        const out: Record<string, unknown>[][] = []
-        for (const key of ['crop_list_percent', 'crop_list']) {
-          const list = dig(data, key)
-          if (!isArray(list)) continue
-          const entries: Record<string, unknown>[] = []
-          for (const entry of list) {
-            if (isPlainObject(entry)) entries.push(entry)
-          }
-          out.push(entries)
+      let data: unknown = raw
+      if (isString(raw)) {
+        if (raw === '') return []
+        try {
+          data = JSON.parse(decodeHtmlEntities(raw))
+        } catch {
+          /* 结构不符（页面改版）——视为无裁剪表 */
+          return []
         }
-        return out
-      } catch {
-        /* 结构不符（页面改版）——视为无裁剪表 */
-        return []
       }
+      const out: Record<string, unknown>[][] = []
+      for (const key of ['crop_list_percent', 'crop_list']) {
+        const list = dig(data, key)
+        if (!isArray(list)) continue
+        const entries: Record<string, unknown>[] = []
+        for (const entry of list) {
+          if (isPlainObject(entry)) entries.push(entry)
+        }
+        out.push(entries)
+      }
+      return out
     }
 
     /** 裁剪表里指定比例的归一化坐标 [x1,y1,x2,y2]；全零（该比例未裁）、越出
@@ -380,19 +399,35 @@ export default defineContentScript({
       return void 0
     }
 
+    /** 当前文章控制器的数据模型形状（微信内部类，这里只用到 get） */
+    interface ArticleDataModel { get(key: string): unknown }
+
+    function currentArticleModel(): ArticleDataModel | undefined {
+      // 控制器挂在文章卡片的 jQuery data 上，只能经**页面自己的** jQuery 实例读
+      //（数据缓存按实例隔离；实测页面全局 jQuery 为 1.9.1）
+      const jq = window.jQuery as unknown as ((el: Element) => { data(key: string): unknown }) | undefined
+      if (!isFunction(jq)) return void 0
+      const cards = document.querySelectorAll('.js_appmsg_item')
+      if (cards.length === 0) return void 0
+      let card: Element | undefined
+      for (const item of cards) {
+        if (item.classList.contains('current')) {
+          card = item
+          break
+        }
+      }
+      if (!isNotNil(card) && cards.length === 1) card = cards[0]
+      if (!isNotNil(card)) return void 0
+      const ctrl = jq(card).data('article') as { data?: unknown } | undefined
+      const model = ctrl?.data as Partial<ArticleDataModel> | undefined
+      return isPlainObject(model) && isFunction(model.get) ? model as ArticleDataModel : void 0
+    }
+
     function readEditorCoverTruth(): CoverTruth | undefined {
-      const root = document.getElementById('js_side_article_list') as (Element & { __vue__?: unknown }) | null
-      const vm = root?.__vue__ as { $data?: unknown } | undefined
-      const data: unknown = vm?.$data
-      // ⚠ ueditor 是类实例（原型是页面自带的压缩类，实测非 Object.prototype）——
-      // 过不了 isPlainObject，这一跳按结构取、不走 dig；appmsg_data 及以下都是
-      // 普通对象
-      const ueditor: unknown = isPlainObject(data) ? data['ueditor'] : void 0
-      const appmsgData = (ueditor as { appmsg_data?: unknown } | undefined)?.appmsg_data
-      const item = pickCurrentItem(dig(appmsgData, 'multi_item'))
-      if (!item) return void 0
+      const model = currentArticleModel()
+      if (!model) return void 0
       const urlOf = (key: string): string => {
-        const value = item[key]
+        const value = model.get(key)
         return isString(value) && value.length > 0 ? value : ''
       }
       const truth: CoverTruth = {
@@ -401,7 +436,7 @@ export default defineContentScript({
         cdn11Url: urlOf('cdn_1_1_url'),
         originUrl: urlOf('cdn_url_back'),
       }
-      const cropLists = parseCropLists(item['crop_list'])
+      const cropLists = parseCropLists(model.get('crop_list'))
       const crop235 = cropOf(cropLists, '2.35_1')
       const crop11 = cropOf(cropLists, '1_1')
       if (isNotNil(crop235)) truth.crop235 = crop235

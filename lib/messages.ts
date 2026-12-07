@@ -107,6 +107,14 @@ export const COVER_RESULT_EVENT = 'expubgo-cover-result'
     弥补竞态：裁剪响应可能晚于大图预览的 DOM 变化到达，光靠 DOM observer
     会停在旧方图上，收到本事件即补一次同步 */
 export const COVER_UPDATED_EVENT = 'expubgo-cover-updated'
+/** 封面裁剪请求在途信号（2026-12-07，生产也生效）：page-bridge 的 XHR/fetch
+ *  钩子在 cropimage?action=crop_multi **发出前**广播 {phase:'start'}，在响应
+ *  到达（load）或失败（error/abort/timeout/fetch reject）后广播 {phase:'end'}。
+ *  微信的 coverChange（写封面数据 + 刷主图 DOM）在这个请求的**响应之后**才
+ *  跑，而它刷 DOM 用的是初始化时缓存的 #js_appmsg_editor.find()——配置区在
+ *  挂栏里就找不到。隔离世界据此在请求在途期间把配置区钉在原生位（见
+ *  createSidePanel 的「封面流程在途闸门」） */
+export const COVER_FLOW_EVENT = 'expubgo-cover-flow'
 
 /** 页面错误转发（2026-10-16）：**隔离世界收不到主世界的 uncaught error /
     unhandledrejection**（抢救钩子在隔离世界挂了两个监听却零触发的实锤），
@@ -143,9 +151,13 @@ export interface CoverQuery {
   requestId: string
 }
 
-/** 编辑器草稿里的封面真值（2026-12-07 ego 现场实证）：微信把草稿数据存在编辑器
- *  根实例 #js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]，
- *  由 page-bridge（主世界）只读取出。URL 字段**全是服务端裁好的成品**（实测
+/** 编辑器里的封面真值（2026-12-07 ego 现场实证，含一次读错后的更正）：**活数据在
+ *  「当前文章控制器」的数据模型里**——控制器挂在文章卡片（.js_appmsg_item，当前
+ *  篇带 .current 类）的 jQuery data 上，键名 article，模型即 ctrl.data
+ *  （get/set/getData/setData）。由 page-bridge（主世界）只读取出。
+ *  ⚠ `#js_side_article_list.__vue__.$data.ueditor.appmsg_data.multi_item[i]`
+ *  **不是活数据**——它是初始化时的快照，换封面后不变（实测：换完封面后快照
+ *  仍是旧图、控制器模型已是新图）。URL 字段**全是服务端裁好的成品**（实测
  *  原图 1280×1809 → 2.35 成品 951×404、1:1 成品 1280×1279）——渲染时
  *  background-size:cover 铺满即可，不能再套裁剪坐标（那是二次裁剪） */
 export interface CoverTruth {
