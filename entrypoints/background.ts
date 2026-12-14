@@ -27,11 +27,24 @@
  *   任何数据；无远程代码。
  */
 import { browser } from 'wxt/browser'
+import { isNotNil } from 'es-toolkit/predicate'
 import { defaultTo } from 'es-toolkit/compat'
 import { REFERER_RULES } from '@lib/referer-rules'
 
-/** 防盗链前提注入的匹配域（与 expubgo.content.ts 的 matches 保持一致） */
-const EXPUBGO_URL_RE = /^(https?:\/\/(localhost|127\.0\.0\.1|[^/]*\.(github\.io|pages\.dev|vercel\.app|netlify\.app))(\/|$)|file:\/\/)/
+/** 防盗链前提注入的匹配域（与 expubgo.content.ts 的 matches 保持一致，兼容带端口地址） */
+const EXPUBGO_URL_RE = /^(https?:\/\/(localhost|127\.0\.0\.1|guohub\.top|[^/]*\.(guohub\.top|github\.io|pages\.dev|vercel\.app|netlify\.app))(:[0-9]+)?(\/|$)|file:\/\/)/
+
+const FUSE_MATCHES = [
+  '*://localhost/*',
+  '*://127.0.0.1/*',
+  '*://guohub.top/*',
+  '*://*.guohub.top/*',
+  '*://*.github.io/*',
+  '*://*.pages.dev/*',
+  '*://*.vercel.app/*',
+  '*://*.netlify.app/*',
+  'file:///*',
+]
 
 export default defineBackground(async () => {
   // ── 防盗链持久注册：no-referrer 注入脱离 SW 生死（2026-10-10 结案的根治项）──
@@ -44,19 +57,16 @@ export default defineBackground(async () => {
   async function ensureNoReferrerRegistration() {
     try {
       const registered = await browser.scripting.getRegisteredContentScripts()
-      if (registered.some(cs => cs.id === FUSE_SCRIPT_ID)) return
+      const existing = registered.find(cs => cs.id === FUSE_SCRIPT_ID)
+      if (isNotNil(existing)) {
+        const existingMatches = defaultTo(existing.matches, [])
+        if (FUSE_MATCHES.every(m => existingMatches.includes(m))) return
+        await browser.scripting.unregisterContentScripts({ ids: [FUSE_SCRIPT_ID] })
+      }
       await browser.scripting.registerContentScripts([{
         id: FUSE_SCRIPT_ID,
         js: ['/no-referrer.js'],
-        matches: [
-          '*://localhost/*',
-          '*://127.0.0.1/*',
-          '*://*.github.io/*',
-          '*://*.pages.dev/*',
-          '*://*.vercel.app/*',
-          '*://*.netlify.app/*',
-          'file:///*',
-        ],
+        matches: FUSE_MATCHES,
         runAt: 'document_start',
         allFrames: true,
         persistAcrossSessions: true,

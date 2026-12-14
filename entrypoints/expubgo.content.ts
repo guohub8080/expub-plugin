@@ -24,8 +24,8 @@
  *   MSG_HELLO_ACK 并携带 protocolVersion + extVersion——「已安装但已过期」
  *   与「未安装」因此可区分（孤儿化时 extVersion 为 ''）。
  *
- * 运行环境：localhost（http+https）、*.github.io / *.pages.dev / *.vercel.app /
- * *.netlify.app 镜像、file:// 页面（本地导出的单页 HTML）。file:// 需要在
+ * 运行环境：localhost（http+https）、guohub.top / *.guohub.top、*.github.io /
+ * *.pages.dev / *.vercel.app / *.netlify.app 镜像、file:// 页面（本地导出的单页 HTML）。file:// 需要在
  * chrome://extensions 手动打开「允许访问文件网址」，且其 origin 可能序列化成
  * "file://" 或不透明的 "null"——下面 isSelfMessage 两种都放行，导出页才能与
  * 插件通信。
@@ -53,6 +53,8 @@ export default defineContentScript({
   matches: [
     '*://localhost/*',
     '*://127.0.0.1/*',
+    '*://guohub.top/*',
+    '*://*.guohub.top/*',
     '*://*.github.io/*',
     '*://*.pages.dev/*',
     '*://*.vercel.app/*',

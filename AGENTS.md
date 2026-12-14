@@ -209,7 +209,7 @@ setFeedback：有文案 10px / 清空连 margin 归零（防空反馈区叠双�
 2. 监听 `expub-plugin-inject` postMessage，写 storage 后回执 ack。
 3. 监听 `expub-plugin-hello` 探测（回 hello-ack 带 `protocolVersion`/`extVersion`，与数据通道解耦）。
 
-matches = localhost/127.0.0.1（`*://`）+ 四大托管平台（`*.github.io` / `*.pages.dev` / `*.vercel.app` / `*.netlify.app`）+ `file:///*`。**ExPubGo 侧 matches 必须 `allFrames: true`**——网络文章/fkg 渲染在跨域 iframe（独立文档），顶层注入管不到。
+matches = localhost/127.0.0.1（`*://`）+ 自有域名（`guohub.top` / `*.guohub.top`）+ 四大托管平台（`*.github.io` / `*.pages.dev` / `*.vercel.app` / `*.netlify.app`）+ `file:///*`。**ExPubGo 侧 matches 必须 `allFrames: true`**——网络文章/fkg 渲染在跨域 iframe（独立文档），顶层注入管不到。
 
 **新增部署域名要同时改三处**：entrypoint 的 matches、wxt.config 的 host_permissions、`INITIATOR_ALLOWLIST`（GH Pages 漏 matches 致探测恒失败的旧坑）；match pattern 无结尾通配（`guohub8080.github.*` 非法）。
 
