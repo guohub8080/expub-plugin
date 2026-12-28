@@ -6,5 +6,49 @@
   "extensionDescription": {
     "message": "Import HTML into the WeChat editor, fix mmbiz hotlinking, tune editor layout, bake CSS in DevTools. Pairs with ExPubGo.",
     "description": "Short description (manifest description field; Short description on the Edge store, 132-char limit). Standalone capabilities first, ExPubGo pairing last"
+  },
+  "popupSubtitle": {
+    "message": "Local HTML/SVG Formatting & Import Assistant",
+    "description": "Popup header subtitle"
+  },
+  "popupSectionLinks": {
+    "message": "Quick Links",
+    "description": "Popup quick links section heading"
+  },
+  "popupLinkGithubTitle": {
+    "message": "GitHub Repository",
+    "description": "GitHub repository link title"
+  },
+  "popupLinkGithubDesc": {
+    "message": "Open-source code, docs & releases",
+    "description": "GitHub repository link description"
+  },
+  "popupLinkPagesTitle": {
+    "message": "ExPubGo Pages",
+    "description": "ExPubGo web app link title"
+  },
+  "popupLinkPagesDesc": {
+    "message": "Try sample articles & bridge without login",
+    "description": "ExPubGo web app link description"
+  },
+  "popupLinkMpTitle": {
+    "message": "Official Account Platform",
+    "description": "WeChat Official Account platform link title"
+  },
+  "popupLinkMpDesc": {
+    "message": "Sign in to open the mp.weixin.qq.com editor",
+    "description": "WeChat Official Account platform link description"
+  },
+  "popupLinkDevTitle": {
+    "message": "WeChat Developer Platform",
+    "description": "WeChat Developer Platform link title"
+  },
+  "popupLinkDevDesc": {
+    "message": "Developer platform, APIs & tools",
+    "description": "WeChat Developer Platform link description"
+  },
+  "popupFooterTip": {
+    "message": "Tip: Press F12 → Elements → \"CSS 烘焙\" on any webpage to bake inline styles.",
+    "description": "Popup footer DevTools tip"
   }
 }

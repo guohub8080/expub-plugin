@@ -6,5 +6,49 @@
   "extensionDescription": {
     "message": "一键把 HTML 送进微信公众号编辑器：手动导入即贴即存、修复微信图床防盗链、编辑器界面与宽度优化、DevTools 烘焙 CSS；搭配 ExPubGo 本地发布工具可文章页一键发送。",
     "description": "扩展短描述（manifest description 字段，Edge 商店的 Short description，上限 132 字符）。独立能力在前，ExPubGo 搭配收尾"
+  },
+  "popupSubtitle": {
+    "message": "本地 HTML/SVG 排版导入与样式烘焙助手",
+    "description": "Popup 头部副标题"
+  },
+  "popupSectionLinks": {
+    "message": "快捷入口",
+    "description": "Popup 链接区块标题"
+  },
+  "popupLinkGithubTitle": {
+    "message": "GitHub 仓库",
+    "description": "GitHub 仓库入口标题"
+  },
+  "popupLinkGithubDesc": {
+    "message": "开源源码、文档与版本发布",
+    "description": "GitHub 仓库入口说明"
+  },
+  "popupLinkPagesTitle": {
+    "message": "ExPubGo Pages",
+    "description": "ExPubGo 在线页入口标题"
+  },
+  "popupLinkPagesDesc": {
+    "message": "免登录预览示例文章并联动插件",
+    "description": "ExPubGo 在线页入口说明"
+  },
+  "popupLinkMpTitle": {
+    "message": "微信公众号平台",
+    "description": "微信公众号登录入口标题"
+  },
+  "popupLinkMpDesc": {
+    "message": "登录后台并在图文编辑器内使用侧栏",
+    "description": "微信公众号登录入口说明"
+  },
+  "popupLinkDevTitle": {
+    "message": "微信开发者平台",
+    "description": "微信开发者平台入口标题"
+  },
+  "popupLinkDevDesc": {
+    "message": "查看开发者平台、接口与调试工具",
+    "description": "微信开发者平台入口说明"
+  },
+  "popupFooterTip": {
+    "message": "提示：任意网页按 F12 → Elements →「CSS 烘焙」可直接烘焙行内样式。",
+    "description": "Popup 底部 DevTools 使用提示"
   }
 }

@@ -39,14 +39,18 @@ export default defineConfig({
       host: '::',
     },
   },
-  manifest: {
+  manifest: ({ mode }) => ({
     name: '__MSG_extensionName__',
     description: '__MSG_extensionDescription__',
     default_locale: 'zh_CN',
-    version: '0.4.28',
+    version: '0.4.29',
     // content_scripts 用到 world:"MAIN"（主世界桥接层），Chromium 111+ 才支持
     minimum_chrome_version: '111',
-    permissions: ['storage', 'declarativeNetRequest', 'declarativeNetRequestFeedback', 'scripting', 'webNavigation'],
+    // declarativeNetRequestFeedback 仅在未打包开发模式触发 onRuleMatchedDebug，
+    // 生产商店包移除该调试权限以满足最小权限审核要求。
+    permissions: mode === 'development'
+      ? ['storage', 'declarativeNetRequest', 'declarativeNetRequestFeedback', 'scripting', 'webNavigation']
+      : ['storage', 'declarativeNetRequest', 'scripting', 'webNavigation'],
     host_permissions: [
       '*://mp.weixin.qq.com/*',
       '*://mmbiz.qpic.cn/*',
@@ -66,5 +70,5 @@ export default defineConfig({
       '48': '/icons/icon48.png',
       '128': '/icons/icon128.png',
     },
-  },
+  }),
 })
