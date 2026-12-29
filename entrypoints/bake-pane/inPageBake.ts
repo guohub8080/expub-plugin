@@ -1,0 +1,1388 @@
+/**
+ * 被检页面侧执行的烘焙引擎（经 .toString() 序列化后由 inspectedWindow.eval 运行）。
+ *
+ * 注意：本文件内导出给 eval 的函数必须保持完全自包含、零模块作用域闭包依赖，
+ * 因此函数体内的空值判断使用原生语法（序列化安全区）。
+ */
+import type { I_BakeOptions, I_BakeResult, I_FontFaceInfo, I_KeyframesInfo } from './types'
+
+/** 常用视觉属性白名单（kebab-case；whitelist 模式只烘焙这些） */
+export const WHITELIST_PROPS: string[] = [
+  'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'float', 'clear',
+  'box-sizing', 'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'overflow', 'overflow-x', 'overflow-y',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+  'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+  'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+  'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row',
+  'column-gap', 'row-gap', 'gap',
+  'justify-content', 'align-items', 'align-self', 'align-content', 'justify-items', 'justify-self',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
+  'text-align', 'text-decoration-line', 'text-decoration-color', 'text-decoration-style',
+  'text-transform', 'white-space', 'word-break', 'word-spacing', 'text-indent', 'direction',
+  'color', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat',
+  'box-shadow', 'opacity', 'visibility', 'cursor', 'vertical-align', 'object-fit',
+  'transform', 'transform-origin', 'filter', 'clip-path',
+  'list-style-type', 'list-style-position', 'content',
+  'fill', 'stroke', 'stroke-width',
+]
+
+export type T_RuleMatcher = (
+  root: Element,
+  detachedRoot: Element,
+  rule: CSSStyleRule,
+  stats: { rewritten: number },
+) => string[]
+
+export type T_RuleCollector = (
+  doc: Document,
+  root: Element,
+  detachedRoot: Element,
+  matcher: T_RuleMatcher,
+  stats: { rewritten: number },
+  baseFallback?: string,
+) => {
+  rules: string[]
+  layerOrders: string[]
+  propertyRules: string[]
+}
+
+/**
+ * 构建规则匹配器（SnipCSS 级高还原：伪类剥离 + 外部祖先选择器自动锚定改写）。
+ *
+ * - 动态伪类（:hover/:focus 等）当前为 false，剥离后探测匹配并保留原始伪类选择器；
+ * - 若选择器在原页面命中但脱离外部祖先（detachedRoot）后失配（例如 `body.dark .card h2`），
+ *   自动裁切外部祖先前缀并锚定到 `.expub-snip-root`，彻底解决脱离原页面后样式丢失。
+ */
+export function buildRuleMatcher(doc: Document): T_RuleMatcher {
+  const DYNAMIC_PSEUDO_RE =
+    /::?(?:hover|active|focus|focus-within|focus-visible|visited|link|target|checked|disabled|enabled|placeholder-shown|required|optional|read-only|read-write|valid|invalid|in-range|out-of-range|default|indeterminate|fullscreen|playing|paused|loading|autofill|defined)\b/g
+
+  const toProbe = (sel: string): string => {
+    let probe = sel.replace(/::[a-z-]+(\([^()]*\))?/gi, '')
+    probe = probe.replace(/\(\s*:[a-z-]+(?:\([^()]*\))?\s*\)/gi, '(*)')
+    probe = probe.replace(DYNAMIC_PSEUDO_RE, '')
+    return probe.trim()
+  }
+
+  /** 按顶层空白或组合子（> + ~）拆分选择器链，忽略括号/方括号内的空格 */
+  const splitSelectorTokens = (sel: string): { parts: string[]; seps: string[] } => {
+    const parts: string[] = []
+    const seps: string[] = []
+    let depthParen = 0
+    let depthBracket = 0
+    let quote = ''
+    let buf = ''
+    let sepBuf = ''
+    let inSep = false
+    for (let i = 0; i < sel.length; i++) {
+      const ch = sel[i]!
+      if (quote !== '') {
+        buf += ch
+        if (ch === '\\' && i + 1 < sel.length) {
+          i += 1
+          buf += sel[i]!
+        } else if (ch === quote) {
+          quote = ''
+        }
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        if (inSep && buf !== '') {
+          parts.push(buf)
+          seps.push(sepBuf)
+          buf = ''
+          sepBuf = ''
+          inSep = false
+        }
+        quote = ch
+        buf += ch
+        continue
+      }
+      if (ch === '(') depthParen += 1
+      else if (ch === ')' && depthParen > 0) depthParen -= 1
+      else if (ch === '[') depthBracket += 1
+      else if (ch === ']' && depthBracket > 0) depthBracket -= 1
+
+      if (depthParen === 0 && depthBracket === 0 && (ch === ' ' || ch === '\t' || ch === '\n' || ch === '>' || ch === '+' || ch === '~')) {
+        if (buf !== '') {
+          inSep = true
+          sepBuf += ch
+        }
+        continue
+      }
+      if (inSep) {
+        parts.push(buf)
+        seps.push(sepBuf.trim() === '' ? ' ' : ` ${sepBuf.trim()} `)
+        buf = ''
+        sepBuf = ''
+        inSep = false
+      }
+      buf += ch
+    }
+    if (buf !== '') parts.push(buf)
+    return { parts, seps }
+  }
+
+  const rewriteExternalSelector = (sel: string, detachedRoot: Element): string | null => {
+    const { parts, seps } = splitSelectorTokens(sel)
+    if (parts.length <= 1) return null
+    // 从左向右依次裁掉外部祖先段，保留能在独立子树内命中的最长后缀
+    for (let start = 1; start < parts.length; start++) {
+      let suffix = parts[start]!
+      for (let k = start; k < parts.length - 1; k++) {
+        suffix += (seps[k] != null ? seps[k] : ' ') + parts[k + 1]!
+      }
+      const suffixProbe = toProbe(suffix)
+      if (suffixProbe === '') continue
+      try {
+        if (detachedRoot.matches(suffixProbe)) {
+          // 命中根本身：用 .expub-snip-root 锚定，既保优先级又不污染外部同名标签
+          const firstSep = seps[start - 1]
+          if (firstSep != null && firstSep.includes('>')) {
+            return `.expub-snip-root${suffix.startsWith('.') || suffix.startsWith('[') || suffix.startsWith(':') ? suffix : ''}`
+          }
+          return suffix
+        }
+        if (detachedRoot.querySelector(suffixProbe) != null) {
+          return `.expub-snip-root ${suffix}`
+        }
+      } catch {
+        // 忽略非法探针继续尝试更短后缀
+      }
+    }
+    return null
+  }
+
+  return (root: Element, detachedRoot: Element, rule: CSSStyleRule, stats: { rewritten: number }): string[] => {
+    if (doc.body == null) return []
+    const matched: string[] = []
+    for (const raw of rule.selectorText.split(',')) {
+      const sel = raw.trim()
+      if (sel === '') continue
+      const probe = toProbe(sel)
+      if (probe === '') continue
+      try {
+        const hitLive = root.matches(probe) || root.querySelector(probe) != null
+        if (!hitLive) continue
+        const hitDetached = detachedRoot.matches(probe) || detachedRoot.querySelector(probe) != null
+        if (hitDetached) {
+          matched.push(sel)
+        } else {
+          const rewritten = rewriteExternalSelector(sel, detachedRoot)
+          if (rewritten != null) {
+            matched.push(rewritten)
+            stats.rewritten += 1
+          } else {
+            // 兜底保留原选择器（万一属于全局 html/body reset 等规则）
+            matched.push(sel)
+          }
+        }
+      } catch {
+        // 剥离后仍非法的选择器跳过
+      }
+    }
+    return matched
+  }
+}
+
+/**
+ * 规则级 CSS 收集器（保留 @layer 声明序与块级优先级、@media/@supports、@property，并将规则内相对 url() 绝对化）。
+ */
+export function collectRuleCss(
+  doc: Document,
+  root: Element,
+  detachedRoot: Element,
+  matcher: T_RuleMatcher,
+  stats: { rewritten: number },
+  baseFallback?: string,
+): { rules: string[]; layerOrders: string[]; propertyRules: string[] } {
+  const absolutizeUrls = (cssText: string, base: string): string => {
+    if (!cssText.includes('url(')) return cssText
+    return cssText.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (full, q: string, rawUrl: string) => {
+      const trimmed = rawUrl.trim()
+      if (trimmed === '' || /^(?:data:|blob:|https?:|#|\/\/)/i.test(trimmed)) return full
+      try {
+        const abs = new URL(trimmed, base).href
+        const quote = q !== '' ? q : '"'
+        return `url(${quote}${abs}${quote})`
+      } catch {
+        return full
+      }
+    })
+  }
+
+  const layerOrders: string[] = []
+  const propertyRules: string[] = []
+
+  const walk = (rules: CSSRuleList, sheetBase: string): string[] => {
+    const parts: string[] = []
+    for (const rule of rules) {
+      const ctorName = rule.constructor != null ? rule.constructor.name : ''
+      if (rule instanceof CSSStyleRule) {
+        const sels = matcher(root, detachedRoot, rule, stats)
+        if (sels.length > 0) {
+          const body = absolutizeUrls(rule.style.cssText, sheetBase)
+          if (body.trim() !== '') parts.push(`${sels.join(', ')} { ${body} }`)
+        }
+      } else if (rule instanceof CSSMediaRule) {
+        const inner = walk(rule.cssRules, sheetBase)
+        if (inner.length > 0) parts.push(`@media ${rule.conditionText} {\n  ${inner.join('\n  ')}\n}`)
+      } else if (rule instanceof CSSSupportsRule) {
+        const inner = walk(rule.cssRules, sheetBase)
+        if (inner.length > 0) parts.push(`@supports ${rule.conditionText} {\n  ${inner.join('\n  ')}\n}`)
+      } else if (rule instanceof CSSImportRule) {
+        if (rule.styleSheet != null) {
+          const impBase = rule.styleSheet.href != null ? rule.styleSheet.href : sheetBase
+          parts.push(...walk(rule.styleSheet.cssRules, impBase))
+        }
+      } else if (ctorName === 'CSSLayerStatementRule') {
+        if (rule.cssText != null && rule.cssText.trim() !== '') {
+          layerOrders.push(rule.cssText.trim())
+        }
+      } else if (ctorName === 'CSSLayerBlockRule') {
+        const layerRule = rule as unknown as { name?: string; cssRules?: CSSRuleList | null }
+        if (layerRule.cssRules != null) {
+          const inner = walk(layerRule.cssRules, sheetBase)
+          if (inner.length > 0) {
+            const lname = layerRule.name != null && layerRule.name !== '' ? ` ${layerRule.name}` : ''
+            parts.push(`@layer${lname} {\n  ${inner.join('\n  ')}\n}`)
+          }
+        }
+      } else if (ctorName === 'CSSPropertyRule') {
+        if (rule.cssText != null && rule.cssText.trim() !== '') {
+          propertyRules.push(rule.cssText.trim())
+        }
+      } else {
+        const nested = (rule as { cssRules?: CSSRuleList | null }).cssRules
+        if (nested != null) parts.push(...walk(nested, sheetBase))
+      }
+    }
+    return parts
+  }
+
+  const allRules: string[] = []
+  const fallbackBase = baseFallback != null && baseFallback !== '' ? baseFallback : doc.baseURI
+  for (const sheet of Array.from(doc.styleSheets)) {
+    let rules: CSSRuleList
+    try {
+      rules = sheet.cssRules
+    } catch {
+      continue
+    }
+    const base = sheet.href != null && sheet.href !== '' ? sheet.href : fallbackBase
+    allRules.push(...walk(rules, base))
+  }
+  return { rules: allRules, layerOrders, propertyRules }
+}
+
+/**
+ * 烘焙函数本体（序列化后在被检页面执行；自包含、零外部模块依赖）。
+ */
+export function bakeInPage(
+  options: I_BakeOptions,
+  matcher: T_RuleMatcher,
+  collectCss: T_RuleCollector,
+): I_BakeResult {
+  const {
+    mode,
+    whitelist,
+    isMaterialize,
+    isFluid,
+    isKeepClass,
+    isFillTransparentBg,
+    isConvertModernColor,
+  } = options
+
+  const selected = (globalThis as { $0?: Element }).$0
+  if (!selected || selected.nodeType !== 1) {
+    return { error: '请先在 Elements 面板选中一个元素' }
+  }
+
+  const kebab = (name: string): string => name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
+  const pxOf = (v: string): number => {
+    const n = parseFloat(v)
+    return Number.isNaN(n) ? 0 : n
+  }
+
+  const LOGICAL_PROP_RE = /^(?:min-|max-)?(?:inline|block)-size$|^(?:inset|margin|padding|scroll-margin|scroll-padding)-(?:inline|block)-(?:start|end)$|^border-(?:inline|block)(?:-(?:start|end))?-(?:width|style|color)$|^border-(?:start|end)-(?:start|end)-radius$/
+  const SYSTEM_FONT_RE = /^(inherit|initial|unset|revert|revert-layer)$|system-ui|sans-serif|serif|monospace|cursive|fantasy|^-apple-system|^\.?SF|^Segoe UI|^Roboto|^Helvetica|^Arial|^「|^Courier|^Georgia|^Times|^Verdana|^PingFang|^Hiragino|^Microsoft YaHei|^Heiti|^SimSun|^SimHei|^Noto Sans/i
+  const SVG_NS = 'http://www.w3.org/2000/svg'
+  const MODERN_COLOR_RE = /\b(?:oklch|oklab|lab|lch|color)\([^()]+\)/gi
+
+  /** 把现代色域函数（oklch/oklab/color()）经 1×1 Canvas2D 精确换算成通用 sRGB rgb()/rgba() */
+  const colorCanvasProbe: { ctx: CanvasRenderingContext2D | null; cache: Map<string, string> } = {
+    ctx: null,
+    cache: new Map<string, string>(),
+  }
+  const convertColorTokenToSrgb = (token: string): string => {
+    const hit = colorCanvasProbe.cache.get(token)
+    if (hit != null) return hit
+    if (colorCanvasProbe.ctx == null) {
+      const c = document.createElement('canvas')
+      c.width = 1
+      c.height = 1
+      colorCanvasProbe.ctx = c.getContext('2d', { willReadFrequently: true })
+    }
+    const ctx = colorCanvasProbe.ctx
+    if (ctx == null) return token
+    try {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = '#000000'
+      ctx.fillStyle = token
+      ctx.fillRect(0, 0, 1, 1)
+      const d = ctx.getImageData(0, 0, 1, 1).data
+      const r = d[0] != null ? d[0] : 0
+      const g = d[1] != null ? d[1] : 0
+      const b = d[2] != null ? d[2] : 0
+      const a = d[3] != null ? d[3] : 255
+      const out = a >= 255
+        ? `rgb(${r}, ${g}, ${b})`
+        : `rgba(${r}, ${g}, ${b}, ${Number((a / 255).toFixed(3))})`
+      colorCanvasProbe.cache.set(token, out)
+      return out
+    } catch {
+      return token
+    }
+  }
+  const normalizeColorValue = (value: string): string => {
+    if (!isConvertModernColor || !MODERN_COLOR_RE.test(value)) return value
+    MODERN_COLOR_RE.lastIndex = 0
+    return value.replace(MODERN_COLOR_RE, (m) => convertColorTokenToSrgb(m))
+  }
+
+  /** 将 CSS 值里的相对 url(...) 解析为绝对地址 */
+  const absolutizeCssUrls = (value: string, base: string): { value: string; changed: number } => {
+    if (!value.includes('url(')) return { value, changed: 0 }
+    let changed = 0
+    const next = value.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (full, q: string, rawUrl: string) => {
+      const trimmed = rawUrl.trim()
+      if (trimmed === '' || /^(?:data:|blob:|https?:|#|\/\/)/i.test(trimmed)) return full
+      try {
+        const abs = new URL(trimmed, base).href
+        changed += 1
+        const quote = q !== '' ? q : '"'
+        return `url(${quote}${abs}${quote})`
+      } catch {
+        return full
+      }
+    })
+    return { value: next, changed }
+  }
+
+  const customFontOf = (cs: CSSStyleDeclaration): string | null => {
+    const ff = cs.getPropertyValue('font-family')
+    if (ff === '' || SYSTEM_FONT_RE.test(ff)) return null
+    const first = ff.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '').replace(/\\?['"]/g, '')
+    if (first == null || first === '' || SYSTEM_FONT_RE.test(first)) return null
+    return first
+  }
+
+  /** 沿祖先链寻找首个不透明有效背景色（供深色页面透明组件兜底） */
+  const findEffectiveBg = (el: Element | null): string => {
+    let cur: Element | null = el
+    while (cur != null) {
+      const bg = getComputedStyle(cur).getPropertyValue('background-color')
+      if (bg !== '' && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
+        const alphaMatch = /rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)|\/\s*([\d.]+)\s*\)/.exec(bg)
+        const alphaStr = alphaMatch != null ? (alphaMatch[1] != null ? alphaMatch[1] : alphaMatch[2]) : null
+        if (alphaStr == null || parseFloat(alphaStr) > 0.05) {
+          return normalizeColorValue(bg)
+        }
+      }
+      cur = cur.parentElement
+    }
+    return ''
+  }
+
+  /** 隔离基准 iframe：区分 HTML 命名空间与 SVG 命名空间（修复旧版 SVG 用 HTML 基准失真） */
+  const defaultsCache = new Map<string, Map<string, string>>()
+  const defaultsProbe: { frame: HTMLIFrameElement | null } = { frame: null }
+  const defaultsFor = (tag: string, isSvg: boolean): Map<string, string> => {
+    const cacheKey = `${isSvg ? 'svg:' : 'html:'}${tag.toLowerCase()}`
+    const cached = defaultsCache.get(cacheKey)
+    if (cached) return cached
+    if (defaultsProbe.frame == null) {
+      const frame = document.createElement('iframe')
+      frame.setAttribute('data-expubgo', 'bake-defaults-probe')
+      frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:0;height:0;border:0;visibility:hidden;'
+      document.documentElement.appendChild(frame)
+      defaultsProbe.frame = frame
+    }
+    const doc = defaultsProbe.frame.contentDocument
+    const map = new Map<string, string>()
+    if (doc != null && doc.body != null) {
+      let host: Element | null = null
+      let bare: Element
+      if (isSvg) {
+        if (tag.toLowerCase() === 'svg') {
+          bare = doc.createElementNS(SVG_NS, 'svg')
+          doc.body.appendChild(bare)
+        } else {
+          host = doc.createElementNS(SVG_NS, 'svg')
+          bare = doc.createElementNS(SVG_NS, tag.toLowerCase())
+          host.appendChild(bare)
+          doc.body.appendChild(host)
+        }
+      } else {
+        bare = doc.createElement(tag)
+        doc.body.appendChild(bare)
+      }
+      const cs = getComputedStyle(bare)
+      for (let i = 0; i < cs.length; i++) {
+        const name = cs[i]
+        if (name == null || name.startsWith('--')) continue
+        map.set(name, cs.getPropertyValue(name))
+      }
+      if (host != null) host.remove()
+      else bare.remove()
+    }
+    defaultsCache.set(cacheKey, map)
+    return map
+  }
+
+  const describe = (el: Element, index: number): string => {
+    const id = el.id ? `#${el.id}` : ''
+    const cls = el.classList.length > 0 ? `.${[...el.classList].slice(0, 2).join('.')}` : ''
+    return `<${el.tagName.toLowerCase()}${id}${cls}>（第 ${index} 个）`
+  }
+
+  /** 解析 CSS content 字符串里的转义序列（如 \e601、\2022、\"、\\）并兼容 CSS3 alt-text 语法（"x" / "alt"） */
+  const decodeCssContent = (raw: string): { kind: 'none' | 'empty' | 'text' | 'url' | 'unsupported'; text?: string; url?: string } => {
+    const trimmed = raw.trim()
+    if (trimmed === '' || trimmed === 'none' || trimmed === 'normal') return { kind: 'none' }
+    // 去掉 CSS3 alt text 部分（如 `"" / ""` 或 `"★" / "star"`）
+    const slashSplit = trimmed.replace(/\s+\/\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*')\s*$/, '').trim()
+    if (slashSplit === '""' || slashSplit === "''") return { kind: 'empty' }
+    if (slashSplit.startsWith('url(')) {
+      const um = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(slashSplit)
+      if (um != null && um[2] != null) return { kind: 'url', url: um[2] }
+    }
+    // 单个或多个相邻引号串（如 "\e600" 或 "a" "b"）
+    if (/^(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*')(?:\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*'))*$/.test(slashSplit)) {
+      let decoded = ''
+      const strRe = /"((?:\\.|[^"])*)"|'((?:\\.|[^'])*)'/g
+      let m = strRe.exec(slashSplit)
+      while (m != null) {
+        const body = m[1] != null ? m[1] : (m[2] != null ? m[2] : '')
+        decoded += body.replace(/\\([0-9a-fA-F]{1,6})\s?|\\(.)/g, (_all, hex: string | undefined, ch: string | undefined) => {
+          if (hex != null) {
+            const cp = parseInt(hex, 16)
+            return Number.isNaN(cp) ? '' : String.fromCodePoint(cp)
+          }
+          return ch != null ? ch : ''
+        })
+        m = strRe.exec(slashSplit)
+      }
+      return decoded === '' ? { kind: 'empty' } : { kind: 'text', text: decoded }
+    }
+    return { kind: 'unsupported' }
+  }
+
+  /** 剔除 currentColor 引发的幽灵冗余属性 + 4 边等价长腿折叠为简写（大幅瘦身且零视觉损失） */
+  const compactDecls = (
+    rawDecls: Array<[string, string]>,
+    cs: CSSStyleDeclaration,
+    counters: { ghostSkipped: number; shorthandCollapsed: number },
+  ): string[] => {
+    const colorVal = cs.getPropertyValue('color')
+    const outlineStyle = cs.getPropertyValue('outline-style')
+    const outlineWidth = cs.getPropertyValue('outline-width')
+    const columnRuleStyle = cs.getPropertyValue('column-rule-style')
+    const columnRuleWidth = cs.getPropertyValue('column-rule-width')
+    const rowRuleStyle = cs.getPropertyValue('row-rule-style')
+    const rowRuleWidth = cs.getPropertyValue('row-rule-width')
+    const textDecoLine = cs.getPropertyValue('text-decoration-line')
+    const strokeW = cs.getPropertyValue('-webkit-text-stroke-width')
+    const transformVal = cs.getPropertyValue('transform')
+    const perspectiveVal = cs.getPropertyValue('perspective')
+    const borderSideStyle: Record<string, string> = {
+      top: cs.getPropertyValue('border-top-style'),
+      right: cs.getPropertyValue('border-right-style'),
+      bottom: cs.getPropertyValue('border-bottom-style'),
+      left: cs.getPropertyValue('border-left-style'),
+    }
+    const borderSideWidth: Record<string, string> = {
+      top: cs.getPropertyValue('border-top-width'),
+      right: cs.getPropertyValue('border-right-width'),
+      bottom: cs.getPropertyValue('border-bottom-width'),
+      left: cs.getPropertyValue('border-left-width'),
+    }
+
+    const map = new Map<string, string>()
+    for (const [prop, rawVal] of rawDecls) {
+      // 跳过浏览器内部元数据与无视觉效果的幽灵属性
+      if (prop === '-webkit-locale' || prop === '-webkit-tap-highlight-color' || prop === 'text-size-adjust' || prop === 'color-scheme') {
+        counters.ghostSkipped += 1; continue
+      }
+      if (prop === 'transform-origin' && (transformVal === 'none' || transformVal === '')) {
+        counters.ghostSkipped += 1; continue
+      }
+      if (prop === 'perspective-origin' && (perspectiveVal === 'none' || perspectiveVal === '')) {
+        counters.ghostSkipped += 1; continue
+      }
+      if (prop === 'outline-color' || prop === 'outline-width' || prop === 'outline-style' || prop === 'outline-offset') {
+        if (outlineStyle === 'none' || outlineWidth === '0px') { counters.ghostSkipped += 1; continue }
+      }
+      if (prop === 'column-rule-color' || prop === 'column-rule-width' || prop === 'column-rule-style') {
+        if (columnRuleStyle === 'none' || columnRuleWidth === '0px') { counters.ghostSkipped += 1; continue }
+      }
+      if (prop === 'row-rule-color' || prop === 'row-rule-width' || prop === 'row-rule-style') {
+        if (rowRuleStyle === 'none' || rowRuleStyle === '' || rowRuleWidth === '0px') { counters.ghostSkipped += 1; continue }
+      }
+      if (prop === 'text-decoration-color' || prop === 'text-decoration-style' || prop === 'text-decoration-thickness') {
+        if (textDecoLine === 'none') { counters.ghostSkipped += 1; continue }
+      }
+      if (prop === '-webkit-text-fill-color' || prop === 'caret-color' || prop === 'text-emphasis-color') {
+        if (rawVal === colorVal) { counters.ghostSkipped += 1; continue }
+      }
+      if (prop === '-webkit-text-stroke-color') {
+        if (strokeW === '0px' || strokeW === '') { counters.ghostSkipped += 1; continue }
+      }
+      // Tailwind v4 全局 `* { border: 0 solid var(--border) }` 会令所有元素带 border-style: solid + border-width: 0px；
+      // 若不连同 width===0px 一并剔除，只烤出 border-style: solid 离开 Tailwind reset 后会变成 3px 粗边框！
+      const bMatch = /^border-(top|right|bottom|left)-(width|style|color)$/.exec(prop)
+      if (bMatch != null) {
+        const side = bMatch[1]!
+        if (borderSideStyle[side] === 'none' || borderSideWidth[side] === '0px') {
+          counters.ghostSkipped += 1
+          continue
+        }
+      }
+      map.set(prop, normalizeColorValue(rawVal))
+    }
+
+    // 4 边简写折叠（margin / padding / border-radius / 四边完全一致的 border）
+    const collapseFourSide = (shorthand: string, keys: [string, string, string, string]) => {
+      const [k0, k1, k2, k3] = keys
+      if (!map.has(k0) || !map.has(k1) || !map.has(k2) || !map.has(k3)) return
+      const v0 = map.get(k0)!
+      const v1 = map.get(k1)!
+      const v2 = map.get(k2)!
+      const v3 = map.get(k3)!
+      let compact: string
+      if (v0 === v1 && v1 === v2 && v2 === v3) compact = v0
+      else if (v0 === v2 && v1 === v3) compact = `${v0} ${v1}`
+      else if (v1 === v3) compact = `${v0} ${v1} ${v2}`
+      else compact = `${v0} ${v1} ${v2} ${v3}`
+      map.delete(k0); map.delete(k1); map.delete(k2); map.delete(k3)
+      map.set(shorthand, compact)
+      counters.shorthandCollapsed += 1
+    }
+    collapseFourSide('margin', ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'])
+    collapseFourSide('padding', ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'])
+    collapseFourSide('border-radius', [
+      'border-top-left-radius', 'border-top-right-radius',
+      'border-bottom-right-radius', 'border-bottom-left-radius',
+    ])
+
+    // 若四边 border-*-width/style/color 都存在且四边完全相同 → 合并为单条 border
+    const bw = [map.get('border-top-width'), map.get('border-right-width'), map.get('border-bottom-width'), map.get('border-left-width')]
+    const bs = [map.get('border-top-style'), map.get('border-right-style'), map.get('border-bottom-style'), map.get('border-left-style')]
+    const bc = [map.get('border-top-color'), map.get('border-right-color'), map.get('border-bottom-color'), map.get('border-left-color')]
+    if (
+      bw[0] != null && bw.every((x) => x === bw[0]) &&
+      bs[0] != null && bs.every((x) => x === bs[0]) &&
+      bc[0] != null && bc.every((x) => x === bc[0])
+    ) {
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        map.delete(`border-${side}-width`)
+        map.delete(`border-${side}-style`)
+        map.delete(`border-${side}-color`)
+      }
+      map.set('border', `${bw[0]} ${bs[0]} ${bc[0]}`)
+      counters.shorthandCollapsed += 1
+    }
+
+    const out: string[] = []
+    for (const [k, v] of map.entries()) out.push(`${k}: ${v}`)
+    return out
+  }
+
+  const losses: string[] = []
+  const stats = {
+    inlinedSvgUseCount: 0,
+    resolvedUrlCount: 0,
+    canvasSnapshotCount: 0,
+    ghostPropSkippedCount: 0,
+    shorthandCollapsedCount: 0,
+    rewrittenSelectorCount: 0,
+  }
+
+  // ── 构建高保真基础克隆（供「纯净规则版」与「行内烘焙版」共同派生） ──
+  const cleanClone = selected.cloneNode(true) as Element
+  const originals = [selected, ...selected.querySelectorAll('*')]
+  const cleanClones = [cleanClone, ...cleanClone.querySelectorAll('*')]
+
+  // 1) 剥离 <script>/<noscript> 与 HTML 注释；同步表单实时值；绝对化相对 URL；内联 SVG <use>；快照 <canvas>
+  const toRemoveClean: Node[] = []
+  const stripCommentsAndScripts = (parent: Node) => {
+    for (const child of [...parent.childNodes]) {
+      if (child.nodeType === 8) {
+        toRemoveClean.push(child)
+        continue
+      }
+      if (child.nodeType === 1) {
+        const tag = (child as Element).tagName.toLowerCase()
+        if (tag === 'script' || tag === 'noscript') {
+          toRemoveClean.push(child)
+          continue
+        }
+        stripCommentsAndScripts(child)
+      }
+    }
+  }
+  stripCommentsAndScripts(cleanClone)
+
+  originals.forEach((orig, i) => {
+    const target = cleanClones[i]
+    if (target == null) return
+    const tag = orig.tagName.toLowerCase()
+
+    // 绝对化 <img> / <source> / <video poster>
+    if (tag === 'img') {
+      const imgOrig = orig as HTMLImageElement
+      const bestSrc = imgOrig.currentSrc !== '' ? imgOrig.currentSrc : imgOrig.src
+      const rawAttr = target.getAttribute('src')
+      if (bestSrc !== '' && bestSrc !== rawAttr) {
+        target.setAttribute('src', bestSrc)
+        stats.resolvedUrlCount += 1
+      }
+      if (target.hasAttribute('srcset')) {
+        // currentSrc 已选定最适配资源，剥除可能含相对路径的 srcset 防 404
+        target.removeAttribute('srcset')
+      }
+    } else if (tag === 'source') {
+      const srcAttr = target.getAttribute('src')
+      if (srcAttr != null && srcAttr !== '' && !/^(?:data:|blob:|https?:)/i.test(srcAttr)) {
+        try {
+          target.setAttribute('src', new URL(srcAttr, document.baseURI).href)
+          stats.resolvedUrlCount += 1
+        } catch { /* ignore */ }
+      }
+    } else if (tag === 'video') {
+      const poster = target.getAttribute('poster')
+      if (poster != null && poster !== '' && !/^(?:data:|blob:|https?:)/i.test(poster)) {
+        try {
+          target.setAttribute('poster', new URL(poster, document.baseURI).href)
+          stats.resolvedUrlCount += 1
+        } catch { /* ignore */ }
+      }
+    } else if (tag === 'input') {
+      const inp = orig as HTMLInputElement
+      if (inp.type === 'checkbox' || inp.type === 'radio') {
+        if (inp.checked) target.setAttribute('checked', '')
+        else target.removeAttribute('checked')
+      } else if (inp.type !== 'password' && inp.value !== '') {
+        target.setAttribute('value', inp.value)
+      }
+    } else if (tag === 'textarea') {
+      target.textContent = (orig as HTMLTextAreaElement).value
+    } else if (tag === 'option') {
+      if ((orig as HTMLOptionElement).selected) target.setAttribute('selected', '')
+      else target.removeAttribute('selected')
+    } else if (tag === 'canvas') {
+      try {
+        const dataUrl = (orig as HTMLCanvasElement).toDataURL('image/png')
+        if (dataUrl !== '' && dataUrl !== 'data:,') {
+          const img = document.createElement('img')
+          img.src = dataUrl
+          if (target.hasAttribute('class')) img.setAttribute('class', target.getAttribute('class')!)
+          if (target.hasAttribute('style')) img.setAttribute('style', target.getAttribute('style')!)
+          const r = orig.getBoundingClientRect()
+          if (r.width > 0 && r.height > 0) {
+            img.width = Math.round(r.width)
+            img.height = Math.round(r.height)
+          }
+          target.replaceWith(img)
+          cleanClones[i] = img
+          stats.canvasSnapshotCount += 1
+        }
+      } catch {
+        // 跨域 tainted canvas 保持原样
+      }
+    }
+
+    // 绝对化元素原有行内 style 中的相对 url(...)
+    const rawStyle = target.getAttribute('style')
+    if (rawStyle != null && rawStyle.includes('url(')) {
+      const absRes = absolutizeCssUrls(rawStyle, document.baseURI)
+      if (absRes.changed > 0) {
+        target.setAttribute('style', absRes.value)
+        stats.resolvedUrlCount += absRes.changed
+      }
+    }
+  })
+
+  for (const n of toRemoveClean) {
+    if (n.parentNode != null) n.parentNode.removeChild(n)
+  }
+
+  // 内联外部 SVG <use href="#symbolId">（在 cleanClone 上执行，规则版与行内版双受益！）
+  const inlineSvgUses = (rootEl: Element) => {
+    const uses = [...rootEl.querySelectorAll('use')]
+    for (const useEl of uses) {
+      const href = useEl.getAttribute('href') != null
+        ? useEl.getAttribute('href')
+        : useEl.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
+      if (href == null || !href.startsWith('#')) continue
+      const symId = href.slice(1)
+      if (symId === '') continue
+      // 若 symbol 已在子树内部则无需内联
+      if (rootEl.querySelector(`[id="${CSS.escape(symId)}"]`) != null) continue
+      const refEl = document.getElementById(symId)
+      if (refEl == null) continue
+      const parentSvg = useEl.closest('svg')
+      if (refEl.tagName.toLowerCase() === 'symbol') {
+        const vb = refEl.getAttribute('viewBox')
+        if (parentSvg != null && vb != null && !parentSvg.hasAttribute('viewBox')) {
+          parentSvg.setAttribute('viewBox', vb)
+        }
+        const g = document.createElementNS(SVG_NS, 'g')
+        for (const attr of [...useEl.attributes]) {
+          if (attr.name === 'href' || attr.name === 'xlink:href') continue
+          g.setAttribute(attr.name, attr.value)
+        }
+        for (const child of [...refEl.childNodes]) {
+          g.appendChild(child.cloneNode(true))
+        }
+        useEl.replaceWith(g)
+        stats.inlinedSvgUseCount += 1
+      } else {
+        const clonedRef = refEl.cloneNode(true) as Element
+        clonedRef.removeAttribute('id')
+        useEl.replaceWith(clonedRef)
+        stats.inlinedSvgUseCount += 1
+      }
+    }
+  }
+  inlineSvgUses(cleanClone)
+
+  if (stats.inlinedSvgUseCount > 0) {
+    losses.push(`SVG 图标内联：已将 ${stats.inlinedSvgUseCount} 处外部 <use href="#..."> 符号内联进子树（脱离原页面图标不再空白）`)
+  }
+  if (stats.resolvedUrlCount > 0) {
+    losses.push(`资源地址绝对化：已将 ${stats.resolvedUrlCount} 处相对图片/背景 URL 解析为绝对地址`)
+  }
+  if (stats.canvasSnapshotCount > 0) {
+    losses.push(`Canvas 快照：已将 ${stats.canvasSnapshotCount} 个 <canvas> 固化为 PNG 图像`)
+  }
+
+  // ── 规则级配对纯净 HTML（定格于行内烘焙之前，不混入计算值行内样式，完整保留 :hover/@media！）──
+  const detachedForRuleMatch = cleanClone.cloneNode(true) as Element
+  const ruleRootClone = cleanClone.cloneNode(true) as Element
+  ruleRootClone.classList.add('expub-snip-root')
+  const htmlClean = ruleRootClone.outerHTML
+
+  // ── 有效透明背景检测 ──
+  const rootBgSelf = getComputedStyle(selected).getPropertyValue('background-color')
+  const isRootTransparent = rootBgSelf === '' || rootBgSelf === 'transparent' || rootBgSelf === 'rgba(0, 0, 0, 0)'
+  const effectiveBg = isRootTransparent ? findEffectiveBg(selected.parentElement) : normalizeColorValue(rootBgSelf)
+
+  // ── 规则级根节点继承基线（祖先继承来的字体/颜色/字号/行高/box-sizing）──
+  const rootCs = getComputedStyle(selected)
+  const inheritedProps = [
+    'font-family', 'font-size', 'font-weight', 'font-style', 'line-height',
+    'letter-spacing', 'color', 'text-align', 'direction', 'box-sizing',
+    '-webkit-font-smoothing',
+  ]
+  const rootInheritedDecls: string[] = []
+  for (const prop of inheritedProps) {
+    const val = rootCs.getPropertyValue(prop)
+    if (val !== '') rootInheritedDecls.push(`${prop}: ${val}`)
+  }
+  const rootInheritedCss = `.expub-snip-root { ${rootInheritedDecls.join('; ')} }`
+
+  // ── 规则级 CSS 收集（带外部祖先选择器改写、@layer 保留、@property 收集）──
+  const rewriteCounter = { rewritten: 0 }
+  const ruleCollected = collectCss(document, selected, detachedForRuleMatch, matcher, rewriteCounter, document.baseURI)
+  stats.rewrittenSelectorCount = rewriteCounter.rewritten
+
+  // ── 收集选中子树用到的 CSS 自定义变量（--*）真值（SnipCSS / Tailwind v4 关键修复）──
+  const varNameSet = new Set<string>()
+  const extractVarNames = (cssChunk: string) => {
+    const re = /var\(\s*(--[a-zA-Z0-9_-]+)/g
+    let m = re.exec(cssChunk)
+    while (m != null) {
+      if (m[1] != null) varNameSet.add(m[1])
+      m = re.exec(cssChunk)
+    }
+  }
+  for (const r of ruleCollected.rules) extractVarNames(r)
+  const rootRawStyle = selected.getAttribute('style')
+  if (rootRawStyle != null) extractVarNames(rootRawStyle)
+  // 若变量值本身又引用了其他变量，递归追 2 轮（getComputedStyle 返回的是已解析最终值，单次读取已穿透 var() 链）
+  const resolvedVarLines: string[] = []
+  const docElCs = getComputedStyle(document.documentElement)
+  for (const varName of varNameSet) {
+    let val = rootCs.getPropertyValue(varName).trim()
+    if (val === '') val = docElCs.getPropertyValue(varName).trim()
+    if (val !== '') {
+      resolvedVarLines.push(`  ${varName}: ${val};`)
+    }
+  }
+  const resolvedVarsCss = resolvedVarLines.length > 0
+    ? `:root, .expub-snip-root {\n${resolvedVarLines.join('\n')}\n}`
+    : ''
+
+  // ── 开始行内 HTML 烘焙（基于原始结构克隆，与 cleanClone 隔离，确保 originals 与 clones 索引对齐）──
+  const clone = selected.cloneNode(true) as Element
+  const clones = [clone, ...clone.querySelectorAll('*')]
+
+  // 先在 inline clone 上做与 cleanClone 相同的 URL 绝对化、表单值同步、canvas 快照与去注释/脚本
+  // （暂不移除元素节点以保持 originals/clones 下标一一对应，最后再清理注释与脚本）
+  originals.forEach((orig, i) => {
+    const target = clones[i]
+    if (target == null) return
+    const tag = orig.tagName.toLowerCase()
+    if (tag === 'img') {
+      const imgOrig = orig as HTMLImageElement
+      const bestSrc = imgOrig.currentSrc !== '' ? imgOrig.currentSrc : imgOrig.src
+      if (bestSrc !== '') target.setAttribute('src', bestSrc)
+      target.removeAttribute('srcset')
+    } else if (tag === 'source') {
+      const srcAttr = target.getAttribute('src')
+      if (srcAttr != null && srcAttr !== '' && !/^(?:data:|blob:|https?:)/i.test(srcAttr)) {
+        try { target.setAttribute('src', new URL(srcAttr, document.baseURI).href) } catch { /* ignore */ }
+      }
+    } else if (tag === 'input') {
+      const inp = orig as HTMLInputElement
+      if (inp.type === 'checkbox' || inp.type === 'radio') {
+        if (inp.checked) target.setAttribute('checked', '')
+        else target.removeAttribute('checked')
+      } else if (inp.type !== 'password' && inp.value !== '') {
+        target.setAttribute('value', inp.value)
+      }
+    } else if (tag === 'textarea') {
+      target.textContent = (orig as HTMLTextAreaElement).value
+    } else if (tag === 'option') {
+      if ((orig as HTMLOptionElement).selected) target.setAttribute('selected', '')
+      else target.removeAttribute('selected')
+    }
+  })
+
+  // ── 尺寸自适应护栏：有显式 width 声明的元素集 ──
+  let fullWidthCount = 0
+  let autoHeightCount = 0
+  let autoWidthCount = 0
+  const declaredWidthEls = new Set<Element>()
+  if (isFluid) {
+    const inlineRe = /(?:^|;)\s*(?:width|inline-size)\s*:/i
+    selected.querySelectorAll('[style]').forEach((el) => {
+      if (inlineRe.test(el.getAttribute('style') ?? '')) declaredWidthEls.add(el)
+    })
+    const stripPseudo = (sel: string): string =>
+      sel
+        .replace(/::[a-z-]+(\([^()]*\))?/g, '')
+        .replace(/\(\s*:[a-z-]+(?:\([^()]*\))?\s*\)/g, '(*)')
+        .replace(/::?(?:hover|active|focus|focus-within|focus-visible|visited|link|target|checked|disabled|enabled)\b/g, '')
+    const walkWidthRules = (rules: CSSRuleList): void => {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) {
+          if (rule.style.width !== '' || rule.style.inlineSize !== '') {
+            for (const raw of rule.selectorText.split(',')) {
+              const probe = stripPseudo(raw).trim()
+              if (probe === '') continue
+              try {
+                if (selected.matches(probe)) declaredWidthEls.add(selected)
+                selected.querySelectorAll(probe).forEach((el) => declaredWidthEls.add(el))
+              } catch { /* ignore */ }
+            }
+          }
+        } else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
+          walkWidthRules(rule.cssRules)
+        } else if (rule instanceof CSSImportRule) {
+          if (rule.styleSheet != null) walkWidthRules(rule.styleSheet.cssRules)
+        } else {
+          const nested = (rule as { cssRules?: CSSRuleList | null }).cssRules
+          if (nested != null) walkWidthRules(nested)
+        }
+      }
+    }
+    for (const sheet of document.styleSheets) {
+      try { walkWidthRules(sheet.cssRules) } catch { continue }
+    }
+  }
+
+  // ── 换行敏感文本预检 ──
+  let sensitiveWhitespace = false
+  {
+    const walker = document.createTreeWalker(selected, NodeFilter.SHOW_TEXT)
+    let textNode = walker.nextNode()
+    while (textNode != null) {
+      if (/[\n\t]| {2}/.test(textNode.nodeValue ?? '')) {
+        sensitiveWhitespace = true
+        break
+      }
+      textNode = walker.nextNode()
+    }
+  }
+  const NEWLINE_SENSITIVE_RE = /^white-space(?:-collapse)?$/
+  const NEWLINE_SENSITIVE_VAL_RE = /^(?:preserve|preserve-breaks|pre|pre-wrap|pre-line|break-spaces)$/
+  let droppedWhitespaceCount = 0
+
+  const usedFontsSet = new Set<string>()
+  const usedAnimationsSet = new Set<string>()
+  const compactCounters = { ghostSkipped: 0, shorthandCollapsed: 0 }
+
+  originals.forEach((orig, i) => {
+    const target = clones[i]
+    if (target == null) return
+
+    if (target.tagName === 'A' && target.hasAttribute('href')) {
+      target.removeAttribute('href')
+      if (!losses.some((l) => l.startsWith('链接（href）：'))) {
+        losses.push(`链接（href）：已全部剥离——${describe(orig, i)} 等元素的 <a> 变为纯文本（单文件复现版仍保留原链接）`)
+      }
+    }
+
+    const cs = getComputedStyle(orig)
+    const isSvg = orig instanceof SVGElement
+    const usedFont = customFontOf(cs)
+    if (usedFont != null) usedFontsSet.add(usedFont)
+    for (const animName of cs.getPropertyValue('animation-name').split(',')) {
+      const n = animName.trim()
+      if (n !== '' && n !== 'none') usedAnimationsSet.add(n)
+    }
+
+    const rawDecls: Array<[string, string]> = []
+    if (mode === 'whitelist') {
+      for (const prop of whitelist) {
+        const value = cs.getPropertyValue(prop)
+        if (value !== '') rawDecls.push([prop, value])
+      }
+    } else {
+      const defaults = defaultsFor(orig.tagName, isSvg)
+      const ltrHorizontal =
+        cs.getPropertyValue('writing-mode') === 'horizontal-tb' &&
+        cs.getPropertyValue('direction') === 'ltr'
+      for (let j = 0; j < cs.length; j++) {
+        const camel = cs[j]
+        if (camel == null || camel.startsWith('--')) continue
+        const kebabName = kebab(camel)
+        if (ltrHorizontal && LOGICAL_PROP_RE.test(kebabName)) continue
+        const value = cs.getPropertyValue(camel)
+        if (value === '' || value === defaults.get(camel)) continue
+        rawDecls.push([kebabName, value])
+      }
+    }
+
+    // 相对 url(...) 绝对化 & 换行敏感样式剔除
+    const filteredDecls: Array<[string, string]> = []
+    for (const [k, rawV] of rawDecls) {
+      if (!sensitiveWhitespace && NEWLINE_SENSITIVE_RE.test(k) && NEWLINE_SENSITIVE_VAL_RE.test(rawV)) {
+        droppedWhitespaceCount += 1
+        continue
+      }
+      const abs = absolutizeCssUrls(rawV, document.baseURI)
+      filteredDecls.push([k, abs.value])
+    }
+
+    // 幽灵属性剥离 + 4 边简写折叠 + 现代色域转 sRGB
+    const decls = compactDecls(filteredDecls, cs, compactCounters)
+
+    // 根节点定位残影中和 & 透明背景补底（仅 i === 0）
+    if (i === 0) {
+      let neutralized = 0
+      for (let d = decls.length - 1; d >= 0; d--) {
+        const decl = decls[d] ?? ''
+        if (/^position: (absolute|fixed)$/.test(decl)) {
+          decls[d] = 'position: relative'
+          neutralized += 1
+          continue
+        }
+        if (/^(top|right|bottom|left): /.test(decl)) {
+          decls.splice(d, 1)
+          neutralized += 1
+          continue
+        }
+        if (/^will-change: /.test(decl)) {
+          decls.splice(d, 1)
+          continue
+        }
+        if (/^transform: (matrix\(1, 0, 0, 1, [^,]+, [^()]+\)|translate\([^()]+\))$/.test(decl)) {
+          decls.splice(d, 1)
+          neutralized += 1
+        }
+      }
+      if (neutralized > 0) {
+        losses.push(`根节点定位残影：已中和 ${neutralized} 处（absolute/fixed → relative，剥除滚动偏移与纯平移）`)
+      }
+      if (isFillTransparentBg && isRootTransparent && effectiveBg !== '') {
+        decls.push(`background-color: ${effectiveBg}`)
+        losses.push(`透明背景补底：根节点原为透明，已按祖先有效底色补全 background-color: ${effectiveBg}`)
+      }
+    }
+
+    // 尺寸自适应启发式（fluid）
+    if (isFluid) {
+      const pos = cs.getPropertyValue('position')
+      const rect = orig.getBoundingClientRect()
+      if (rect.width >= 2 && (pos === 'static' || pos === 'relative')) {
+        const parent = orig.parentElement
+        if (parent != null) {
+          const parentRect = parent.getBoundingClientRect()
+          const pcs2 = getComputedStyle(parent)
+          const pDisp = pcs2.display
+          const grandParent = parent.parentElement
+          const gpcs = grandParent != null ? getComputedStyle(grandParent) : null
+          const isParentFlexItemShrink =
+            gpcs != null &&
+            (gpcs.display === 'flex' || gpcs.display === 'inline-flex') &&
+            pcs2.getPropertyValue('flex-grow') === '0' &&
+            !declaredWidthEls.has(parent)
+          const parentShrinkWrap =
+            /inline-(block|flex|grid)/.test(pDisp) ||
+            pcs2.getPropertyValue('float') !== 'none' ||
+            /content\)$/.test(pcs2.getPropertyValue('width')) ||
+            pcs2.getPropertyValue('position') === 'absolute' ||
+            pcs2.getPropertyValue('position') === 'fixed' ||
+            isParentFlexItemShrink
+          // 若当前元素本身带显式固定宽度声明（如 w-[180px]）且父级无显式宽度，不能把它改成 100%——
+          // 否则父级靠它撑开、它又靠父级 100%，双方循环塌陷成 0px！
+          const isSelfFixedAnchoringParent = declaredWidthEls.has(orig) && !declaredWidthEls.has(parent)
+          if (parentRect.width >= 2 && pcs2.display !== 'table-row' && pcs2.display !== 'table-row-group' && !parentShrinkWrap && !isSelfFixedAnchoringParent) {
+            const parentContentW = parentRect.width
+              - pxOf(pcs2.borderLeftWidth) - pxOf(pcs2.borderRightWidth)
+              - pxOf(pcs2.paddingLeft) - pxOf(pcs2.paddingRight)
+            if (Math.abs(rect.width - parentContentW) < 1) {
+              const hasMaxWidth = decls.some((d) => /^max-width: (?!none)/.test(d ?? ''))
+              for (let d = 0; d < decls.length; d++) {
+                const m = /^(width|inline-size): ([\d.]+)px$/.exec(decls[d] ?? '')
+                if (m != null) {
+                  decls[d] = `${m[1] != null ? m[1] : 'width'}: 100%`
+                  fullWidthCount += 1
+                  if (m[1] === 'width' && !hasMaxWidth && m[2] != null) {
+                    decls.push(`max-width: ${m[2]}px`)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if (!declaredWidthEls.has(orig)) {
+        const wIdx = decls.findIndex((d) => /^(width|inline-size): [\d.]+px$/.test(d ?? ''))
+        if (wIdx >= 0) {
+          const REPLACED_RE = /^(?:img|iframe|video|canvas|input|select|textarea|button|embed|object|svg)$/i
+          const frozenW = pxOf(/^[\w-]+: ([\d.]+)px$/.exec(decls[wIdx] ?? '')?.[1] ?? '0')
+          if (!REPLACED_RE.test(orig.tagName) && frozenW >= 2) {
+            const self = orig as HTMLElement
+            const savedW = self.style.width
+            self.style.width = 'auto'
+            const naturalRect = orig.getBoundingClientRect().width
+            self.style.width = savedW
+            const naturalContent = naturalRect
+              - pxOf(cs.borderLeftWidth) - pxOf(cs.borderRightWidth)
+              - pxOf(cs.paddingLeft) - pxOf(cs.paddingRight)
+            if (Math.abs(naturalContent - frozenW) < 1) {
+              decls.splice(wIdx, 1)
+              autoWidthCount += 1
+            }
+          }
+        }
+      }
+      const disp = cs.getPropertyValue('display')
+      // ④ 等宽 Grid 轨道自适应：getComputedStyle 把 repeat(3, 1fr) 烤死成 "340px 340px 340px"，
+      // 贴进窄容器（如微信文章正文）会撑出横向滚动条；检测到 ≥2 列等宽像素轨道时转回 repeat(N, minmax(0, 1fr))
+      if (disp === 'grid' || disp === 'inline-grid') {
+        const gIdx = decls.findIndex((d) => /^grid-template-columns: /.test(d ?? ''))
+        if (gIdx >= 0) {
+          const trackStr = (decls[gIdx] ?? '').replace(/^grid-template-columns:\s*/, '').trim()
+          const tokens = trackStr.split(/\s+/)
+          if (tokens.length >= 2 && tokens.every((t) => /^[\d.]+px$/.test(t))) {
+            const firstPx = pxOf(tokens[0]!)
+            if (firstPx >= 20 && tokens.every((t) => Math.abs(pxOf(t) - firstPx) <= 1.5)) {
+              decls[gIdx] = `grid-template-columns: repeat(${tokens.length}, minmax(0, 1fr))`
+            }
+          }
+        }
+      }
+      if (orig.children.length > 0 && disp !== 'none') {
+        let sum = 0
+        let maxH = 0
+        let counted = 0
+        for (const child of orig.children) {
+          const ccs = getComputedStyle(child)
+          if (ccs.display === 'none' || ccs.position === 'absolute' || ccs.position === 'fixed') continue
+          const outer = child.getBoundingClientRect().height + pxOf(ccs.marginTop) + pxOf(ccs.marginBottom)
+          sum += outer
+          if (outer > maxH) maxH = outer
+          counted += 1
+        }
+        if (counted > 0) {
+          const colFlow = disp === 'grid' || (disp === 'flex' && cs.getPropertyValue('flex-direction').startsWith('column'))
+          const rowFlow = disp === 'flex' && !colFlow
+          let aggregate = rowFlow ? maxH : sum
+          if (colFlow) aggregate += pxOf(cs.getPropertyValue('row-gap')) * (counted - 1)
+          const contentH = rect.height
+            - pxOf(cs.borderTopWidth) - pxOf(cs.borderBottomWidth)
+            - pxOf(cs.paddingTop) - pxOf(cs.paddingBottom)
+          if (Math.abs(contentH - aggregate) < 1) {
+            for (let d = decls.length - 1; d >= 0; d--) {
+              if (/^(height|block-size): /.test(decls[d] ?? '')) {
+                decls.splice(d, 1)
+                autoHeightCount += 1
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (decls.length > 0) {
+      target.setAttribute('style', decls.join('; '))
+    }
+
+    // Canvas 在样式烤完后再替换成 <img>（保留刚刚烘焙好的全部行内样式）
+    if (orig.tagName.toLowerCase() === 'canvas') {
+      try {
+        const dataUrl = (orig as HTMLCanvasElement).toDataURL('image/png')
+        if (dataUrl !== '' && dataUrl !== 'data:,') {
+          const img = document.createElement('img')
+          img.src = dataUrl
+          if (target.hasAttribute('style')) img.setAttribute('style', target.getAttribute('style')!)
+          target.replaceWith(img)
+          clones[i] = img
+        }
+      } catch { /* ignore tainted */ }
+    }
+  })
+
+  stats.ghostPropSkippedCount = compactCounters.ghostSkipped
+  stats.shorthandCollapsedCount = compactCounters.shorthandCollapsed
+
+  if (compactCounters.ghostSkipped > 0 || compactCounters.shorthandCollapsed > 0) {
+    losses.push(`行内瘦身：剔除 ${compactCounters.ghostSkipped} 条无效 currentColor 幽灵属性，折叠 ${compactCounters.shorthandCollapsed} 组 4 边简写`)
+  }
+  if (isFluid) {
+    if (fullWidthCount > 0) losses.push(`尺寸自适应：${fullWidthCount} 处满宽元素 width → 100% + max-width 保底`)
+    if (autoHeightCount > 0) losses.push(`尺寸自适应：${autoHeightCount} 处内容驱动容器放开 height 定格`)
+    if (autoWidthCount > 0) losses.push(`尺寸自适应：${autoWidthCount} 处内容驱动元素放开 width 定格`)
+  }
+  if (!sensitiveWhitespace && droppedWhitespaceCount > 0) {
+    losses.push(`换行敏感样式：已剔除 ${droppedWhitespaceCount} 处无实际换行文本的 preserve/pre-wrap（免疫格式化掉行）`)
+  } else if (sensitiveWhitespace) {
+    losses.push('检测到文本节点含换行/连续空格：white-space: preserve 系已保留，建议保持单行')
+  }
+
+  // 类名剥离（仅影响行内版；htmlClean 始终保留完整类名）
+  if (!isKeepClass) {
+    let classCount = 0
+    for (const el of clones) {
+      if (el.hasAttribute('class')) {
+        el.removeAttribute('class')
+        classCount += 1
+      }
+    }
+    if (classCount > 0) {
+      losses.push(`CSS 类名：行内版已剥离 ${classCount} 处（规则复现版仍完整保留类名）`)
+    }
+  }
+
+  // ── 伪元素物化 & 伪元素字体/动画回捞（修复旧版漏掉 ::before 图标字体的致命缺口！）──
+  const BLOCK_DISPLAYS = new Set(['block', 'flex', 'grid', 'table', 'list-item', 'flow-root', 'table-row', 'table-cell', 'table-caption'])
+  let pseudoContentCount = 0
+  let pseudoUtilityCount = 0
+  const pseudoUnsupported: string[] = []
+
+  originals.forEach((orig, i) => {
+    const target = clones[i]
+    if (target == null) return
+    const iconFont = customFontOf(getComputedStyle(orig))
+    if (iconFont != null && !losses.some((l) => l.startsWith('字体图标：'))) {
+      losses.push(`字体图标：检测到自定义字体 ${iconFont}（如 ${describe(orig, i)}）`)
+    }
+    for (const pseudo of ['::before', '::after']) {
+      const pcs = getComputedStyle(orig, pseudo)
+      const decoded = decodeCssContent(pcs.getPropertyValue('content'))
+      if (decoded.kind === 'none') continue
+      if (pcs.getPropertyValue('display') === 'none') continue
+
+      // 关键修复：无论是否物化，都把伪元素用到的自定义字体与动画收进资产回捞清单！
+      const pseudoFont = customFontOf(pcs)
+      if (pseudoFont != null) usedFontsSet.add(pseudoFont)
+      for (const animName of pcs.getPropertyValue('animation-name').split(',')) {
+        const n = animName.trim()
+        if (n !== '' && n !== 'none') usedAnimationsSet.add(n)
+      }
+
+      if (!isMaterialize) {
+        if (decoded.kind !== 'empty') {
+          losses.push(`${describe(orig, i)} 的 ${pseudo} 未物化（可勾选「物化伪元素」）`)
+        }
+        continue
+      }
+
+      const rawPseudoDecls: Array<[string, string]> = []
+      if (mode === 'whitelist') {
+        for (const prop of whitelist) {
+          if (prop === 'content') continue
+          const v = pcs.getPropertyValue(prop)
+          if (v !== '') rawPseudoDecls.push([prop, v])
+        }
+      } else {
+        const defaults = defaultsFor('span', false)
+        const ltrHorizontal =
+          pcs.getPropertyValue('writing-mode') === 'horizontal-tb' &&
+          pcs.getPropertyValue('direction') === 'ltr'
+        for (let j = 0; j < pcs.length; j++) {
+          const camel = pcs[j]
+          if (camel == null || camel.startsWith('--') || camel === 'content') continue
+          const kName = kebab(camel)
+          if (ltrHorizontal && LOGICAL_PROP_RE.test(kName)) continue
+          const v = pcs.getPropertyValue(camel)
+          if (v === '' || v === defaults.get(camel)) continue
+          rawPseudoDecls.push([kName, v])
+        }
+      }
+      const filteredPseudo: Array<[string, string]> = []
+      for (const [k, rawV] of rawPseudoDecls) {
+        if (!sensitiveWhitespace && NEWLINE_SENSITIVE_RE.test(k) && NEWLINE_SENSITIVE_VAL_RE.test(rawV)) continue
+        filteredPseudo.push([k, absolutizeCssUrls(rawV, document.baseURI).value])
+      }
+      const pseudoDecls = compactDecls(filteredPseudo, pcs, compactCounters)
+      const display = pcs.getPropertyValue('display')
+
+      let mat: Element
+      if (decoded.kind === 'url' && decoded.url != null) {
+        mat = document.createElement('img')
+        try {
+          ;(mat as HTMLImageElement).src = new URL(decoded.url, document.baseURI).href
+        } catch {
+          ;(mat as HTMLImageElement).src = decoded.url
+        }
+        pseudoContentCount += 1
+      } else if (decoded.kind === 'text' && decoded.text != null) {
+        mat = document.createElement(BLOCK_DISPLAYS.has(display) ? 'div' : 'span')
+        mat.textContent = decoded.text
+        pseudoContentCount += 1
+      } else if (decoded.kind === 'empty') {
+        mat = document.createElement(BLOCK_DISPLAYS.has(display) ? 'div' : 'span')
+        pseudoUtilityCount += 1
+      } else {
+        pseudoUnsupported.push(`${describe(orig, i)} 的 ${pseudo}（${pcs.getPropertyValue('content').slice(0, 30)}）——counter()/attr() 无法物化`)
+        continue
+      }
+      if (pseudoDecls.length > 0) mat.setAttribute('style', pseudoDecls.join('; '))
+      if (pseudo === '::before') target.insertBefore(mat, target.firstChild)
+      else target.appendChild(mat)
+    }
+  })
+
+  if (isMaterialize && (pseudoContentCount > 0 || pseudoUtilityCount > 0)) {
+    losses.push(`伪元素物化：内容型 ${pseudoContentCount} 个、功能型 ${pseudoUtilityCount} 个`)
+  }
+  losses.push(...pseudoUnsupported)
+
+  // 清理 inline clone 中的注释与脚本，并内联 SVG <use>
+  const toRemoveInline: Node[] = []
+  const stripInlineNoise = (parent: Node) => {
+    for (const child of [...parent.childNodes]) {
+      if (child.nodeType === 8) {
+        toRemoveInline.push(child)
+        continue
+      }
+      if (child.nodeType === 1) {
+        const tag = (child as Element).tagName.toLowerCase()
+        if (tag === 'script' || tag === 'noscript') {
+          toRemoveInline.push(child)
+          continue
+        }
+        stripInlineNoise(child)
+      }
+    }
+  }
+  stripInlineNoise(clone)
+  for (const n of toRemoveInline) {
+    if (n.parentNode != null) n.parentNode.removeChild(n)
+  }
+  inlineSvgUses(clone)
+
+  if (defaultsProbe.frame != null) defaultsProbe.frame.remove()
+
+  // ── 页面 @font-face / @keyframes 枚举与跨域表记录 ──
+  const fontFaces: I_FontFaceInfo[] = []
+  const keyframesFound: I_KeyframesInfo[] = []
+  const blockedSheets: string[] = []
+  const walkAssetRules = (rules: CSSRuleList): void => {
+    for (const rule of rules) {
+      if (rule instanceof CSSFontFaceRule) {
+        const family = rule.style.getPropertyValue('font-family').replace(/^['"]|['"]$/g, '').trim()
+        const sheetHref = rule.parentStyleSheet != null ? rule.parentStyleSheet.href : null
+        const base = sheetHref != null ? sheetHref : document.baseURI
+        const urls: string[] = []
+        for (const um of rule.style.getPropertyValue('src').matchAll(/url\((['"]?)([^'")]+)\1\)/g)) {
+          const raw = um[2]
+          if (raw == null) continue
+          try { urls.push(new URL(raw, base).href) } catch { urls.push(raw) }
+        }
+        if (family !== '' && urls.length > 0) fontFaces.push({ family, src: urls.join(', ') })
+      } else if (rule instanceof CSSKeyframesRule) {
+        keyframesFound.push({ name: rule.name, cssText: rule.cssText })
+      } else if (rule instanceof CSSImportRule) {
+        if (rule.styleSheet != null) walkAssetRules(rule.styleSheet.cssRules)
+      } else {
+        const nested = (rule as { cssRules?: CSSRuleList | null }).cssRules
+        if (nested != null) walkAssetRules(nested)
+      }
+    }
+  }
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      walkAssetRules(sheet.cssRules)
+    } catch {
+      if (sheet.href != null && !blockedSheets.includes(sheet.href)) blockedSheets.push(sheet.href)
+    }
+  }
+
+  const inlineHtml = clone.outerHTML
+  const uniqueLayerOrders = [...new Set(ruleCollected.layerOrders)].join('\n')
+  const uniquePropRules = [...new Set(ruleCollected.propertyRules)].join('\n')
+  const actualRuleCount = ruleCollected.rules.reduce((acc, block) => {
+    const matches = block.match(/\{[^{}]+\}/g)
+    return acc + (matches != null ? matches.length : 1)
+  }, 0)
+
+  if (stats.rewrittenSelectorCount > 0) {
+    losses.push(`外部祖先选择器改写：规则版已自动锚定 ${stats.rewrittenSelectorCount} 条依赖页面外层祖先的选择器至 .expub-snip-root`)
+  }
+  if (resolvedVarLines.length > 0) {
+    losses.push(`CSS 变量回填：规则版已自动提取并回填 ${resolvedVarLines.length} 个 --* 自定义变量真值`)
+  }
+
+  return {
+    html: inlineHtml,
+    htmlClean,
+    effectiveBg,
+    rootInheritedCss,
+    resolvedVarsCss,
+    layerOrderCss: uniqueLayerOrders,
+    propertyRulesCss: uniquePropRules,
+    ruleCss: ruleCollected.rules,
+    usedFonts: [...usedFontsSet],
+    usedAnimations: [...usedAnimationsSet],
+    fontFaces,
+    keyframes: keyframesFound,
+    blockedSheets,
+    losses,
+    elements: originals.length,
+    stats: {
+      elements: originals.length,
+      inlineChars: inlineHtml.length,
+      cleanChars: htmlClean.length,
+      ruleCount: actualRuleCount,
+      varCount: resolvedVarLines.length,
+      rewrittenSelectorCount: stats.rewrittenSelectorCount,
+      inlinedSvgUseCount: stats.inlinedSvgUseCount,
+      resolvedUrlCount: stats.resolvedUrlCount,
+      canvasSnapshotCount: stats.canvasSnapshotCount,
+      ghostPropSkippedCount: stats.ghostPropSkippedCount,
+      shorthandCollapsedCount: stats.shorthandCollapsedCount,
+    },
+  }
+}

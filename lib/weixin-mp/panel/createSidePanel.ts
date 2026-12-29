@@ -696,10 +696,10 @@ export function createSidePanel(): PanelRefs {
     const left = document.createElement('div')
     left.id = 'expubgo-left-slot'
     left.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin-right:8px;'
-    // 右组（三颗动作钮）：margin-left:auto 靠右，紧贴账号区头像
+    // 右组（三颗动作钮）：margin-left:auto 靠右，与账号区头像保持 12px 呼吸间距
     const bar = document.createElement('div')
     bar.id = TOPBAR_ID
-    bar.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin-left:8px;'
+    bar.style.cssText = 'display:flex;align-items:center;gap:2px;flex:none;margin-left:8px;margin-right:12px;'
     // 「格式」切换钮（2026-10-17 用户定则）：钉在 logo 之后——其后插入排↔格式条
     // 互换不影响钮位，位置恒定好找；图标 = iconfont 双向切换箭头（用户换图，
     // 200 归一 16、清 t/class/p-id 杂属性，fill #333 随 path 自带）
@@ -1550,14 +1550,11 @@ export function createSidePanel(): PanelRefs {
       // 状态失效、每轮重弹——横条激活期间一律不显示（其自过期日志 aiLayoutEdu
       // Dialog: dialog expired 证明遮罩挡点击的危害真实存在过）
       '.education-dialog{display:none!important}',
-      // 账号区贴紧动作钮（2026-10-17 实测 95px 假间隙，两轮定位）：①死空间主凶
-      // = tpl_header_extra 自带 margin-left:70px（微信原生用于把账号区从导入 chip
-      // 旁推开）钳到 8；②头像前 operation-group_default 的 15px 钳 0；③块 padding/
-      // gap 归零 + 藏空 tpl_list 占位（仅装模板合规项且 0 宽，导入 chip 查找不受
-      // 影响）。合计 95px → ~16px
+      // 账号区与动作钮间距统一由 #expubgo-top-bar margin-right:12px 控制（消除原生
+      // tpl_header_extra 70px 假间隙，且避免不同微信账号 DOM 结构下发表钮与头像紧贴）
       '#header .js_header_account{padding:0!important;gap:0!important}',
       '#header .js_header_account .tpl_list{display:none!important}',
-      '#header .js_header_account .tpl_header_extra{margin-left:8px!important}',
+      '#header .js_header_account .tpl_header_extra{margin-left:0!important}',
       '#header .js_header_account .weui-desktop-operation-group_default{margin-left:0!important}',
       // 弹层裁切根修（2026-10-17 终审实锤）：按钮壳 .edui-splitbutton/.edui-combox
       // 通用 CSS 是 overflow:hidden（高仅 21px）——原生靠作用域限定的覆盖样式放行
@@ -1592,8 +1589,8 @@ export function createSidePanel(): PanelRefs {
         // 整行上移 1px——「图标蹦跳」真身。钉高后行内容区恒 36（54−9−9），
         // 任何孩子显隐都不再牵动行高；head 亦钉 54（原生 55 渗出 #header 底边）。
         '.media_header_wrap{padding-top:9px!important;padding-bottom:9px!important;padding-left:158px!important;padding-right:16px!important;height:54px!important;box-sizing:border-box!important}',
-        // 追加件（动作钮组）靠右：margin-left:auto 吃掉中段剩余空间，紧贴账号区
-        '#header #expubgo-top-bar{margin-left:auto!important}',
+        // 追加件（动作钮组）靠右：margin-left:auto 吃掉中段剩余空间，右侧留 12px 与账号头像分隔
+        '#header #expubgo-top-bar{margin-left:auto!important;margin-right:12px!important}',
         // 账号区不参与 flex 生长（否则会把头像推离动作钮）
         '#header .js_header_account{flex:0 0 auto!important}',
         // Logo 缩到旧版尺寸（2026-10-18 用户反馈「再缩小一些，之前那个大小挺好」）：
