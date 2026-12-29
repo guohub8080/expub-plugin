@@ -663,6 +663,7 @@ export function bakeInPage(
     wechatTagConvertedCount: 0,
     wechatEmptyFixedCount: 0,
     wechatDataBgStrippedCount: 0,
+    wechatPositionMarginCount: 0,
     wechatPositionGridCount: 0,
     wechatPositionWarnCount: 0,
     wechatSvgGradFallbackCount: 0,
@@ -1085,6 +1086,8 @@ export function bakeInPage(
   const usedFontsSet = new Set<string>()
   const usedAnimationsSet = new Set<string>()
   const compactCounters = { ghostSkipped: 0, shorthandCollapsed: 0 }
+  type T_LiveBox = { w: number; h: number; pt: number; pr: number; pb: number; pl: number; bt: number; bb: number; cx: number; cy: number }
+  const cloneBoxMap = new WeakMap<Element, T_LiveBox>()
 
   // ── 继承去重与 SVG 几何瘦身表（避免 55 个后代重复 250 字符 font-family 与 <path> 重复 d:path(...)）──
   const SVG_GEOM_TAGS = new Set([
@@ -1119,6 +1122,19 @@ export function bakeInPage(
     }
 
     const cs = getComputedStyle(orig)
+    const origRect = orig.getBoundingClientRect()
+    cloneBoxMap.set(target, {
+      w: origRect.width,
+      h: origRect.height,
+      pt: pxOf(cs.paddingTop),
+      pr: pxOf(cs.paddingRight),
+      pb: pxOf(cs.paddingBottom),
+      pl: pxOf(cs.paddingLeft),
+      bt: pxOf(cs.borderTopWidth),
+      bb: pxOf(cs.borderBottomWidth),
+      cx: origRect.left + origRect.width / 2,
+      cy: origRect.top + origRect.height / 2,
+    })
     const parentCs = i > 0 && orig.parentElement != null ? getComputedStyle(orig.parentElement) : null
     const tagLower = orig.tagName.toLowerCase()
     const isSvg = orig instanceof SVGElement
@@ -1599,6 +1615,22 @@ export function bakeInPage(
         continue
       }
       if (pseudoDecls.length > 0) mat.setAttribute('style', pseudoDecls.join('; '))
+      const pIsBorderBox = pcs.boxSizing === 'border-box'
+      const pRawW = pxOf(pcs.width)
+      const pRawH = pxOf(pcs.height)
+      const pPt = pxOf(pcs.paddingTop)
+      const pPr = pxOf(pcs.paddingRight)
+      const pPb = pxOf(pcs.paddingBottom)
+      const pPl = pxOf(pcs.paddingLeft)
+      const pBt = pxOf(pcs.borderTopWidth)
+      const pBb = pxOf(pcs.borderBottomWidth)
+      const pBl = pxOf(pcs.borderLeftWidth)
+      const pBr = pxOf(pcs.borderRightWidth)
+      cloneBoxMap.set(mat, {
+        w: pRawW > 0 ? (pIsBorderBox ? pRawW : pRawW + pPl + pPr + pBl + pBr) : 0,
+        h: pRawH > 0 ? (pIsBorderBox ? pRawH : pRawH + pPt + pPb + pBt + pBb) : 0,
+        pt: pPt, pr: pPr, pb: pPb, pl: pPl, bt: pBt, bb: pBb, cx: 0, cy: 0,
+      })
       if (pseudo === '::before') target.insertBefore(mat, target.firstChild)
       else target.appendChild(mat)
     }
@@ -1870,16 +1902,51 @@ export function bakeInPage(
       if (parentDirty) writeStyleMap(parent, pm)
     }
 
-    /** 2) 全覆盖 / 四角锚定 position: absolute 叠层 → 微信存活的 display: grid + grid-area: 1 / 1 */
+    /**
+     * 2) 分层叠层降级（无 position: absolute 兼容微信）：
+     *   - Tier 2（兼容性最高）：已知精确高度的四角小角标（H ≤ 64px，非通栏/非通高）→
+     *     负 margin + transform: translate(0, 0) 提层（零 Grid，剪贴板粘贴/老内核亦全存活）；
+     *   - Tier 3（动态自适应）：全覆盖蒙层（inset:0）、居中悬浮按钮、多行/通栏/超 64px 叠层 →
+     *     微信实测存活的 display: grid + grid-area: 1 / 1（多常规子节点先包单层防重叠）。
+     */
+    const createsStackingContext = (el: Element): boolean => {
+      const m = parseStyleMap(el)
+      const tr = m.get('transform')
+      if (tr != null && tr !== 'none') return true
+      const op = m.get('opacity')
+      if (op != null && parseFloat(op) < 1) return true
+      if (m.has('mix-blend-mode') && m.get('mix-blend-mode') !== 'normal') return true
+      if (m.has('backdrop-filter') && m.get('backdrop-filter') !== 'none') return true
+      if (m.has('clip-path') && m.get('clip-path') !== 'none') return true
+      if (m.get('isolation') === 'isolate') return true
+      return false
+    }
+    const fmtPx = (n: number): string => `${Number(n.toFixed(2))}px`
+
     const allBeforeTag = [finalRoot, ...finalRoot.querySelectorAll('*')]
     for (const parent of allBeforeTag) {
       if (parent instanceof SVGElement) continue
       const directKids = [...parent.children].filter((c) => !(c instanceof SVGElement))
       if (directKids.length === 0) continue
 
-      type T_GridAnchor = { el: Element; align: string; justify: string; marginTop?: string; marginRight?: string; marginBottom?: string; marginLeft?: string }
+      type T_GridAnchor = {
+        el: Element
+        align: string
+        justify: string
+        isCornerBadge: boolean
+        isCentered?: boolean
+        vEdge?: 'top' | 'bottom'
+        hEdge?: 'left' | 'right'
+        vOffsetPx?: number
+        hOffsetPx?: number
+        marginTop?: string
+        marginRight?: string
+        marginBottom?: string
+        marginLeft?: string
+      }
       const gridAnchors: T_GridAnchor[] = []
       let hasUnsupportedAbs = false
+      const parentBox = cloneBoxMap.get(parent)
 
       for (const kid of directKids) {
         const km = parseStyleMap(kid)
@@ -1896,7 +1963,7 @@ export function bakeInPage(
         }
         // 全覆盖叠层（top:0 + left:0 + right:0/bottom:0）
         if (topVal === '0px' && leftVal === '0px' && (rightVal === '0px' || bottomVal === '0px')) {
-          gridAnchors.push({ el: kid, align: 'stretch', justify: 'stretch' })
+          gridAnchors.push({ el: kid, align: 'stretch', justify: 'stretch', isCornerBadge: false })
           continue
         }
         // 四角角标（如微博头像右下角 V 标：right:0; bottom:0; 或带 ≤24px 偏移的角标）
@@ -1905,10 +1972,19 @@ export function bakeInPage(
         const hasLeft = isSmallPx(leftVal)
         const hasRight = isSmallPx(rightVal)
         if ((hasTop || hasBottom) && (hasLeft || hasRight)) {
+          const isSingleV = (hasTop && !hasBottom) || (hasBottom && !hasTop)
+          const isSingleH = (hasLeft && !hasRight) || (hasRight && !hasLeft)
+          const vEdge: 'top' | 'bottom' = hasBottom && !hasTop ? 'bottom' : 'top'
+          const hEdge: 'left' | 'right' = hasRight && !hasLeft ? 'right' : 'left'
           const anchor: T_GridAnchor = {
             el: kid,
-            align: hasBottom && !hasTop ? 'end' : 'start',
-            justify: hasRight && !hasLeft ? 'end' : 'start',
+            align: vEdge === 'bottom' ? 'end' : 'start',
+            justify: hEdge === 'right' ? 'end' : 'start',
+            isCornerBadge: isSingleV && isSingleH,
+            vEdge,
+            hEdge,
+            vOffsetPx: vEdge === 'bottom' ? pxOf(bottomVal || '0') : pxOf(topVal || '0'),
+            hOffsetPx: hEdge === 'right' ? pxOf(rightVal || '0') : pxOf(leftVal || '0'),
           }
           if (hasTop && topVal !== '0px') anchor.marginTop = topVal
           if (hasBottom && bottomVal !== '0px') anchor.marginBottom = bottomVal
@@ -1917,20 +1993,134 @@ export function bakeInPage(
           gridAnchors.push(anchor)
           continue
         }
+        // 居中悬浮叠层（如视频封面正中播放按钮：top:50%; left:50%; transform:translate(-50%,-50%)）
+        const kidBox = cloneBoxMap.get(kid)
+        if (
+          parentBox != null &&
+          kidBox != null &&
+          parentBox.w >= 20 &&
+          parentBox.h >= 20 &&
+          kidBox.w > 0 &&
+          kidBox.h > 0 &&
+          Math.abs(kidBox.cx - parentBox.cx) <= 3 &&
+          Math.abs(kidBox.cy - parentBox.cy) <= 3
+        ) {
+          gridAnchors.push({ el: kid, align: 'center', justify: 'center', isCornerBadge: false, isCentered: true })
+          continue
+        }
         hasUnsupportedAbs = true
       }
 
       if (gridAnchors.length > 0 && !hasUnsupportedAbs) {
         const pm = parseStyleMap(parent)
         const pDisp = pm.get('display')
+        const anchorMap = new Map(gridAnchors.map((a) => [a.el, a]))
+        const flowKids = directKids.filter((k) => !anchorMap.has(k))
+
+        // ── Tier 2：四角固定高小角标优先走「负 margin + transform: translate(0, 0)」──
+        const isBlockOrInlineBlock = pDisp == null || pDisp === 'block' || pDisp === 'inline-block'
+        const pt = parentBox != null ? parentBox.pt : 0
+        const pr = parentBox != null ? parentBox.pr : 0
+        const pb = parentBox != null ? parentBox.pb : 0
+        const pl = parentBox != null ? parentBox.pl : 0
+        const bt = parentBox != null ? parentBox.bt : 0
+        const bb = parentBox != null ? parentBox.bb : 0
+        const anyFlowStacking = flowKids.some(createsStackingContext)
+
+        const canAllUseMargin =
+          isBlockOrInlineBlock &&
+          flowKids.length >= 1 &&
+          gridAnchors.every((a) => {
+            if (!a.isCornerBadge || a.vEdge == null || a.hEdge == null) return false
+            const kb = cloneBoxMap.get(a.el)
+            if (kb == null || kb.h <= 0 || kb.h > 64) return false
+            // 顶角标需置于常规流之前，若常规流自身建了层叠上下文会盖住顶角标 → 退回 Grid
+            if (a.vEdge === 'top' && anyFlowStacking) return false
+            // 若在无 padding/border 的普通块级容器里往外凸出（负偏移），首尾负 margin 会外边距折叠 → 退回 Grid
+            const vOff = a.vOffsetPx != null ? a.vOffsetPx : 0
+            if (pDisp !== 'inline-block') {
+              if (a.vEdge === 'top' && vOff < 0 && pt === 0 && bt === 0) return false
+              if (a.vEdge === 'bottom' && vOff < 0 && pb === 0 && bb === 0) return false
+            }
+            return true
+          })
+
+        if (canAllUseMargin) {
+          for (const a of gridAnchors) {
+            const kb = cloneBoxMap.get(a.el)!
+            const km = parseStyleMap(a.el)
+            const extraMt = pxOf(km.get('margin-top') || '0')
+            const extraMb = pxOf(km.get('margin-bottom') || '0')
+            const totalH = kb.h + extraMt + extraMb
+            km.delete('position')
+            km.delete('top')
+            km.delete('right')
+            km.delete('bottom')
+            km.delete('left')
+            writeStyleMap(a.el, km)
+
+            const wrap = document.createElement('section')
+            const wm = new Map<string, string>()
+            wm.set('display', 'flex')
+            wm.set('align-items', 'flex-start')
+            wm.set('justify-content', a.hEdge === 'right' ? 'flex-end' : 'flex-start')
+            wm.set('box-sizing', 'border-box')
+            // 必须加 transform: translate(0, 0) 建层叠上下文，防止无 position 时底层 <img> 盖住角标背景色！
+            wm.set('transform', 'translate(0, 0)')
+
+            const vOff = a.vOffsetPx != null ? a.vOffsetPx : 0
+            const hOff = a.hOffsetPx != null ? a.hOffsetPx : 0
+            if (a.hEdge === 'right') {
+              const effRight = hOff - pr
+              if (effRight > 0) wm.set('padding-right', fmtPx(effRight))
+              else if (effRight < 0) wm.set('margin-right', fmtPx(effRight))
+            } else {
+              const effLeft = hOff - pl
+              if (effLeft > 0) wm.set('padding-left', fmtPx(effLeft))
+              else if (effLeft < 0) wm.set('margin-left', fmtPx(effLeft))
+            }
+
+            if (a.vEdge === 'top') {
+              const effTop = vOff - pt
+              if (effTop > 0) {
+                wm.set('padding-top', fmtPx(effTop))
+                wm.set('margin-bottom', fmtPx(-(totalH + effTop)))
+              } else if (effTop < 0) {
+                wm.set('margin-top', fmtPx(effTop))
+                wm.set('margin-bottom', fmtPx(-(totalH + effTop)))
+              } else {
+                wm.set('margin-bottom', fmtPx(-totalH))
+              }
+              writeStyleMap(wrap, wm)
+              wrap.appendChild(a.el)
+              parent.insertBefore(wrap, parent.firstChild)
+            } else {
+              const effBottom = vOff - pb
+              if (effBottom > 0) {
+                wm.set('padding-bottom', fmtPx(effBottom))
+                wm.set('margin-top', fmtPx(-(totalH + effBottom)))
+              } else if (effBottom < 0) {
+                wm.set('margin-top', fmtPx(-(totalH + effBottom)))
+                wm.set('margin-bottom', fmtPx(effBottom))
+              } else {
+                wm.set('margin-top', fmtPx(-totalH))
+              }
+              writeStyleMap(wrap, wm)
+              wrap.appendChild(a.el)
+              parent.appendChild(wrap)
+            }
+          }
+          stats.wechatPositionMarginCount += gridAnchors.length
+          continue
+        }
+
+        // ── Tier 3：全覆盖蒙层 / 居中悬浮 / 动态高叠层 → display: grid + grid-area: 1 / 1 ──
         if (pDisp == null || pDisp === 'block' || pDisp === 'inline-block' || pDisp === 'grid' || pDisp === 'inline-grid') {
           const isInlineBox = pDisp === 'inline-block' || pDisp === 'inline-grid'
           pm.set('display', isInlineBox ? 'inline-grid' : 'grid')
           writeStyleMap(parent, pm)
-          const anchorMap = new Map(gridAnchors.map((a) => [a.el, a]))
           // 关键修复：若常规文档流子项 ≥ 2 个，必须先收束进同一个 grid-area:1/1 容器保持原本纵向堆叠，
           // 绝不能把多行各自拍上 grid-area:1/1 导致互相压扁重叠！
-          const flowKids = directKids.filter((k) => !anchorMap.has(k))
           if (flowKids.length >= 2) {
             const flowWrap = document.createElement('section')
             flowWrap.setAttribute('style', 'grid-area: 1 / 1')
@@ -1948,6 +2138,25 @@ export function bakeInPage(
             km.delete('right')
             km.delete('bottom')
             km.delete('left')
+            if (a.isCentered) {
+              const tv = km.get('transform')
+              if (tv != null && isPureTranslateTransform(tv)) {
+                km.delete('transform')
+                km.delete('transform-origin')
+              }
+            }
+            if (a.align === 'stretch' && a.justify === 'stretch') {
+              // 全覆盖蒙层在原页面按 border-box 烤出了含父级 padding 的死宽/死高；
+              // 进 Grid 内容格后必须删掉死宽高让它自然拉伸，并用负 margin 铺满父级 padding 区防撑大！
+              km.delete('width')
+              km.delete('height')
+              km.delete('inline-size')
+              km.delete('block-size')
+              if (pt > 0) km.set('margin-top', fmtPx(-pt))
+              if (pr > 0) km.set('margin-right', fmtPx(-pr))
+              if (pb > 0) km.set('margin-bottom', fmtPx(-pb))
+              if (pl > 0) km.set('margin-left', fmtPx(-pl))
+            }
             km.set('grid-area', '1 / 1')
             if (a.align !== 'stretch') km.set('align-self', a.align)
             if (a.justify !== 'stretch') km.set('justify-self', a.justify)
@@ -2235,8 +2444,11 @@ export function bakeInPage(
     if (stats.wechatDataBgStrippedCount > 0) {
       losses.push(`微信净化·防保存报错：已剔除 ${stats.wechatDataBgStrippedCount} 处 background-image data:URI（否则微信保存期会弹窗并删光该元素全部 style）`)
     }
+    if (stats.wechatPositionMarginCount > 0) {
+      losses.push(`微信净化·角标负边距降级：已将 ${stats.wechatPositionMarginCount} 个四角小角标改写为高兼容负 margin + transform:translate(0,0) 提层（零 Grid、全平台存活）`)
+    }
     if (stats.wechatPositionGridCount > 0) {
-      losses.push(`微信净化·叠层降级：已将 ${stats.wechatPositionGridCount} 个全覆盖 position:absolute 叠层改写为微信存活的 display:grid + grid-area:1/1`)
+      losses.push(`微信净化·叠层转 Grid：已将 ${stats.wechatPositionGridCount} 个全覆盖/居中/动态高叠层改写为微信存活的 display:grid + grid-area:1/1`)
     }
     if (stats.wechatPositionWarnCount > 0) {
       losses.push(`微信风险提示：${stats.wechatPositionWarnCount} 个元素原为非全覆盖 position:absolute/fixed（微信保存期必删 position），建议导入后肉眼复核角标位置`)
@@ -2329,6 +2541,7 @@ export function bakeInPage(
       wechatTagConvertedCount: stats.wechatTagConvertedCount,
       wechatEmptyFixedCount: stats.wechatEmptyFixedCount,
       wechatDataBgStrippedCount: stats.wechatDataBgStrippedCount,
+      wechatPositionMarginCount: stats.wechatPositionMarginCount,
       wechatPositionGridCount: stats.wechatPositionGridCount,
       wechatPositionWarnCount: stats.wechatPositionWarnCount,
       wechatSvgGradFallbackCount: stats.wechatSvgGradFallbackCount,

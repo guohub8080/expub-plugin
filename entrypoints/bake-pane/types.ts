@@ -37,6 +37,7 @@ export interface I_BakeStats {
   wechatTagConvertedCount: number
   wechatEmptyFixedCount: number
   wechatDataBgStrippedCount: number
+  wechatPositionMarginCount: number
   wechatPositionGridCount: number
   wechatPositionWarnCount: number
   wechatSvgGradFallbackCount: number

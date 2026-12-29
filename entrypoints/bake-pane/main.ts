@@ -289,6 +289,7 @@ function render(): void {
           if (s.wechatEmptyFixedCount > 0) pills.push({ text: `空盒护航 ${s.wechatEmptyFixedCount}`, cls: 'pill-ok' })
           if (s.wechatBorderAbsorbedCount > 0) pills.push({ text: `边框吸收 ${s.wechatBorderAbsorbedCount}`, cls: 'pill-ok' })
           if (s.wechatFlexIsolatedCount > 0) pills.push({ text: `Flex防粘连 ${s.wechatFlexIsolatedCount}`, cls: 'pill-ok' })
+          if (s.wechatPositionMarginCount > 0) pills.push({ text: `角标负边距 ${s.wechatPositionMarginCount}`, cls: 'pill-ok' })
           if (s.wechatPositionGridCount > 0) pills.push({ text: `叠层转Grid ${s.wechatPositionGridCount}`, cls: 'pill-ok' })
           if (s.wechatDataBgStrippedCount > 0) pills.push({ text: `拦data背景 ${s.wechatDataBgStrippedCount}`, cls: 'pill-ok' })
           if (s.wechatSvgGradFallbackCount > 0) pills.push({ text: `SVG渐变纯色化 ${s.wechatSvgGradFallbackCount}`, cls: 'pill-ok' })
