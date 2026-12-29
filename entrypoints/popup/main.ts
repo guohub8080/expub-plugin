@@ -72,7 +72,7 @@ function renderPopup(): void {
 
   const manifest = browser.runtime.getManifest()
   const extName = defaultTo(manifest.name, 'ExPubPlugin')
-  const version = defaultTo(manifest.version, '0.4.29')
+  const version = defaultTo(manifest.version, '0.4.30')
   const iconUrl = browser.runtime.getURL('/icons/icon48.png')
 
   const header = document.createElement('header')
