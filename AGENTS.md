@@ -45,7 +45,7 @@
 5. 重出图标：改 `dev/icon.svg` 后，用 `dev/render-icon.html` 文件头注释里的 headless Chrome 命令把 16/32/48/128 各渲染回 `public/icons/`。
 6. file:// 单页 HTML 触发插件的前提：`chrome://extensions` → 扩展详情 → 打开「**允许访问文件网址**」——默认关闭，不开则 file:// 页面**静默不注入**（无任何报错）。file 协议下 origin 可能序列化为 `file://` 或 `null`，`isSelfMessage` 两种都放行。
 
-**依赖来源（本地联调）**：`@guohub8080/expub-tool`（外部协议单一事实源）正规版本走 GitHub Packages——`package.json` 依赖 `^0.3.0`（协议 v4：专用消息 + 开放事件信封），发布 CI 用 `pnpm install --frozen-lockfile` 从注册表装。本地敏捷联调用**不入库**的 `pnpm-workspace.yaml` override 直指隔壁仓（`overrides: '@guohub8080/expub-tool': link:../expub-tool`，该文件已 gitignore），tool 改代码后先在其仓 `pnpm run build` 刷新 dist 本仓才可见。本地安装加 `--lockfile=false`——否则 `link:` 条目会写进 `pnpm-lock.yaml`，`git add -A` 入库即让 CI 悬空（CI 无隔壁仓库）。
+**依赖来源（本地联调）**：`@guohub8080/expub-tool`（外部协议单一事实源）正规版本走 GitHub Packages——`package.json` 依赖 `^0.10.0`（协议 v4：专用消息 + 开放事件信封），发布 CI 通过 `expub-tool` 包的 `Manage Actions access` 授权 `GITHUB_TOKEN` 只读权限并用 `pnpm update "@guohub8080/*"` 从 GitHub Packages 解析安装（第三方依赖沿用 `pnpm-lock.yaml`）。本地敏捷联调用**不入库**的 `pnpm-workspace.yaml` override 直指隔壁仓（`overrides: '@guohub8080/expub-tool': link:../expub-tool`，该文件已 gitignore），tool 改代码后先在其仓 `pnpm run build` 刷新 dist 本仓才可见。本地安装加 `--lockfile=false`——否则 `link:` 条目会写进 `pnpm-lock.yaml`，`git add -A` 入库即让 CI 悬空（CI 无隔壁仓库）。
 
 **WXT 踩过的坑**：
 

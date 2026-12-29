@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,32 +15,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # generate-notes 需要完整 tag 历史
           fetch-depth: 0
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.23.0
-
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
+
+      # pnpm 10.23.0：实测稳定版（12 系供应链检查与私有 GitHub Packages 必 401）
+      - name: Setup pnpm
+        run: npm install -g pnpm@10.23.0
 
       # 构建依赖 @guohub8080/expub-tool（GitHub Packages 私有包）。
-      # 优先 PACKAGES_READ_TOKEN（classic PAT，read:packages）；没有时退回 GITHUB_TOKEN
-      #（需在 tool 包设置里给本仓库 Actions 读取权限，否则 401）。
+      # 优先 PACKAGES_READ_TOKEN（classic PAT，read:packages）；没有时退回内置 GITHUB_TOKEN
+      #（需在 expub-tool 包的 Manage Actions access 里授予本仓库 Read 权限）。
       - name: Auth GitHub Packages
         run: |
           echo "@guohub8080:registry=https://npm.pkg.github.com" >> ~/.npmrc
           echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" >> ~/.npmrc
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN || github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Check tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if [ "v${VERSION}" != "${GITHUB_REF_NAME}" ]; then
@@ -47,8 +48,12 @@ jobs:
             exit 1
           fi
 
+      # 第三方依赖沿用 pnpm-lock.yaml，@guohub8080/* 现场从 GitHub Packages 解析（避开本地 Verdaccio 产物 hash 差异）
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm update "@guohub8080/*"
+
+      - name: Typecheck
+        run: pnpm compile
 
       - name: Build
         run: pnpm build
@@ -58,6 +63,7 @@ jobs:
 
       # Release 只挂 ZIP：WXT 产物名按 package name，这里改成 repo 名 expub-plugin-<版本>.zip
       - name: Prepare release asset
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           VERSION=$(node -p "require('./package.json').version")
           SRC=$(find .output -maxdepth 1 -name "*-${VERSION}-chrome.zip" | head -n 1)
@@ -69,8 +75,9 @@ jobs:
           ls -lh ".output/expub-plugin-${VERSION}.zip"
 
       - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           ASSET=".output/expub-plugin-${VERSION}.zip"
