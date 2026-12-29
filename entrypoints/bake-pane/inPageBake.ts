@@ -780,18 +780,64 @@ export function bakeInPage(
   }
 
   // ── 规则级配对纯净 HTML（定格于行内烘焙之前，不混入计算值行内样式，完整保留 :hover/@media！）──
+  // 关键修复：若选中节点是虚拟滚动容器（如微博 .wbpro-scroller-item）或吸顶元素，
+  // 必须在 ruleRootClone 自身内联 style 与规则末尾中和其 position:absolute/fixed、
+  // top/right/bottom/left、纯平移 transform/translate，否则在「预览1:1原貌」或
+  // 「复制单文件HTML」里整块会被直接甩出视口！
   const detachedForRuleMatch = cleanClone.cloneNode(true) as Element
   const ruleRootClone = cleanClone.cloneNode(true) as Element
   ruleRootClone.classList.add('expub-snip-root')
+
+  const rootCs = getComputedStyle(selected)
+  const rootRect = selected.getBoundingClientRect()
+  const rootPos = rootCs.getPropertyValue('position')
+  const rootTransform = rootCs.getPropertyValue('transform')
+  const rootTranslate = rootCs.getPropertyValue('translate')
+  const isPureTranslateTransform = (val: string): boolean =>
+    /^matrix\(1,\s*0,\s*0,\s*1,\s*[^,]+,\s*[^()]+\)$/.test(val) ||
+    /^matrix3d\(1,\s*0,\s*0,\s*0,\s*0,\s*1,\s*0,\s*0,\s*0,\s*0,\s*1,\s*0,\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*1\)$/.test(val) ||
+    /^translate(?:3d|X|Y)?\([^()]+\)$/i.test(val)
+  const isRootVirtualOffset =
+    rootPos === 'absolute' ||
+    rootPos === 'fixed' ||
+    (rootTransform !== '' && rootTransform !== 'none' && isPureTranslateTransform(rootTransform)) ||
+    (rootTranslate !== '' && rootTranslate !== 'none')
+
+  // 清理 ruleRootClone 自身 inline style 里的虚拟滚动偏移属性
+  if (isRootVirtualOffset) {
+    const rawRootStyle = ruleRootClone.getAttribute('style')
+    if (rawRootStyle != null && rawRootStyle.trim() !== '') {
+      const cleanedParts = rawRootStyle
+        .split(';')
+        .map((s) => s.trim())
+        .filter((s) => {
+          if (s === '') return false
+          const prop = s.split(':')[0]?.trim().toLowerCase() || ''
+          if (prop === 'position' || prop === 'top' || prop === 'right' || prop === 'bottom' || prop === 'left' || prop === 'inset' || prop === 'translate' || prop === 'will-change') {
+            return false
+          }
+          if (prop === 'transform') {
+            const val = s.slice(s.indexOf(':') + 1).trim()
+            if (isPureTranslateTransform(val)) return false
+          }
+          return true
+        })
+      if (cleanedParts.length > 0) ruleRootClone.setAttribute('style', cleanedParts.join('; '))
+      else ruleRootClone.removeAttribute('style')
+    }
+  }
   const htmlClean = ruleRootClone.outerHTML
 
   // ── 有效透明背景检测 ──
-  const rootBgSelf = getComputedStyle(selected).getPropertyValue('background-color')
+  const rootBgSelf = rootCs.getPropertyValue('background-color')
   const isRootTransparent = rootBgSelf === '' || rootBgSelf === 'transparent' || rootBgSelf === 'rgba(0, 0, 0, 0)'
   const effectiveBg = isRootTransparent ? findEffectiveBg(selected.parentElement) : normalizeColorValue(rootBgSelf)
 
+  // ── 原页面 html 根字号（确保 3.25rem 等 rem 单位与原站 1:1 对齐）──
+  const docElCs = getComputedStyle(document.documentElement)
+  const docRootFontSize = docElCs.getPropertyValue('font-size')
+
   // ── 规则级根节点继承基线（祖先继承来的字体/颜色/字号/行高/box-sizing）──
-  const rootCs = getComputedStyle(selected)
   const inheritedProps = [
     'font-family', 'font-size', 'font-weight', 'font-style', 'line-height',
     'letter-spacing', 'color', 'text-align', 'direction', 'box-sizing',
@@ -803,6 +849,35 @@ export function bakeInPage(
     if (val !== '') rootInheritedDecls.push(`${prop}: ${val}`)
   }
   const rootInheritedCss = `.expub-snip-root { ${rootInheritedDecls.join('; ')} }`
+
+  // ── 规则级根节点中和规则（追加于规则 CSS 末尾，彻底压制 .wbpro-scroller-item 等虚拟滚动位偏与全屏撑爆）──
+  const rootNeutralizeDecls: string[] = []
+  if (isRootVirtualOffset) {
+    if (rootPos === 'absolute' || rootPos === 'fixed') {
+      rootNeutralizeDecls.push('position: relative !important')
+    }
+    rootNeutralizeDecls.push(
+      'top: auto !important',
+      'right: auto !important',
+      'bottom: auto !important',
+      'left: auto !important',
+      'inset: auto !important',
+      'margin-left: auto !important',
+      'margin-right: auto !important',
+    )
+    if (rootTransform !== '' && rootTransform !== 'none' && isPureTranslateTransform(rootTransform)) {
+      rootNeutralizeDecls.push('transform: none !important')
+    }
+    if (rootTranslate !== '' && rootTranslate !== 'none') {
+      rootNeutralizeDecls.push('translate: none !important')
+    }
+  }
+  if (rootRect.width >= 20 && rootRect.width < window.innerWidth - 40) {
+    rootNeutralizeDecls.push(`max-width: ${Math.round(rootRect.width)}px`)
+  }
+  const rootNeutralizeCss = rootNeutralizeDecls.length > 0
+    ? `.expub-snip-root { ${rootNeutralizeDecls.join('; ')}; }`
+    : ''
 
   // ── 规则级 CSS 收集（带外部祖先选择器改写、@layer 保留、@property 收集）──
   const rewriteCounter = { rewritten: 0 }
@@ -822,9 +897,7 @@ export function bakeInPage(
   for (const r of ruleCollected.rules) extractVarNames(r)
   const rootRawStyle = selected.getAttribute('style')
   if (rootRawStyle != null) extractVarNames(rootRawStyle)
-  // 若变量值本身又引用了其他变量，递归追 2 轮（getComputedStyle 返回的是已解析最终值，单次读取已穿透 var() 链）
   const resolvedVarLines: string[] = []
-  const docElCs = getComputedStyle(document.documentElement)
   for (const varName of varNameSet) {
     let val = rootCs.getPropertyValue(varName).trim()
     if (val === '') val = docElCs.getPropertyValue(varName).trim()
@@ -995,6 +1068,11 @@ export function bakeInPage(
     // 根节点定位残影中和 & 透明背景补底（仅 i === 0）
     if (i === 0) {
       let neutralized = 0
+      let isRootTranslateStripped = false
+      const isRootPosStretched =
+        (rootPos === 'absolute' || rootPos === 'fixed') &&
+        rootCs.getPropertyValue('top') !== 'auto' &&
+        rootCs.getPropertyValue('bottom') !== 'auto'
       for (let d = decls.length - 1; d >= 0; d--) {
         const decl = decls[d] ?? ''
         if (/^position: (absolute|fixed)$/.test(decl)) {
@@ -1002,18 +1080,33 @@ export function bakeInPage(
           neutralized += 1
           continue
         }
-        if (/^(top|right|bottom|left): /.test(decl)) {
+        if (/^(top|right|bottom|left|inset(?:-(?:block|inline)(?:-(?:start|end))?)?): /.test(decl)) {
           decls.splice(d, 1)
           neutralized += 1
           continue
         }
-        if (/^will-change: /.test(decl)) {
-          decls.splice(d, 1)
-          continue
-        }
-        if (/^transform: (matrix\(1, 0, 0, 1, [^,]+, [^()]+\)|translate\([^()]+\))$/.test(decl)) {
+        if (/^(will-change|translate): /.test(decl)) {
           decls.splice(d, 1)
           neutralized += 1
+          continue
+        }
+        if (/^transform: /.test(decl)) {
+          const tv = decl.replace(/^transform:\s*/, '').trim()
+          if (isPureTranslateTransform(tv)) {
+            decls.splice(d, 1)
+            neutralized += 1
+            isRootTranslateStripped = true
+          }
+        }
+      }
+      if (isRootTranslateStripped) {
+        for (let d = decls.length - 1; d >= 0; d--) {
+          if (/^transform-origin: /.test(decls[d] ?? '')) decls.splice(d, 1)
+        }
+      }
+      if (isRootPosStretched) {
+        for (let d = decls.length - 1; d >= 0; d--) {
+          if (/^(height|block-size): /.test(decls[d] ?? '')) decls.splice(d, 1)
         }
       }
       if (neutralized > 0) {
@@ -1430,46 +1523,84 @@ export function bakeInPage(
       if (smChanged) writeStyleMap(el, sm)
     }
 
-    /** 2) 全覆盖 position: absolute 叠层 → 微信存活的 display: grid + grid-area: 1 / 1 */
+    /** 2) 全覆盖 / 四角锚定 position: absolute 叠层 → 微信存活的 display: grid + grid-area: 1 / 1 */
     const allBeforeTag = [finalRoot, ...finalRoot.querySelectorAll('*')]
     for (const parent of allBeforeTag) {
       if (parent instanceof SVGElement) continue
       const directKids = [...parent.children].filter((c) => !(c instanceof SVGElement))
       if (directKids.length === 0) continue
-      const overlayKids: Element[] = []
-      let hasNonOverlayAbs = false
+
+      type T_GridAnchor = { el: Element; align: string; justify: string; marginTop?: string; marginRight?: string; marginBottom?: string; marginLeft?: string }
+      const gridAnchors: T_GridAnchor[] = []
+      let hasUnsupportedAbs = false
+
       for (const kid of directKids) {
         const km = parseStyleMap(kid)
         const pos = km.get('position')
-        if (pos === 'absolute' || pos === 'fixed') {
-          const top0 = km.get('top') === '0px'
-          const left0 = km.get('left') === '0px'
-          const right0 = km.get('right') === '0px'
-          const bottom0 = km.get('bottom') === '0px'
-          if (top0 && left0 && (right0 || bottom0)) {
-            overlayKids.push(kid)
-          } else {
-            hasNonOverlayAbs = true
-          }
+        if (pos !== 'absolute' && pos !== 'fixed') continue
+        const topVal = km.get('top')
+        const rightVal = km.get('right')
+        const bottomVal = km.get('bottom')
+        const leftVal = km.get('left')
+        const isSmallPx = (v: string | undefined): boolean => {
+          if (v == null || v === 'auto') return false
+          const n = parseFloat(v)
+          return !Number.isNaN(n) && Math.abs(n) <= 24 && /px$/.test(v)
         }
+        // 全覆盖叠层（top:0 + left:0 + right:0/bottom:0）
+        if (topVal === '0px' && leftVal === '0px' && (rightVal === '0px' || bottomVal === '0px')) {
+          gridAnchors.push({ el: kid, align: 'stretch', justify: 'stretch' })
+          continue
+        }
+        // 四角角标（如微博头像右下角 V 标：right:0; bottom:0; 或带 ≤24px 偏移的角标）
+        const hasTop = isSmallPx(topVal)
+        const hasBottom = isSmallPx(bottomVal)
+        const hasLeft = isSmallPx(leftVal)
+        const hasRight = isSmallPx(rightVal)
+        if ((hasTop || hasBottom) && (hasLeft || hasRight)) {
+          const anchor: T_GridAnchor = {
+            el: kid,
+            align: hasBottom && !hasTop ? 'end' : 'start',
+            justify: hasRight && !hasLeft ? 'end' : 'start',
+          }
+          if (hasTop && topVal !== '0px') anchor.marginTop = topVal
+          if (hasBottom && bottomVal !== '0px') anchor.marginBottom = bottomVal
+          if (hasLeft && leftVal !== '0px') anchor.marginLeft = leftVal
+          if (hasRight && rightVal !== '0px') anchor.marginRight = rightVal
+          gridAnchors.push(anchor)
+          continue
+        }
+        hasUnsupportedAbs = true
       }
-      if (overlayKids.length > 0 && !hasNonOverlayAbs) {
+
+      if (gridAnchors.length > 0 && !hasUnsupportedAbs) {
         const pm = parseStyleMap(parent)
         const pDisp = pm.get('display')
-        if (pDisp == null || pDisp === 'block' || pDisp === 'grid' || pDisp === 'inline-grid') {
-          pm.set('display', pDisp === 'inline-grid' ? 'inline-grid' : 'grid')
+        if (pDisp == null || pDisp === 'block' || pDisp === 'inline-block' || pDisp === 'grid' || pDisp === 'inline-grid') {
+          const isInlineBox = pDisp === 'inline-block' || pDisp === 'inline-grid'
+          pm.set('display', isInlineBox ? 'inline-grid' : 'grid')
           writeStyleMap(parent, pm)
+          const anchorMap = new Map(gridAnchors.map((a) => [a.el, a]))
           for (const kid of directKids) {
             const km = parseStyleMap(kid)
+            const a = anchorMap.get(kid)
             km.delete('position')
             km.delete('top')
             km.delete('right')
             km.delete('bottom')
             km.delete('left')
             km.set('grid-area', '1 / 1')
+            if (a != null) {
+              if (a.align !== 'stretch') km.set('align-self', a.align)
+              if (a.justify !== 'stretch') km.set('justify-self', a.justify)
+              if (a.marginTop != null) km.set('margin-top', a.marginTop)
+              if (a.marginRight != null) km.set('margin-right', a.marginRight)
+              if (a.marginBottom != null) km.set('margin-bottom', a.marginBottom)
+              if (a.marginLeft != null) km.set('margin-left', a.marginLeft)
+            }
             writeStyleMap(kid, km)
           }
-          stats.wechatPositionGridCount += overlayKids.length
+          stats.wechatPositionGridCount += gridAnchors.length
         }
       }
     }
@@ -1723,6 +1854,8 @@ export function bakeInPage(
     htmlClean,
     effectiveBg,
     rootInheritedCss,
+    rootNeutralizeCss,
+    docRootFontSize,
     resolvedVarsCss,
     layerOrderCss: uniqueLayerOrders,
     propertyRulesCss: uniquePropRules,

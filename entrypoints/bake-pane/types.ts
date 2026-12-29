@@ -52,6 +52,10 @@ export interface I_BakeResult {
   effectiveBg?: string
   /** 规则级根基线样式（根节点从外部祖先继承的字体/字号/颜色/行高/box-sizing） */
   rootInheritedCss?: string
+  /** 规则级根节点定位残影中和样式（放于规则末尾，压制虚拟滚动容器 position:absolute / transform 偏移） */
+  rootNeutralizeCss?: string
+  /** 原页面 html 根 font-size（保住 3.25rem 等 rem 单位比例不失真） */
+  docRootFontSize?: string
   /** 规则级所需的 CSS 自定义变量声明（--* → 当前解析真值） */
   resolvedVarsCss?: string
   /** 匹配到的 @property 规则与 @layer 声明序 */

@@ -267,15 +267,22 @@ export async function assembleFullRuleCss({
     blocked.propertyRules,
   ].filter((s) => s !== ''))].join('\n')
 
+  const docRootCss = defaultTo(data.docRootFontSize, '') !== ''
+    ? `html { font-size: ${data.docRootFontSize}; }`
+    : ''
+
   const sections = [
     layerOrders,
     propRules,
+    docRootCss,
     defaultTo(data.resolvedVarsCss, ''),
     defaultTo(data.rootInheritedCss, ''),
     defaultTo(data.ruleCss, []).join('\n'),
     blocked.css,
     anim.css,
     fontCss,
+    // 末尾中和：必须排在原站 .wbpro-scroller-item 等虚拟滚动规则之后，彻底消除整块飘出视口
+    defaultTo(data.rootNeutralizeCss, ''),
   ].filter((s) => s.trim() !== '')
 
   const css = sections.join('\n\n')
