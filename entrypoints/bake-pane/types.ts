@@ -40,6 +40,9 @@ export interface I_BakeStats {
   wechatPositionGridCount: number
   wechatPositionWarnCount: number
   wechatSvgGradFallbackCount: number
+  wechatBorderAbsorbedCount: number
+  wechatFlexIsolatedCount: number
+  wechatHiddenRemovedCount: number
 }
 
 export interface I_BakeResult {

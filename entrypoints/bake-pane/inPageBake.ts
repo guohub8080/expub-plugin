@@ -516,9 +516,34 @@ export function bakeInPage(
 
     const map = new Map<string, string>()
     for (const [prop, rawVal] of rawDecls) {
-      // 跳过浏览器内部元数据与无视觉效果的幽灵属性
-      if (prop === '-webkit-locale' || prop === '-webkit-tap-highlight-color' || prop === 'text-size-adjust' || prop === 'color-scheme') {
+      // 跳过浏览器内部元数据、flex 初始值噪音与无视觉效果的幽灵属性
+      if (
+        prop === '-webkit-locale' ||
+        prop === '-webkit-tap-highlight-color' ||
+        prop === 'text-size-adjust' ||
+        prop === 'color-scheme' ||
+        prop === 'text-autospace' ||
+        prop === 'dynamic-range-limit' ||
+        prop === '-webkit-box-align' ||
+        prop === '-webkit-box-pack' ||
+        prop === '-webkit-box-flex' ||
+        prop === '-webkit-box-direction' ||
+        prop === '-webkit-text-decorations-in-effect'
+      ) {
         counters.ghostSkipped += 1; continue
+      }
+      // 裸 iframe 探针非 flex/grid 子项，min-width/min-height 报 0px；flex/grid 子项报初始值 auto，实属无效噪音
+      if ((prop === 'min-width' || prop === 'min-height') && rawVal === 'auto') {
+        counters.ghostSkipped += 1; continue
+      }
+      // Chrome 将 white-space: nowrap 拆成 text-wrap-mode: nowrap；降回通用 white-space: nowrap 兼容旧版微信 WebView
+      if (prop === 'text-wrap-mode') {
+        if (rawVal === 'nowrap' && !map.has('white-space')) {
+          map.set('white-space', 'nowrap')
+        } else {
+          counters.ghostSkipped += 1
+        }
+        continue
       }
       if (prop === 'transform-origin' && (transformVal === 'none' || transformVal === '')) {
         counters.ghostSkipped += 1; continue
@@ -581,7 +606,17 @@ export function bakeInPage(
       'border-bottom-right-radius', 'border-bottom-left-radius',
     ])
 
-    // 若四边 border-*-width/style/color 都存在且四边完全相同 → 合并为单条 border
+    // column-gap + row-gap 相等时折叠为单条 gap（微信存活白名单支持 gap）
+    const cGap = map.get('column-gap')
+    const rGap = map.get('row-gap')
+    if (cGap != null && rGap != null && cGap === rGap) {
+      map.delete('column-gap')
+      map.delete('row-gap')
+      map.set('gap', cGap)
+      counters.shorthandCollapsed += 1
+    }
+
+    // 若四边 border-*-width/style/color 都存在且四边完全相同 → 合并为单条 border；否则逐边折叠为 border-{side}
     const bw = [map.get('border-top-width'), map.get('border-right-width'), map.get('border-bottom-width'), map.get('border-left-width')]
     const bs = [map.get('border-top-style'), map.get('border-right-style'), map.get('border-bottom-style'), map.get('border-left-style')]
     const bc = [map.get('border-top-color'), map.get('border-right-color'), map.get('border-bottom-color'), map.get('border-left-color')]
@@ -597,6 +632,19 @@ export function bakeInPage(
       }
       map.set('border', `${bw[0]} ${bs[0]} ${bc[0]}`)
       counters.shorthandCollapsed += 1
+    } else {
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        const sw = map.get(`border-${side}-width`)
+        const ss = map.get(`border-${side}-style`)
+        const sc = map.get(`border-${side}-color`)
+        if (sw != null && ss != null && sc != null) {
+          map.delete(`border-${side}-width`)
+          map.delete(`border-${side}-style`)
+          map.delete(`border-${side}-color`)
+          map.set(`border-${side}`, `${sw} ${ss} ${sc}`)
+          counters.shorthandCollapsed += 1
+        }
+      }
     }
 
     const out: string[] = []
@@ -618,6 +666,9 @@ export function bakeInPage(
     wechatPositionGridCount: 0,
     wechatPositionWarnCount: 0,
     wechatSvgGradFallbackCount: 0,
+    wechatBorderAbsorbedCount: 0,
+    wechatFlexIsolatedCount: 0,
+    wechatHiddenRemovedCount: 0,
   }
 
   // ── 构建高保真基础克隆（供「纯净规则版」与「行内烘焙版」共同派生） ──
@@ -945,16 +996,30 @@ export function bakeInPage(
     }
   })
 
-  // ── 尺寸自适应护栏：有显式 width 声明的元素集 ──
+  // ── 尺寸自适应护栏：显式 width / 相对 width(%|calc) / auto margin 元素集 ──
   let fullWidthCount = 0
   let autoHeightCount = 0
   let autoWidthCount = 0
   const declaredWidthEls = new Set<Element>()
+  const relativeWidthEls = new Set<Element>()
+  const autoMarginLeftEls = new Set<Element>()
+  const autoMarginRightEls = new Set<Element>()
   if (isFluid) {
-    const inlineRe = /(?:^|;)\s*(?:width|inline-size)\s*:/i
-    selected.querySelectorAll('[style]').forEach((el) => {
-      if (inlineRe.test(el.getAttribute('style') ?? '')) declaredWidthEls.add(el)
-    })
+    const inlineRe = /(?:^|;)\s*(?:width|inline-size)\s*:\s*([^;]+)/i
+    const inlineMlAutoRe = /(?:^|;)\s*margin-left\s*:\s*auto\b/i
+    const inlineMrAutoRe = /(?:^|;)\s*margin-right\s*:\s*auto\b/i
+    const checkInlineFluid = (el: Element) => {
+      const st = el.getAttribute('style') ?? ''
+      const wm = inlineRe.exec(st)
+      if (wm != null) {
+        declaredWidthEls.add(el)
+        if (/%|calc\(/i.test(wm[1] ?? '')) relativeWidthEls.add(el)
+      }
+      if (inlineMlAutoRe.test(st)) autoMarginLeftEls.add(el)
+      if (inlineMrAutoRe.test(st)) autoMarginRightEls.add(el)
+    }
+    checkInlineFluid(selected)
+    selected.querySelectorAll('[style]').forEach(checkInlineFluid)
     const stripPseudo = (sel: string): string =>
       sel
         .replace(/::[a-z-]+(\([^()]*\))?/g, '')
@@ -963,13 +1028,25 @@ export function bakeInPage(
     const walkWidthRules = (rules: CSSRuleList): void => {
       for (const rule of rules) {
         if (rule instanceof CSSStyleRule) {
-          if (rule.style.width !== '' || rule.style.inlineSize !== '') {
+          const wVal = rule.style.width !== '' ? rule.style.width : rule.style.inlineSize
+          const mlAuto = rule.style.marginLeft === 'auto'
+          const mrAuto = rule.style.marginRight === 'auto'
+          if (wVal !== '' || mlAuto || mrAuto) {
+            const isRelW = wVal !== '' && /%|calc\(/i.test(wVal)
             for (const raw of rule.selectorText.split(',')) {
               const probe = stripPseudo(raw).trim()
               if (probe === '') continue
               try {
-                if (selected.matches(probe)) declaredWidthEls.add(selected)
-                selected.querySelectorAll(probe).forEach((el) => declaredWidthEls.add(el))
+                const apply = (el: Element) => {
+                  if (wVal !== '') {
+                    declaredWidthEls.add(el)
+                    if (isRelW) relativeWidthEls.add(el)
+                  }
+                  if (mlAuto) autoMarginLeftEls.add(el)
+                  if (mrAuto) autoMarginRightEls.add(el)
+                }
+                if (selected.matches(probe)) apply(selected)
+                selected.querySelectorAll(probe).forEach(apply)
               } catch { /* ignore */ }
             }
           }
@@ -1009,6 +1086,27 @@ export function bakeInPage(
   const usedAnimationsSet = new Set<string>()
   const compactCounters = { ghostSkipped: 0, shorthandCollapsed: 0 }
 
+  // ── 继承去重与 SVG 几何瘦身表（避免 55 个后代重复 250 字符 font-family 与 <path> 重复 d:path(...)）──
+  const SVG_GEOM_TAGS = new Set([
+    'path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline',
+    'defs', 'clippath', 'mask', 'lineargradient', 'radialgradient', 'stop',
+  ])
+  const SVG_GEOM_ATTR_PROPS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y'])
+  const SVG_GEOM_SKIP_TEXT_RE = /^(?:font-|text-|line-height$|letter-spacing$|word-spacing$|white-space|word-break$|overflow-wrap$|cursor$|color$|direction$|writing-mode$)/
+  const SAFE_INHERITED_PROPS = new Set([
+    'font-family', 'font-size', 'font-weight', 'font-style', 'line-height',
+    'letter-spacing', 'word-spacing', 'color', 'text-align', 'text-transform',
+    'direction', 'white-space', 'word-break', 'overflow-wrap', 'visibility',
+  ])
+  const NEUTRAL_INHERIT_TAGS = new Set([
+    'div', 'section', 'span', 'img', 'header', 'nav', 'main', 'article',
+    'aside', 'footer', 'figure', 'figcaption', 'svg', 'g', 'tspan',
+  ])
+  const WECHAT_LOWERED_NEUTRAL_TAGS = new Set([
+    'button', 'a', 'label', 'summary', 'form', 'fieldset', 'legend',
+    'dialog', 'dl', 'dt', 'dd', 'address', 'hgroup', 'search',
+  ])
+
   originals.forEach((orig, i) => {
     const target = clones[i]
     if (target == null) return
@@ -1021,7 +1119,13 @@ export function bakeInPage(
     }
 
     const cs = getComputedStyle(orig)
+    const parentCs = i > 0 && orig.parentElement != null ? getComputedStyle(orig.parentElement) : null
+    const tagLower = orig.tagName.toLowerCase()
     const isSvg = orig instanceof SVGElement
+    const isSvgGeom = isSvg && SVG_GEOM_TAGS.has(tagLower)
+    const isNeutralInherit =
+      NEUTRAL_INHERIT_TAGS.has(tagLower) ||
+      (isWechatMode && WECHAT_LOWERED_NEUTRAL_TAGS.has(tagLower))
     const usedFont = customFontOf(cs)
     if (usedFont != null) usedFontsSet.add(usedFont)
     for (const animName of cs.getPropertyValue('animation-name').split(',')) {
@@ -1040,14 +1144,66 @@ export function bakeInPage(
       const ltrHorizontal =
         cs.getPropertyValue('writing-mode') === 'horizontal-tb' &&
         cs.getPropertyValue('direction') === 'ltr'
+      // 根节点在微信模式下强制写入核心继承防火墙属性，防止微信 .rich_media_content (17px/#333) 渗入
+      const rootFirewallProps = i === 0 && isWechatMode && !isSvg
+        ? new Set(['font-family', 'font-size', 'color', 'line-height'])
+        : null
       for (let j = 0; j < cs.length; j++) {
         const camel = cs[j]
         if (camel == null || camel.startsWith('--')) continue
         const kebabName = kebab(camel)
         if (ltrHorizontal && LOGICAL_PROP_RE.test(kebabName)) continue
         const value = cs.getPropertyValue(camel)
-        if (value === '' || value === defaults.get(camel)) continue
+        if (value === '') continue
+        const isFirewall = rootFirewallProps != null && rootFirewallProps.has(kebabName)
+        if (!isFirewall && value === defaults.get(camel)) continue
+
+        // 1) 非文本 SVG 几何元素：跳过与属性重复的 d/cx/cy/r/fill-rule/clip-rule 及全部 HTML 排版噪音
+        if (isSvgGeom) {
+          if (SVG_GEOM_ATTR_PROPS.has(kebabName) && orig.hasAttribute(kebabName)) {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
+          if ((kebabName === 'fill-rule' || kebabName === 'clip-rule') && orig.getAttribute(kebabName) === value) {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
+          if (SVG_GEOM_SKIP_TEXT_RE.test(kebabName) || kebabName === 'box-sizing') {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
+          if (kebabName === 'fill' && !orig.hasAttribute('fill') && parentCs != null && value === parentCs.getPropertyValue('fill')) {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
+          if (kebabName === 'stroke' && !orig.hasAttribute('stroke') && parentCs != null && value === parentCs.getPropertyValue('stroke')) {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
+        }
+
+        // 2) 中性容器子节点：与直接父元素完全一致的可继承排版属性直接省略（天然继承根节点防火墙）
+        if (i > 0 && parentCs != null && isNeutralInherit && SAFE_INHERITED_PROPS.has(kebabName)) {
+          if (value === parentCs.getPropertyValue(camel)) {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
+        }
+        // <img> 不渲染文本，跳过其多余字体/行高/颜色声明
+        if (tagLower === 'img' && SAFE_INHERITED_PROPS.has(kebabName) && kebabName !== 'visibility') {
+          compactCounters.ghostSkipped += 1
+          continue
+        }
+
         rawDecls.push([kebabName, value])
+      }
+    }
+
+    // <svg fill="currentColor"> 将属性固化为当前计算出的绝对色值，防止跨宿主 color 变化
+    if (isSvg && tagLower === 'svg' && target.getAttribute('fill') === 'currentColor') {
+      const bakedFill = normalizeColorValue(cs.getPropertyValue('fill'))
+      if (bakedFill !== '' && bakedFill !== 'none') {
+        target.setAttribute('fill', bakedFill)
       }
     }
 
@@ -1162,9 +1318,10 @@ export function bakeInPage(
             pcs2.getPropertyValue('position') === 'absolute' ||
             pcs2.getPropertyValue('position') === 'fixed' ||
             isParentFlexItemShrink
-          // 若当前元素本身带显式固定宽度声明（如 w-[180px]）且父级无显式宽度，不能把它改成 100%——
-          // 否则父级靠它撑开、它又靠父级 100%，双方循环塌陷成 0px！
-          const isSelfFixedAnchoringParent = declaredWidthEls.has(orig) && !declaredWidthEls.has(parent)
+          // 若当前元素本身带显式固定像素宽度声明（如 w-[180px]，排除 width:100% 等相对宽）且父级无显式宽度，
+          // 不能把它改成 100%——否则父级靠它撑开、它又靠父级 100%，双方循环塌陷成 0px！
+          const isSelfFixedAnchoringParent =
+            declaredWidthEls.has(orig) && !relativeWidthEls.has(orig) && !declaredWidthEls.has(parent)
           if (parentRect.width >= 2 && pcs2.display !== 'table-row' && pcs2.display !== 'table-row-group' && !parentShrinkWrap && !isSelfFixedAnchoringParent) {
             const parentContentW = parentRect.width
               - pxOf(pcs2.borderLeftWidth) - pxOf(pcs2.borderRightWidth)
@@ -1176,14 +1333,60 @@ export function bakeInPage(
                 if (m != null) {
                   decls[d] = `${m[1] != null ? m[1] : 'width'}: 100%`
                   fullWidthCount += 1
-                  if (m[1] === 'width' && !hasMaxWidth && m[2] != null) {
+                  // 仅在根节点 (i === 0) 追加 max-width 保底；内层满宽子节点保持纯 100%，避免宽屏卡片被原站列宽截断
+                  if (i === 0 && m[1] === 'width' && !hasMaxWidth && m[2] != null) {
                     decls.push(`max-width: ${m[2]}px`)
                   }
                 }
               }
             }
           }
+          // 水平 Flex 弹性子项：若原 CSS 写了 flex-grow>0 或百分比/calc 宽度，放开烘焙死像素宽，改为 flex-grow:1 + min-width:0
+          const isRowFlexParent =
+            (pDisp === 'flex' || pDisp === 'inline-flex') &&
+            !pcs2.getPropertyValue('flex-direction').startsWith('column')
+          if (i > 0 && isRowFlexParent) {
+            const flexGrowNum = parseFloat(cs.getPropertyValue('flex-grow'))
+            const isFlexFillItem =
+              (!Number.isNaN(flexGrowNum) && flexGrowNum > 0) ||
+              (relativeWidthEls.has(orig) && cs.getPropertyValue('flex-shrink') !== '0')
+            if (isFlexFillItem) {
+              const fwIdx = decls.findIndex((d) => /^(width|inline-size): [\d.]+px$/.test(d ?? ''))
+              if (fwIdx >= 0) {
+                decls.splice(fwIdx, 1)
+                if ((Number.isNaN(flexGrowNum) || flexGrowNum === 0) && !decls.some((d) => /^flex-grow: /.test(d ?? ''))) {
+                  decls.push('flex-grow: 1')
+                }
+                if (!decls.some((d) => /^min-width: /.test(d ?? ''))) {
+                  decls.push('min-width: 0px')
+                }
+                autoWidthCount += 1
+              }
+            }
+          }
         }
+      }
+      // 还原被 getComputedStyle 烤死成像素的 margin-left: auto / margin-right: auto（例如 Flex 右对齐按钮组）
+      if (i > 0 && (autoMarginLeftEls.has(orig) || autoMarginRightEls.has(orig))) {
+        const restoreAutoMargin = (side: 'left' | 'right') => {
+          const singleIdx = decls.findIndex((d) => d.startsWith(`margin-${side}: `))
+          if (singleIdx >= 0) {
+            decls[singleIdx] = `margin-${side}: auto`
+            return
+          }
+          const shortIdx = decls.findIndex((d) => d.startsWith('margin: '))
+          if (shortIdx >= 0) {
+            const mt = cs.marginTop
+            const mr = side === 'right' || autoMarginRightEls.has(orig) ? 'auto' : cs.marginRight
+            const mb = cs.marginBottom
+            const ml = side === 'left' || autoMarginLeftEls.has(orig) ? 'auto' : cs.marginLeft
+            decls[shortIdx] = `margin: ${mt} ${mr} ${mb} ${ml}`
+          } else {
+            decls.push(`margin-${side}: auto`)
+          }
+        }
+        if (autoMarginLeftEls.has(orig)) restoreAutoMargin('left')
+        if (autoMarginRightEls.has(orig)) restoreAutoMargin('right')
       }
       if (!declaredWidthEls.has(orig)) {
         const wIdx = decls.findIndex((d) => /^(width|inline-size): [\d.]+px$/.test(d ?? ''))
@@ -1199,7 +1402,9 @@ export function bakeInPage(
             const naturalContent = naturalRect
               - pxOf(cs.borderLeftWidth) - pxOf(cs.borderRightWidth)
               - pxOf(cs.paddingLeft) - pxOf(cs.paddingRight)
-            if (Math.abs(naturalContent - frozenW) < 1) {
+            // 修复 border-box 元素（如按钮/胶囊/Tailwind 节点）getComputedStyle().width 为含 padding+border 的外宽
+            const naturalTarget = cs.boxSizing === 'border-box' ? naturalRect : naturalContent
+            if (Math.abs(naturalTarget - frozenW) < 1) {
               decls.splice(wIdx, 1)
               autoWidthCount += 1
             }
@@ -1222,7 +1427,7 @@ export function bakeInPage(
           }
         }
       }
-      if (orig.children.length > 0 && disp !== 'none') {
+      if (!isSvg && orig.children.length > 0 && disp !== 'none') {
         let sum = 0
         let maxH = 0
         let counted = 0
@@ -1338,6 +1543,7 @@ export function bakeInPage(
         continue
       }
 
+      const hostCs = getComputedStyle(orig)
       const rawPseudoDecls: Array<[string, string]> = []
       if (mode === 'whitelist') {
         for (const prop of whitelist) {
@@ -1357,6 +1563,10 @@ export function bakeInPage(
           if (ltrHorizontal && LOGICAL_PROP_RE.test(kName)) continue
           const v = pcs.getPropertyValue(camel)
           if (v === '' || v === defaults.get(camel)) continue
+          if (SAFE_INHERITED_PROPS.has(kName) && v === hostCs.getPropertyValue(camel)) {
+            compactCounters.ghostSkipped += 1
+            continue
+          }
           rawPseudoDecls.push([kName, v])
         }
       }
@@ -1523,6 +1733,143 @@ export function bakeInPage(
       if (smChanged) writeStyleMap(el, sm)
     }
 
+    /** 1.5) 清理无意义的 display: none 隐藏 HTML 死节点（防微信往隐藏空盒里塞 <span leaf=""><br></span> 并干扰 Grid/Flex 子项计数） */
+    const hiddenToRemove: Element[] = []
+    for (const el of [...finalRoot.querySelectorAll('*')]) {
+      if (el instanceof SVGElement) continue
+      const dm = parseStyleMap(el)
+      if (dm.get('display') === 'none') {
+        hiddenToRemove.push(el)
+      }
+    }
+    for (const h of hiddenToRemove) {
+      if (h.parentNode != null) {
+        h.parentNode.removeChild(h)
+        stats.wechatHiddenRemovedCount += 1
+      }
+    }
+
+    /** 1.8) 纯边框 / 1px 分割线 position: absolute 叠层吸收到宿主（解决知乎卡片外框与 Flex 标签顶边 ::after 变身巨型占位兄弟） */
+    const isTransparentBgMap = (m: Map<string, string>): boolean => {
+      const bgImg = m.get('background-image')
+      if (bgImg != null && bgImg !== 'none') return false
+      const bg = m.get('background-color')
+      return bg == null || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)'
+    }
+    const isNearPx = (v: string | undefined, maxAbs: number): boolean => {
+      if (v == null || v === 'auto' || !/px$/.test(v)) return false
+      const n = parseFloat(v)
+      return !Number.isNaN(n) && Math.abs(n) <= maxAbs
+    }
+    const hasSideBorderInMap = (m: Map<string, string>, side: string): boolean =>
+      m.has('border') || m.has(`border-${side}`) || m.has(`border-${side}-width`)
+
+    for (const parent of [finalRoot, ...finalRoot.querySelectorAll('*')]) {
+      if (parent instanceof SVGElement) continue
+      const pm = parseStyleMap(parent)
+      let parentDirty = false
+      for (const kid of [...parent.children]) {
+        if (kid instanceof SVGElement) continue
+        if (kid.children.length > 0 || (kid.textContent || '').trim() !== '') continue
+        const km = parseStyleMap(kid)
+        const pos = km.get('position')
+        if (pos !== 'absolute' && pos !== 'fixed') continue
+        if (km.has('box-shadow') && km.get('box-shadow') !== 'none') continue
+
+        const topVal = km.get('top')
+        const rightVal = km.get('right')
+        const bottomVal = km.get('bottom')
+        const leftVal = km.get('left')
+        const isTransparent = isTransparentBgMap(km)
+
+        // (a) 全覆盖纯边框叠层（如 inset: 0; border: 1px solid ... 或 border-top: 1px solid ... 或 2x scale(0.5) 视网膜细线）
+        const isFullCover =
+          (isNearPx(topVal, 2) && isNearPx(leftVal, 2) && (isNearPx(rightVal, 2) || isNearPx(bottomVal, 2))) ||
+          (isNearPx(topVal, 2) && isNearPx(leftVal, 2) && /^matrix\(\s*0\.5,\s*0,\s*0,\s*0\.5/.test(km.get('transform') || ''))
+
+        if (isTransparent && isFullCover) {
+          const borderEntries: Array<[string, string]> = []
+          for (const [k, v] of km.entries()) {
+            if (k === 'border' || /^border-(?:top|right|bottom|left)(?:-(?:width|style|color))?$/.test(k)) {
+              borderEntries.push([k, v])
+            }
+          }
+          if (borderEntries.length > 0) {
+            for (const [bk, bv] of borderEntries) {
+              if (bk === 'border') {
+                if (!pm.has('border') && !['top', 'right', 'bottom', 'left'].some((s) => hasSideBorderInMap(pm, s))) {
+                  pm.set('border', bv)
+                  parentDirty = true
+                }
+              } else {
+                const smatch = /^border-(top|right|bottom|left)/.exec(bk)
+                const side = smatch != null ? smatch[1]! : ''
+                if (side !== '' && !hasSideBorderInMap(pm, side)) {
+                  pm.set(bk, bv)
+                  parentDirty = true
+                } else if (side !== '' && bk.startsWith(`border-${side}-`) && !pm.has('border') && !pm.has(`border-${side}`) && !pm.has(bk)) {
+                  pm.set(bk, bv)
+                  parentDirty = true
+                }
+              }
+            }
+            // 若叠层带圆角且宿主没有圆角，一并继承
+            if (!pm.has('border-radius')) {
+              const rad = km.get('border-radius')
+              if (rad != null) {
+                pm.set('border-radius', rad)
+                parentDirty = true
+              }
+            }
+            parent.removeChild(kid)
+            stats.wechatBorderAbsorbedCount += 1
+            continue
+          }
+        }
+
+        // (b) 贴边 1px/2px 纯色细线（如 bottom:0; left:0; right:0; height:1px; background:#ebeced）
+        const bgColor = km.get('background-color')
+        const hasSolidBg = !isTransparent && bgColor != null && (km.get('background-image') == null || km.get('background-image') === 'none')
+        if (hasSolidBg) {
+          const kh = pxOf(km.get('height') || '')
+          const kw = pxOf(km.get('width') || '')
+          if (kh > 0 && kh <= 2 && isNearPx(leftVal, 24) && isNearPx(rightVal, 24)) {
+            if (isNearPx(topVal, 2) && !hasSideBorderInMap(pm, 'top')) {
+              pm.set('border-top', `${Math.max(1, Math.round(kh))}px solid ${bgColor}`)
+              parentDirty = true
+              parent.removeChild(kid)
+              stats.wechatBorderAbsorbedCount += 1
+              continue
+            }
+            if (isNearPx(bottomVal, 2) && !hasSideBorderInMap(pm, 'bottom')) {
+              pm.set('border-bottom', `${Math.max(1, Math.round(kh))}px solid ${bgColor}`)
+              parentDirty = true
+              parent.removeChild(kid)
+              stats.wechatBorderAbsorbedCount += 1
+              continue
+            }
+          }
+          if (kw > 0 && kw <= 2 && isNearPx(topVal, 24) && isNearPx(bottomVal, 24)) {
+            if (isNearPx(leftVal, 2) && !hasSideBorderInMap(pm, 'left')) {
+              pm.set('border-left', `${Math.max(1, Math.round(kw))}px solid ${bgColor}`)
+              parentDirty = true
+              parent.removeChild(kid)
+              stats.wechatBorderAbsorbedCount += 1
+              continue
+            }
+            if (isNearPx(rightVal, 2) && !hasSideBorderInMap(pm, 'right')) {
+              pm.set('border-right', `${Math.max(1, Math.round(kw))}px solid ${bgColor}`)
+              parentDirty = true
+              parent.removeChild(kid)
+              stats.wechatBorderAbsorbedCount += 1
+              continue
+            }
+          }
+        }
+      }
+      if (parentDirty) writeStyleMap(parent, pm)
+    }
+
     /** 2) 全覆盖 / 四角锚定 position: absolute 叠层 → 微信存活的 display: grid + grid-area: 1 / 1 */
     const allBeforeTag = [finalRoot, ...finalRoot.querySelectorAll('*')]
     for (const parent of allBeforeTag) {
@@ -1581,24 +1928,34 @@ export function bakeInPage(
           pm.set('display', isInlineBox ? 'inline-grid' : 'grid')
           writeStyleMap(parent, pm)
           const anchorMap = new Map(gridAnchors.map((a) => [a.el, a]))
-          for (const kid of directKids) {
-            const km = parseStyleMap(kid)
-            const a = anchorMap.get(kid)
+          // 关键修复：若常规文档流子项 ≥ 2 个，必须先收束进同一个 grid-area:1/1 容器保持原本纵向堆叠，
+          // 绝不能把多行各自拍上 grid-area:1/1 导致互相压扁重叠！
+          const flowKids = directKids.filter((k) => !anchorMap.has(k))
+          if (flowKids.length >= 2) {
+            const flowWrap = document.createElement('section')
+            flowWrap.setAttribute('style', 'grid-area: 1 / 1')
+            parent.insertBefore(flowWrap, flowKids[0]!)
+            for (const fk of flowKids) flowWrap.appendChild(fk)
+          } else if (flowKids.length === 1) {
+            const fm = parseStyleMap(flowKids[0]!)
+            fm.set('grid-area', '1 / 1')
+            writeStyleMap(flowKids[0]!, fm)
+          }
+          for (const a of gridAnchors) {
+            const km = parseStyleMap(a.el)
             km.delete('position')
             km.delete('top')
             km.delete('right')
             km.delete('bottom')
             km.delete('left')
             km.set('grid-area', '1 / 1')
-            if (a != null) {
-              if (a.align !== 'stretch') km.set('align-self', a.align)
-              if (a.justify !== 'stretch') km.set('justify-self', a.justify)
-              if (a.marginTop != null) km.set('margin-top', a.marginTop)
-              if (a.marginRight != null) km.set('margin-right', a.marginRight)
-              if (a.marginBottom != null) km.set('margin-bottom', a.marginBottom)
-              if (a.marginLeft != null) km.set('margin-left', a.marginLeft)
-            }
-            writeStyleMap(kid, km)
+            if (a.align !== 'stretch') km.set('align-self', a.align)
+            if (a.justify !== 'stretch') km.set('justify-self', a.justify)
+            if (a.marginTop != null) km.set('margin-top', a.marginTop)
+            if (a.marginRight != null) km.set('margin-right', a.marginRight)
+            if (a.marginBottom != null) km.set('margin-bottom', a.marginBottom)
+            if (a.marginLeft != null) km.set('margin-left', a.marginLeft)
+            writeStyleMap(a.el, km)
           }
           stats.wechatPositionGridCount += gridAnchors.length
         }
@@ -1618,7 +1975,7 @@ export function bakeInPage(
       const next = document.createElement(newTag)
       for (const attr of [...el.attributes]) {
         const name = attr.name.toLowerCase()
-        if (name === 'id' || name === 'href' || name === 'type' || name === 'name' || name === 'value' || name === 'disabled' || name === 'tabindex' || name === 'role' || name === 'action' || name === 'method' || name === 'target' || name === 'rel' || name === 'for') {
+        if (name === 'id' || name === 'href' || name === 'alt' || name === 'type' || name === 'name' || name === 'value' || name === 'disabled' || name === 'tabindex' || name === 'role' || name === 'action' || name === 'method' || name === 'target' || name === 'rel' || name === 'for') {
           continue
         }
         next.setAttribute(attr.name, attr.value)
@@ -1645,12 +2002,23 @@ export function bakeInPage(
       }
 
       if (el instanceof SVGElement) {
-        // SVG 内只剥除无意义的 filter="url(#...)" 引用提示，不动 SVG 标签本身
+        // SVG 剥除交互鼠标指针噪音，不动 SVG 标签本身与 pointer-events
+        const svgSm = parseStyleMap(el)
+        if (svgSm.delete('cursor')) writeStyleMap(el, svgSm)
         continue
       }
 
       const tag = el.tagName.toLowerCase()
       const sm = parseStyleMap(el)
+
+      // 剥除微信静态文章中无意义的交互态 CSS 噪音（保留 SVG 的 pointer-events）
+      for (const noiseProp of [
+        'cursor', 'touch-action', 'appearance', '-webkit-appearance',
+        'user-select', '-webkit-user-select', 'will-change',
+        'resize', 'scroll-behavior', 'overscroll-behavior', 'pointer-events',
+      ]) {
+        sm.delete(noiseProp)
+      }
 
       // 剥除微信会整段清空 style 并弹「图片保存失败」的 background-image: url(data:...)
       for (const bgKey of ['background-image', 'background']) {
@@ -1779,8 +2147,87 @@ export function bakeInPage(
       }
     }
 
+    /** 4) Flex/Grid 直接子项隔离（防微信 ProseMirror 把同级 <img> + 裸文本/<span> 合并进同一个 <span leaf=""> 破坏横向排版与 gap） */
+    const FLEX_ITEM_PROPS = [
+      'flex', 'flex-grow', 'flex-shrink', 'flex-basis',
+      'align-self', 'justify-self', 'order',
+      'grid-area', 'grid-column', 'grid-row',
+      'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    ]
+    for (const container of [finalRoot, ...finalRoot.querySelectorAll('*')]) {
+      if (container instanceof SVGElement) continue
+      const cm = parseStyleMap(container)
+      const cDisp = cm.get('display')
+      if (cDisp !== 'flex' && cDisp !== 'inline-flex' && cDisp !== 'grid' && cDisp !== 'inline-grid') continue
+
+      const meaningful = [...container.childNodes].filter((n) =>
+        n.nodeType === 1 || (n.nodeType === 3 && (n.nodeValue || '').trim() !== ''),
+      )
+      if (meaningful.length < 2) continue
+
+      for (const child of meaningful) {
+        if (child.nodeType === 3) {
+          // 裸文本在 Flex/Grid 内本就生成匿名块级子项，显式包成 <section> 后微信不再把它和兄弟 <img> 粘在一起
+          const textWrap = document.createElement('section')
+          textWrap.textContent = (child.nodeValue || '').trim()
+          container.replaceChild(textWrap, child)
+          stats.wechatFlexIsolatedCount += 1
+        } else if (child.nodeType === 1) {
+          const childEl = child as Element
+          const childTag = childEl.tagName.toLowerCase()
+          if (childTag === 'img') {
+            const im = parseStyleMap(childEl)
+            const wrap = document.createElement('section')
+            const wm = new Map<string, string>()
+            for (const fp of FLEX_ITEM_PROPS) {
+              const v = im.get(fp)
+              if (v != null) {
+                wm.set(fp, v)
+                im.delete(fp)
+              }
+            }
+            const imgW = im.get('width')
+            if (imgW != null && /%$/.test(imgW)) {
+              wm.set('width', imgW)
+              im.set('width', '100%')
+            } else if (!wm.has('flex-shrink')) {
+              wm.set('flex-shrink', '0')
+            }
+            const imgH = im.get('height')
+            if (imgH != null && /%$/.test(imgH)) {
+              wm.set('height', imgH)
+              im.set('height', '100%')
+            }
+            wm.set('font-size', '0px')
+            wm.set('line-height', '0px')
+            writeStyleMap(wrap, wm)
+            writeStyleMap(childEl, im)
+            container.replaceChild(wrap, childEl)
+            wrap.appendChild(childEl)
+            stats.wechatFlexIsolatedCount += 1
+          } else if (childTag === 'span') {
+            // CSS 规范已把 Flex/Grid 子项自动块化，直接转为 <section> 防止微信把相邻 <span> 折叠为单行内跑道
+            const smSpan = parseStyleMap(childEl)
+            if (smSpan.get('display') === 'inline') smSpan.delete('display')
+            writeStyleMap(childEl, smSpan)
+            replaceElementTag(childEl, 'section')
+            stats.wechatFlexIsolatedCount += 1
+          }
+        }
+      }
+    }
+
     if (stats.wechatTagConvertedCount > 0) {
       losses.push(`微信净化·标签降级：已将 ${stats.wechatTagConvertedCount} 个 div/button/a/input/hr 等标签转为微信安全存活的 <section>/<span>`)
+    }
+    if (stats.wechatBorderAbsorbedCount > 0) {
+      losses.push(`微信净化·边框吸收：已将 ${stats.wechatBorderAbsorbedCount} 个绝对定位边框/分割线伪元素直接合并到宿主 border（消除 Flex/Grid 占位错位）`)
+    }
+    if (stats.wechatFlexIsolatedCount > 0) {
+      losses.push(`微信净化·Flex 子项防粘连：已将 ${stats.wechatFlexIsolatedCount} 处 Flex/Grid 内的裸文本/图片/span 隔离为独立 <section>（防微信合并为单个 <span leaf=""> 挤换行）`)
+    }
+    if (stats.wechatHiddenRemovedCount > 0) {
+      losses.push(`微信净化·清理隐藏节点：已移除 ${stats.wechatHiddenRemovedCount} 个 display:none 不可见节点（防微信填出空白占位行）`)
     }
     if (stats.wechatEmptyFixedCount > 0) {
       losses.push(`微信净化·空盒防删/防撑高：已保护 ${stats.wechatEmptyFixedCount} 个空装饰盒（转 <section> + font-size:0; line-height:0）`)
@@ -1885,6 +2332,9 @@ export function bakeInPage(
       wechatPositionGridCount: stats.wechatPositionGridCount,
       wechatPositionWarnCount: stats.wechatPositionWarnCount,
       wechatSvgGradFallbackCount: stats.wechatSvgGradFallbackCount,
+      wechatBorderAbsorbedCount: stats.wechatBorderAbsorbedCount,
+      wechatFlexIsolatedCount: stats.wechatFlexIsolatedCount,
+      wechatHiddenRemovedCount: stats.wechatHiddenRemovedCount,
     },
   }
 }
