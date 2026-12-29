@@ -296,6 +296,7 @@ export function bakeInPage(
     isKeepClass,
     isFillTransparentBg,
     isConvertModernColor,
+    isWechatMode,
   } = options
 
   const selected = (globalThis as { $0?: Element }).$0
@@ -611,6 +612,12 @@ export function bakeInPage(
     ghostPropSkippedCount: 0,
     shorthandCollapsedCount: 0,
     rewrittenSelectorCount: 0,
+    wechatTagConvertedCount: 0,
+    wechatEmptyFixedCount: 0,
+    wechatDataBgStrippedCount: 0,
+    wechatPositionGridCount: 0,
+    wechatPositionWarnCount: 0,
+    wechatSvgGradFallbackCount: 0,
   }
 
   // ── 构建高保真基础克隆（供「纯净规则版」与「行内烘焙版」共同派生） ──
@@ -1016,6 +1023,26 @@ export function bakeInPage(
         decls.push(`background-color: ${effectiveBg}`)
         losses.push(`透明背景补底：根节点原为透明，已按祖先有效底色补全 background-color: ${effectiveBg}`)
       }
+      // 根节点水平居中 margin（如宽屏上的 margin: 0 auto 烤成 margin-left: 160px; margin-right: 160px）
+      // 贴进 677px 微信正文会向右严重偏移——还原为 auto 居中
+      if (isFluid) {
+        const mlPx = pxOf(cs.marginLeft)
+        const mrPx = pxOf(cs.marginRight)
+        if (mlPx >= 16 && Math.abs(mlPx - mrPx) <= 2) {
+          for (let d = decls.length - 1; d >= 0; d--) {
+            if (/^margin-(left|right): /.test(decls[d] ?? '')) decls.splice(d, 1)
+          }
+          // 若已被折叠为单条 margin，拆分保留上下、左右改 auto
+          const mIdx = decls.findIndex((d) => /^margin: /.test(d ?? ''))
+          if (mIdx >= 0) {
+            const mt = cs.marginTop
+            const mb = cs.marginBottom
+            decls[mIdx] = mt === mb ? `margin: ${mt} auto` : `margin: ${mt} auto ${mb} auto`
+          } else {
+            decls.push('margin-left: auto', 'margin-right: auto')
+          }
+        }
+      }
     }
 
     // 尺寸自适应启发式（fluid）
@@ -1068,7 +1095,7 @@ export function bakeInPage(
       if (!declaredWidthEls.has(orig)) {
         const wIdx = decls.findIndex((d) => /^(width|inline-size): [\d.]+px$/.test(d ?? ''))
         if (wIdx >= 0) {
-          const REPLACED_RE = /^(?:img|iframe|video|canvas|input|select|textarea|button|embed|object|svg)$/i
+          const REPLACED_RE = /^(?:img|iframe|video|canvas|input|select|textarea|embed|object|svg)$/i
           const frozenW = pxOf(/^[\w-]+: ([\d.]+)px$/.exec(decls[wIdx] ?? '')?.[1] ?? '0')
           if (!REPLACED_RE.test(orig.tagName) && frozenW >= 2) {
             const self = orig as HTMLElement
@@ -1305,6 +1332,342 @@ export function bakeInPage(
 
   if (defaultsProbe.frame != null) defaultsProbe.frame.remove()
 
+  // ── 微信公众号专精净化（对照 WECHAT_WRITING_GUIDE 实测两轮过滤矩阵）──
+  // 微信导入+保存会静默删除：button/a(剥壳清样式)/input/textarea/details、空 span、
+  // id 属性、position、filter、background-image data:URI（连坐删光整段 style 并弹窗报错），
+  // 并且空 <section> 会被硬塞 <span leaf=""><br></span> 撑高、SVG 内 id 全灭导致 url(#grad) 变黑。
+  // 以下在保留原始行内排版的基础上逐项做微信存活降级：
+  let finalRoot: Element = clone
+  if (isWechatMode) {
+    /** 将内联 style 串解析为有序 Map，便于增删改 */
+    const parseStyleMap = (el: Element): Map<string, string> => {
+      const m = new Map<string, string>()
+      const raw = el.getAttribute('style')
+      if (raw == null || raw.trim() === '') return m
+      // 按分号切分，避开引号与括号内的分号（例如 data:image/svg+xml;...）
+      let depth = 0
+      let quote = ''
+      let start = 0
+      const parts: string[] = []
+      for (let idx = 0; idx < raw.length; idx++) {
+        const ch = raw[idx]!
+        if (quote !== '') {
+          if (ch === '\\' && idx + 1 < raw.length) { idx += 1; continue }
+          if (ch === quote) quote = ''
+          continue
+        }
+        if (ch === '"' || ch === "'") { quote = ch; continue }
+        if (ch === '(') depth += 1
+        else if (ch === ')' && depth > 0) depth -= 1
+        else if (ch === ';' && depth === 0) {
+          parts.push(raw.slice(start, idx))
+          start = idx + 1
+        }
+      }
+      parts.push(raw.slice(start))
+      for (const seg of parts) {
+        const colon = seg.indexOf(':')
+        if (colon <= 0) continue
+        const k = seg.slice(0, colon).trim().toLowerCase()
+        const v = seg.slice(colon + 1).trim()
+        if (k !== '' && v !== '') m.set(k, v)
+      }
+      return m
+    }
+    const writeStyleMap = (el: Element, m: Map<string, string>) => {
+      if (m.size === 0) el.removeAttribute('style')
+      else {
+        const pairs: string[] = []
+        for (const [k, v] of m.entries()) pairs.push(`${k}: ${v}`)
+        el.setAttribute('style', pairs.join('; '))
+      }
+    }
+
+    /** 1) SVG url(#gradId) 渐变降级（必须在删 id 之前查表！） */
+    const resolveGradientSolidColor = (gradId: string, svgRoot: Element | null): string | null => {
+      const escaped = typeof CSS !== 'undefined' && CSS.escape != null ? CSS.escape(gradId) : gradId
+      const gradEl = (svgRoot != null ? svgRoot.querySelector(`#${escaped}`) : null) || document.getElementById(gradId)
+      if (gradEl == null) return null
+      const tag = gradEl.tagName.toLowerCase()
+      if (tag !== 'lineargradient' && tag !== 'radialgradient') return null
+      const stops = [...gradEl.querySelectorAll('stop')]
+      if (stops.length === 0) return null
+      // 优先取中间位置（或首个不透明）的 stop 颜色，观感最接近渐变主色调
+      const pick = stops[Math.floor(stops.length / 2)] || stops[0]!
+      const sc = pick.getAttribute('stop-color') || getComputedStyle(pick).getPropertyValue('stop-color')
+      if (sc == null || sc.trim() === '') return null
+      return normalizeColorValue(sc.trim())
+    }
+
+    const svgNodes = [finalRoot, ...finalRoot.querySelectorAll('*')].filter((el) => el instanceof SVGElement)
+    for (const el of svgNodes) {
+      const ownerSvg = el.tagName.toLowerCase() === 'svg' ? el : el.closest('svg')
+      for (const attr of ['fill', 'stroke']) {
+        const val = el.getAttribute(attr)
+        const gm = val != null ? /^url\(\s*['"]?#([^)'"]+)['"]?\s*\)$/.exec(val.trim()) : null
+        if (gm != null && gm[1] != null) {
+          const solid = resolveGradientSolidColor(gm[1], ownerSvg)
+          if (solid != null) {
+            el.setAttribute(attr, solid)
+            stats.wechatSvgGradFallbackCount += 1
+          }
+        }
+      }
+      const sm = parseStyleMap(el)
+      let smChanged = false
+      for (const prop of ['fill', 'stroke']) {
+        const val = sm.get(prop)
+        const gm = val != null ? /^url\(\s*['"]?#([^)'"]+)['"]?\s*\)$/.exec(val.trim()) : null
+        if (gm != null && gm[1] != null) {
+          const solid = resolveGradientSolidColor(gm[1], ownerSvg)
+          if (solid != null) {
+            sm.set(prop, solid)
+            smChanged = true
+            stats.wechatSvgGradFallbackCount += 1
+          }
+        }
+      }
+      if (smChanged) writeStyleMap(el, sm)
+    }
+
+    /** 2) 全覆盖 position: absolute 叠层 → 微信存活的 display: grid + grid-area: 1 / 1 */
+    const allBeforeTag = [finalRoot, ...finalRoot.querySelectorAll('*')]
+    for (const parent of allBeforeTag) {
+      if (parent instanceof SVGElement) continue
+      const directKids = [...parent.children].filter((c) => !(c instanceof SVGElement))
+      if (directKids.length === 0) continue
+      const overlayKids: Element[] = []
+      let hasNonOverlayAbs = false
+      for (const kid of directKids) {
+        const km = parseStyleMap(kid)
+        const pos = km.get('position')
+        if (pos === 'absolute' || pos === 'fixed') {
+          const top0 = km.get('top') === '0px'
+          const left0 = km.get('left') === '0px'
+          const right0 = km.get('right') === '0px'
+          const bottom0 = km.get('bottom') === '0px'
+          if (top0 && left0 && (right0 || bottom0)) {
+            overlayKids.push(kid)
+          } else {
+            hasNonOverlayAbs = true
+          }
+        }
+      }
+      if (overlayKids.length > 0 && !hasNonOverlayAbs) {
+        const pm = parseStyleMap(parent)
+        const pDisp = pm.get('display')
+        if (pDisp == null || pDisp === 'block' || pDisp === 'grid' || pDisp === 'inline-grid') {
+          pm.set('display', pDisp === 'inline-grid' ? 'inline-grid' : 'grid')
+          writeStyleMap(parent, pm)
+          for (const kid of directKids) {
+            const km = parseStyleMap(kid)
+            km.delete('position')
+            km.delete('top')
+            km.delete('right')
+            km.delete('bottom')
+            km.delete('left')
+            km.set('grid-area', '1 / 1')
+            writeStyleMap(kid, km)
+          }
+          stats.wechatPositionGridCount += overlayKids.length
+        }
+      }
+    }
+
+    /** 3) 逐元素微信 CSS 净化 + 危险属性剥离 + 表单/HR/危险标签降级 */
+    // 微信会删除或破坏样式的标签集合（全部降级为 <section> 或 <span>）
+    const REPLACE_TO_SECTION_OR_SPAN = new Set([
+      'div', 'button', 'a', 'header', 'nav', 'main', 'article', 'aside', 'footer',
+      'figure', 'figcaption', 'details', 'summary', 'form', 'fieldset', 'legend',
+      'label', 'dialog', 'dl', 'dt', 'dd', 'address', 'hgroup', 'search',
+    ])
+    const INLINE_DISPLAYS = new Set(['inline', 'inline-block', 'inline-flex', 'inline-grid'])
+
+    const replaceElementTag = (el: Element, newTag: 'section' | 'span'): Element => {
+      const next = document.createElement(newTag)
+      for (const attr of [...el.attributes]) {
+        const name = attr.name.toLowerCase()
+        if (name === 'id' || name === 'href' || name === 'type' || name === 'name' || name === 'value' || name === 'disabled' || name === 'tabindex' || name === 'role' || name === 'action' || name === 'method' || name === 'target' || name === 'rel' || name === 'for') {
+          continue
+        }
+        next.setAttribute(attr.name, attr.value)
+      }
+      while (el.firstChild != null) {
+        next.appendChild(el.firstChild)
+      }
+      if (el === finalRoot) {
+        finalRoot = next
+      } else if (el.parentNode != null) {
+        el.parentNode.replaceChild(next, el)
+      }
+      stats.wechatTagConvertedCount += 1
+      return next
+    }
+
+    // 自底向上遍历，确保替换子节点不影响父节点引用
+    const nodesPostOrder = [finalRoot, ...finalRoot.querySelectorAll('*')].reverse()
+    for (let el of nodesPostOrder) {
+      // 剥除微信保存期无条件删除的 id 与危险事件属性
+      if (el.hasAttribute('id')) el.removeAttribute('id')
+      for (const attr of [...el.attributes]) {
+        if (attr.name.toLowerCase().startsWith('on')) el.removeAttribute(attr.name)
+      }
+
+      if (el instanceof SVGElement) {
+        // SVG 内只剥除无意义的 filter="url(#...)" 引用提示，不动 SVG 标签本身
+        continue
+      }
+
+      const tag = el.tagName.toLowerCase()
+      const sm = parseStyleMap(el)
+
+      // 剥除微信会整段清空 style 并弹「图片保存失败」的 background-image: url(data:...)
+      for (const bgKey of ['background-image', 'background']) {
+        const bgVal = sm.get(bgKey)
+        if (bgVal != null && /url\(\s*['"]?data:/i.test(bgVal)) {
+          sm.delete(bgKey)
+          stats.wechatDataBgStrippedCount += 1
+        }
+      }
+
+      // 剥除微信保存期删除的 filter；若是简单 drop-shadow 且无 box-shadow，尝试平滑降级
+      const filterVal = sm.get('filter')
+      if (filterVal != null) {
+        if (!sm.has('box-shadow')) {
+          const dsm = /drop-shadow\(\s*([^)]+)\)/.exec(filterVal)
+          if (dsm != null && dsm[1] != null) {
+            sm.set('box-shadow', dsm[1].trim())
+          }
+        }
+        sm.delete('filter')
+      }
+
+      // 剥除微信保存期删除的 position 与孤立偏移量，并对非网格降级的 absolute/fixed 记警告
+      const posVal = sm.get('position')
+      if (posVal != null) {
+        if (posVal === 'absolute' || posVal === 'fixed') {
+          stats.wechatPositionWarnCount += 1
+        }
+        sm.delete('position')
+        sm.delete('top')
+        sm.delete('right')
+        sm.delete('bottom')
+        sm.delete('left')
+      }
+
+      // 微信给 <ul> 注入 .list-paddingleft-1，补显式 padding-left/margin 压住默认缩进
+      if (tag === 'ul' || tag === 'ol') {
+        if (!sm.has('padding-left') && !sm.has('padding')) sm.set('padding-left', '0px')
+        if (!sm.has('margin') && !sm.has('margin-top')) sm.set('margin', '0px')
+      }
+
+      // <input> / <textarea> / <select> / <button> 原生 UA 默认 box-sizing 为 border-box，
+      // 降级为 <section>（默认 content-box）后必须补回 box-sizing: border-box 防 padding 撑爆 100% 宽度
+      if ((tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') && !sm.has('box-sizing')) {
+        sm.set('box-sizing', 'border-box')
+      }
+
+      // <input> / <textarea> / <select> / <hr> / <video> 微信存活替换
+      if (tag === 'input') {
+        const inputType = (el.getAttribute('type') || 'text').toLowerCase()
+        if (inputType === 'hidden') {
+          if (el !== finalRoot && el.parentNode != null) el.parentNode.removeChild(el)
+          continue
+        }
+        writeStyleMap(el, sm)
+        const sec = replaceElementTag(el, 'section')
+        if (inputType === 'checkbox' || inputType === 'radio') {
+          if (el.hasAttribute('checked')) sec.textContent = '✓'
+        } else {
+          const textVal = el.getAttribute('value') || el.getAttribute('placeholder') || ''
+          if (textVal !== '') sec.textContent = textVal
+        }
+        el = sec
+      } else if (tag === 'textarea') {
+        writeStyleMap(el, sm)
+        const sec = replaceElementTag(el, 'section')
+        if ((sec.textContent || '').trim() === '') {
+          const ph = el.getAttribute('placeholder')
+          if (ph != null && ph !== '') sec.textContent = ph
+        }
+        el = sec
+      } else if (tag === 'select') {
+        const selOpt = el.querySelector('option[selected]') || el.querySelector('option')
+        const selText = selOpt?.textContent?.trim() || ''
+        writeStyleMap(el, sm)
+        const sec = replaceElementTag(el, 'section')
+        sec.textContent = selText
+        el = sec
+      } else if (tag === 'hr') {
+        sm.set('height', '0px')
+        sm.set('font-size', '0px')
+        sm.set('line-height', '0px')
+        sm.set('overflow', 'hidden')
+        writeStyleMap(el, sm)
+        el = replaceElementTag(el, 'section')
+      } else if (tag === 'video') {
+        const poster = el.getAttribute('poster')
+        if (poster != null && poster !== '') {
+          const img = document.createElement('img')
+          img.setAttribute('src', poster)
+          writeStyleMap(img, sm)
+          if (el === finalRoot) finalRoot = img
+          else if (el.parentNode != null) el.parentNode.replaceChild(img, el)
+          stats.wechatTagConvertedCount += 1
+          continue
+        }
+        writeStyleMap(el, sm)
+      } else {
+        writeStyleMap(el, sm)
+      }
+
+      // 判定是否为空装饰盒（无子元素且无非空白文本）
+      const curTag = el.tagName.toLowerCase()
+      const isVoidTag = curTag === 'img' || curTag === 'br' || curTag === 'wbr'
+      const isEmptyBox = !isVoidTag && el.children.length === 0 && (el.textContent || '').trim() === ''
+      const curStyleMap = parseStyleMap(el)
+      const dispNow = curStyleMap.get('display') || ''
+
+      if (isEmptyBox) {
+        // 微信保存期删除空 <span>；空 <section> 会被注入 <span leaf=""><br></span> 撑成行高
+        // → 统一转为 <section> + font-size:0; line-height:0; overflow:hidden 保住精确像素盒！
+        if (curTag === 'span' || REPLACE_TO_SECTION_OR_SPAN.has(curTag) || curTag === 'p') {
+          if (curTag === 'span' && dispNow === '') curStyleMap.set('display', 'inline-block')
+          curStyleMap.set('font-size', '0px')
+          curStyleMap.set('line-height', '0px')
+          if (!curStyleMap.has('overflow')) curStyleMap.set('overflow', 'hidden')
+          writeStyleMap(el, curStyleMap)
+          if (curTag !== 'section') {
+            el = replaceElementTag(el, 'section')
+          }
+          stats.wechatEmptyFixedCount += 1
+        }
+      } else if (REPLACE_TO_SECTION_OR_SPAN.has(curTag)) {
+        const targetTag: 'section' | 'span' = INLINE_DISPLAYS.has(dispNow) ? 'span' : 'section'
+        el = replaceElementTag(el, targetTag)
+      }
+    }
+
+    if (stats.wechatTagConvertedCount > 0) {
+      losses.push(`微信净化·标签降级：已将 ${stats.wechatTagConvertedCount} 个 div/button/a/input/hr 等标签转为微信安全存活的 <section>/<span>`)
+    }
+    if (stats.wechatEmptyFixedCount > 0) {
+      losses.push(`微信净化·空盒防删/防撑高：已保护 ${stats.wechatEmptyFixedCount} 个空装饰盒（转 <section> + font-size:0; line-height:0）`)
+    }
+    if (stats.wechatDataBgStrippedCount > 0) {
+      losses.push(`微信净化·防保存报错：已剔除 ${stats.wechatDataBgStrippedCount} 处 background-image data:URI（否则微信保存期会弹窗并删光该元素全部 style）`)
+    }
+    if (stats.wechatPositionGridCount > 0) {
+      losses.push(`微信净化·叠层降级：已将 ${stats.wechatPositionGridCount} 个全覆盖 position:absolute 叠层改写为微信存活的 display:grid + grid-area:1/1`)
+    }
+    if (stats.wechatPositionWarnCount > 0) {
+      losses.push(`微信风险提示：${stats.wechatPositionWarnCount} 个元素原为非全覆盖 position:absolute/fixed（微信保存期必删 position），建议导入后肉眼复核角标位置`)
+    }
+    if (stats.wechatSvgGradFallbackCount > 0) {
+      losses.push(`微信净化·SVG 渐变降级：已将 ${stats.wechatSvgGradFallbackCount} 处 SVG url(#id) 渐变回填为主色纯色（防微信删 id 后变黑）`)
+    }
+  }
+
   // ── 页面 @font-face / @keyframes 枚举与跨域表记录 ──
   const fontFaces: I_FontFaceInfo[] = []
   const keyframesFound: I_KeyframesInfo[] = []
@@ -1340,7 +1703,7 @@ export function bakeInPage(
     }
   }
 
-  const inlineHtml = clone.outerHTML
+  const inlineHtml = finalRoot.outerHTML
   const uniqueLayerOrders = [...new Set(ruleCollected.layerOrders)].join('\n')
   const uniquePropRules = [...new Set(ruleCollected.propertyRules)].join('\n')
   const actualRuleCount = ruleCollected.rules.reduce((acc, block) => {
@@ -1383,6 +1746,12 @@ export function bakeInPage(
       canvasSnapshotCount: stats.canvasSnapshotCount,
       ghostPropSkippedCount: stats.ghostPropSkippedCount,
       shorthandCollapsedCount: stats.shorthandCollapsedCount,
+      wechatTagConvertedCount: stats.wechatTagConvertedCount,
+      wechatEmptyFixedCount: stats.wechatEmptyFixedCount,
+      wechatDataBgStrippedCount: stats.wechatDataBgStrippedCount,
+      wechatPositionGridCount: stats.wechatPositionGridCount,
+      wechatPositionWarnCount: stats.wechatPositionWarnCount,
+      wechatSvgGradFallbackCount: stats.wechatSvgGradFallbackCount,
     },
   }
 }

@@ -140,12 +140,12 @@ export function buildKeyframesCss(data: I_BakeResult): { css: string; count: num
   return { css: parts.join('\n'), count: parts.length, missing }
 }
 
-/** 将内联资产 <style> 注入行内 HTML 产物根节点首位 */
+/** 将内联资产 <style> 注入行内 HTML 产物根节点首位（严禁向 <svg> 内注 <style>——微信内会截断整个 SVG） */
 export function injectStyleBlock(html: string, css: string): string {
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html')
     const root = doc.body.firstElementChild
-    if (!isNotNil(root)) return html
+    if (!isNotNil(root) || root.tagName.toLowerCase() === 'svg') return html
     const style = doc.createElement('style')
     style.setAttribute('data-expubgo', 'baked-assets')
     style.textContent = css

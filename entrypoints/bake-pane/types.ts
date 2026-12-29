@@ -18,6 +18,8 @@ export interface I_BakeOptions {
   isKeepClass: boolean
   isFillTransparentBg: boolean
   isConvertModernColor: boolean
+  /** 微信公众号净化模式：标签安全降级、空盒防删/防撑高、剥离 data:URI 背景与 position/filter/id、SVG 渐变降级 */
+  isWechatMode: boolean
 }
 
 export interface I_BakeStats {
@@ -32,11 +34,17 @@ export interface I_BakeStats {
   canvasSnapshotCount: number
   ghostPropSkippedCount: number
   shorthandCollapsedCount: number
+  wechatTagConvertedCount: number
+  wechatEmptyFixedCount: number
+  wechatDataBgStrippedCount: number
+  wechatPositionGridCount: number
+  wechatPositionWarnCount: number
+  wechatSvgGradFallbackCount: number
 }
 
 export interface I_BakeResult {
   error?: string
-  /** 行内烘焙产物（纯 inline style，适合微信公众号等剥离 <style>/class 的环境） */
+  /** 行内烘焙产物（纯 inline style；开启微信净化后直接满足微信导入+保存双轮存活） */
   html?: string
   /** 规则级配对的纯净 HTML（保留原始类名与原始内联样式，不混入计算值行内样式，确保 :hover/@media 完整生效） */
   htmlClean?: string
