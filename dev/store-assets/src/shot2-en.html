@@ -1,26 +1,332 @@
 <!DOCTYPE html>
-<!-- dev/store-assets/src/shot2.html — v2: REAL WeChat editor + panel screenshot as the hero -->
-<html><head><meta charset="utf-8"><style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  html, body { width:1280px; height:800px; overflow:hidden; }
-  body { font-family:-apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
-         background:#F6F9FB; color:#1A2530; padding:52px 72px; }
-  .top { display:flex; justify-content:space-between; align-items:center; }
-  .brand { display:flex; align-items:center; gap:12px; font-size:22px; font-weight:600; color:#26384A; }
-  .brand .dot { width:14px; height:14px; border-radius:4px; background:#07C160; }
-  .step { font-size:20px; color:#8DA0B0; letter-spacing:4px; }
-  h1 { font-size:44px; margin-top:34px; letter-spacing:.5px; }
-  h1 em { font-style:normal; color:#07C160; }
-  .sub { font-size:22px; color:#5C6B78; margin-top:12px; }
-  .shot { margin-top:30px; width:1136px; height:520px; border-radius:20px; overflow:hidden;
-          border:1px solid #E2E9F0; box-shadow:0 24px 60px rgba(23,43,57,.14); }
-  .shot img { width:100%; height:100%; object-fit:cover; object-position:top right; display:block; }
-</style></head><body>
-  <div class="top">
-    <span class="brand"><span class="dot"></span>ExPubGo Assistant</span>
-    <span class="step">STEP 2</span>
+<!-- dev/store-assets/src/shot2-en.html — en-US Screenshot 2: HTML Manual Import + Two-Stage Diff Report -->
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="./shared.css"><style>
+  .split-stage {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    gap: 24px;
+  }
+  .left-pane {
+    width: 416px;
+    flex: none;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow-window);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+  }
+  .tab-bar {
+    display: flex;
+    background: #F1F5F9;
+    border-radius: 9px;
+    padding: 4px;
+    gap: 3px;
+  }
+  .tab-item {
+    flex: 1;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 0;
+    border-radius: 7px;
+    color: #64748B;
+  }
+  .tab-item.active {
+    background: #1565C0;
+    color: #FFFFFF;
+    box-shadow: 0 3px 8px rgba(21, 101, 192, 0.24);
+  }
+  .field-label {
+    margin-top: 14px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #334155;
+  }
+  .field-label span.sub-l { color: #7C8FA6; font-weight: 500; }
+  .code-box {
+    margin-top: 8px;
+    flex: 1;
+    background: #F8FAFC;
+    border: 1px solid #D5E0EC;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12px;
+    line-height: 1.65;
+    color: #334155;
+    overflow: hidden;
+  }
+  .code-box .t { color: #1565C0; font-weight: 600; }
+  .code-box .a { color: #7C3AED; }
+  .code-box .v { color: #059669; }
+  .btn-row {
+    margin-top: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .btn-group {
+    display: flex;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+  .btn-group span {
+    padding: 8px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+  }
+  .btn-group span + span { border-left: 1px solid #E2E8F0; }
+  .btn-primary {
+    flex: 1;
+    text-align: center;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #07C160;
+    color: #FFFFFF;
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: 0 6px 16px rgba(7, 193, 96, 0.28);
+  }
+  .feedback-line {
+    margin-top: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #069E4E;
+    padding: 8px 12px;
+    background: #EAF9F0;
+    border: 1px solid #BCEFD0;
+    border-radius: 8px;
+  }
+  .log-chip-row {
+    margin-top: 10px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .right-pane {
+    flex: 1;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow-window);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .report-head {
+    padding: 16px 22px;
+    background: #F8FBFF;
+    border-bottom: 1px solid #E4ECF5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .report-title { font-size: 15px; font-weight: 700; color: #111D2C; }
+  .report-meta { display: flex; gap: 8px; }
+  .report-body {
+    flex: 1;
+    padding: 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+  }
+  .stage-card {
+    border: 1px solid #E4ECF4;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .stage-card-head {
+    padding: 9px 14px;
+    background: #F8FAFC;
+    border-bottom: 1px solid #E8EEF5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #1E293B;
+  }
+  .diff-rows {
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .diff-row { display: flex; align-items: center; gap: 8px; }
+  .op {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .op.add { background: #EAF9F0; color: #068943; }
+  .op.mod { background: #EBF4FF; color: #1565C0; }
+  .op.del { background: #FEF2F2; color: #DC2626; }
+  .path { color: #64748B; font-size: 11px; white-space: nowrap; margin-left: auto; flex: none; }
+  .detail { color: #1E293B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .save-clean-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    background: #F3FCF6;
+    border: 1px solid #BFEFD1;
+    border-radius: 12px;
+  }
+  .save-clean-left { display: flex; align-items: center; gap: 12px; }
+  .save-ck {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #07C160;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .save-clean-left h4 { font-size: 13.5px; color: #065F33; }
+  .save-clean-left p { font-size: 12px; color: #2B7A50; margin-top: 2px; }
+  .report-foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #EDF2F7;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #64748B;
+  }
+</style></head><body class="shot">
+  <div class="page-inner">
+    <div class="header-bar">
+      <div class="brand-lockup">
+        <svg class="brand-cube" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
+          <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
+          <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
+          <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
+        </svg>
+        <div class="brand-name">ExPub<span>Plugin</span></div>
+      </div>
+      <div class="feature-tag green"><span class="dot"></span>HTML Import &amp; Diff Audit</div>
+    </div>
+
+    <div class="hero-copy en">
+      <h1>Direct HTML import with two-stage diff auditing</h1>
+      <p>Inject HTML/SVG via editor API, trigger draft save automatically, inspect every import &amp; save rewrite, or copy back live DOM source</p>
+    </div>
+
+    <div class="stage">
+      <div class="split-stage">
+        <div class="left-pane">
+          <div class="tab-bar">
+            <div class="tab-item">Draft Box</div>
+            <div class="tab-item active">Import</div>
+            <div class="tab-item">Editor UI</div>
+          </div>
+          <div class="field-label">
+            <span>Paste HTML / SVG Source</span>
+            <span class="sub-l">Auto-extracts &lt;body&gt;</span>
+          </div>
+          <div class="code-box mono">
+            <div>&lt;<span class="t">section</span> <span class="a">style</span>=<span class="v">"background:#fff;border-radius:16px;border:1px solid #ebeced;padding:18px"</span>&gt;</div>
+            <div>&nbsp;&nbsp;&lt;<span class="t">section</span> <span class="a">style</span>=<span class="v">"display:flex;align-items:center;gap:10px"</span>&gt;</div>
+            <div>&nbsp;&nbsp;&nbsp;&nbsp;&lt;<span class="t">img</span> <span class="a">src</span>=<span class="v">"https://mmbiz.qpic.cn/..."</span> <span class="a">style</span>=<span class="v">"width:32px;height:32px"</span> /&gt;</div>
+            <div>&nbsp;&nbsp;&nbsp;&nbsp;&lt;<span class="t">section</span> <span class="a">style</span>=<span class="v">"font-weight:600;color:#111d2c"</span>&gt;Editorial Card Title&lt;/<span class="t">section</span>&gt;</div>
+            <div>&nbsp;&nbsp;&lt;/<span class="t">section</span>&gt;</div>
+            <div>&nbsp;&nbsp;&lt;<span class="t">svg</span> <span class="a">viewBox</span>=<span class="v">"0 0 600 120"</span> <span class="a">width</span>=<span class="v">"100%"</span>&gt;...&lt;/<span class="t">svg</span>&gt;</div>
+            <div>&lt;/<span class="t">section</span>&gt;</div>
+          </div>
+          <div class="btn-row">
+            <div class="btn-group">
+              <span>Read Source</span>
+              <span>Clear</span>
+            </div>
+            <div class="btn-primary">Import &amp; Save</div>
+          </div>
+          <div class="feedback-line">
+            ✓ 3 import normalizations · Markdown report copied
+          </div>
+          <div class="log-chip-row">
+            <span class="pill blue">write route=jsapi</span>
+            <span class="pill">import=3</span>
+            <span class="pill green">save=0</span>
+          </div>
+        </div>
+
+        <div class="right-pane">
+          <div class="report-head">
+            <div class="report-title">Two-Stage Import + Save Diff Report</div>
+            <div class="report-meta">
+              <span class="pill blue">JSAPI Write</span>
+              <span class="pill green">Markdown Export</span>
+            </div>
+          </div>
+
+          <div class="report-body">
+            <div class="stage-card">
+              <div class="stage-card-head">
+                <span>Stage 1 · Import Phase (Source → Live Editor)</span>
+                <span class="pill">1 tag change · 2 attr changes</span>
+              </div>
+              <div class="diff-rows mono">
+                <div class="diff-row">
+                  <span class="op mod">tag→</span>
+                  <span class="detail"><b>#text → span</b> &lt;span leaf=""&gt;Editorial Card&lt;/span&gt;</span>
+                  <span class="path">@ section[0]&gt;section[0]&gt;section[1]</span>
+                </div>
+                <div class="diff-row">
+                  <span class="op add">+attr</span>
+                  <span class="detail"><b>data-src</b>="https://mmbiz.qpic.cn/..." · <b>class</b>="wxw-img"</span>
+                  <span class="path">@ img[0]</span>
+                </div>
+                <div class="diff-row">
+                  <span class="op del">-attr</span>
+                  <span class="detail"><b>src</b> (normalized to data-src by editor)</span>
+                  <span class="path">@ img[0]</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="stage-card">
+              <div class="stage-card-head">
+                <span>Stage 2 · Save Phase (Live Editor → Server Saved)</span>
+                <span class="pill green">save=0 · No rewrites</span>
+              </div>
+              <div class="diff-rows">
+                <div class="save-clean-box">
+                  <div class="save-clean-left">
+                    <div class="save-ck">✓</div>
+                    <div>
+                      <h4>All inline styles, Flex/Grid layouts, and SVG nodes survived</h4>
+                      <p>Declaration-level CSS diffs and save-canary checks catch any silent stripping immediately.</p>
+                    </div>
+                  </div>
+                  <span class="pill green mono">save_no_changes</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="report-foot">
+              <span>Use "Read Source" anytime to export the live editor DOM for fidelity verification</span>
+              <span class="mono">twoStageDiffReport · DOM LCS</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
-  <h1><em>One-click import</em> in the WeChat editor sidebar</h1>
-  <p class="sub">The staged article snaps into place — title, digest and body filled in one go</p>
-  <div class="shot"><img src="../raw/editor-panel.png" alt="WeChat editor with ExPubGo panel"></div>
 </body></html>

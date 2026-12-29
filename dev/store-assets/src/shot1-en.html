@@ -1,26 +1,486 @@
 <!DOCTYPE html>
-<!-- dev/store-assets/src/shot1.html — v2: real expubgo page as the hero -->
-<html><head><meta charset="utf-8"><style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  html, body { width:1280px; height:800px; overflow:hidden; }
-  body { font-family:-apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
-         background:#F6F9FB; color:#1A2530; padding:52px 72px; }
-  .top { display:flex; justify-content:space-between; align-items:center; }
-  .brand { display:flex; align-items:center; gap:12px; font-size:22px; font-weight:600; color:#26384A; }
-  .brand .dot { width:14px; height:14px; border-radius:4px; background:#07C160; }
-  .step { font-size:20px; color:#8DA0B0; letter-spacing:4px; }
-  h1 { font-size:44px; margin-top:34px; letter-spacing:.5px; }
-  h1 em { font-style:normal; color:#07C160; }
-  .sub { font-size:22px; color:#5C6B78; margin-top:12px; }
-  .shot { margin-top:30px; width:1136px; height:520px; border-radius:20px; overflow:hidden;
-          border:1px solid #E2E9F0; box-shadow:0 24px 60px rgba(23,43,57,.14); }
-  .shot img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
-</style></head><body>
-  <div class="top">
-    <span class="brand"><span class="dot"></span>ExPubGo Assistant</span>
-    <span class="step">STEP 1</span>
+<!-- dev/store-assets/src/shot1-en.html — en-US Screenshot 1: Editor UI Optimization -->
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="./shared.css"><style>
+  .editor-shell {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: #F4F6F9;
+  }
+  .mp-topbar {
+    height: 54px;
+    background: #FFFFFF;
+    border-bottom: 1px solid #E5EBF2;
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex: none;
+  }
+  .mp-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #1F2937;
+    padding-right: 12px;
+    border-right: 1px solid #E8EDF3;
+  }
+  .mp-logo-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #07C160;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mp-inserts {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 12.5px;
+    color: #4B5563;
+  }
+  .mp-right-bar {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #F3F7FC;
+    border: 1px solid #DCE7F5;
+  }
+  .fmt-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #1565C0;
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .act-ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #FFFFFF;
+    border: 1px solid #DCE5F0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #374151;
+  }
+  .act-ico.save {
+    color: #07C160;
+    border-color: #B8EBC9;
+    background: #F2FBF5;
+  }
+  .mp-avatar {
+    margin-left: 4px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #1976D2, #38BDF8);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mp-body {
+    flex: 1;
+    display: flex;
+    gap: 22px;
+    padding: 18px 22px;
+    min-height: 0;
+  }
+  .side-col {
+    width: 280px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .plugin-card {
+    background: #FFFFFF;
+    border: 1px solid #DDE6F0;
+    border-radius: 12px;
+    padding: 12px;
+    box-shadow: 0 4px 14px rgba(15, 38, 66, 0.05);
+  }
+  .tab-bar {
+    display: flex;
+    background: #F1F5F9;
+    border-radius: 8px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .tab-item {
+    flex: 1;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 0;
+    border-radius: 6px;
+    color: #64748B;
+  }
+  .tab-item.active {
+    background: #1565C0;
+    color: #FFFFFF;
+    box-shadow: 0 2px 6px rgba(21, 101, 192, 0.25);
+  }
+  .opt-list {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .opt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: #1F2937;
+    font-weight: 500;
+  }
+  .sw {
+    width: 32px;
+    height: 18px;
+    border-radius: 999px;
+    background: #07C160;
+    position: relative;
+    flex: none;
+  }
+  .sw::after {
+    content: "";
+    position: absolute;
+    right: 2px;
+    top: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .slider-row {
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px dashed #E5ECF3;
+  }
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #64748B;
+    margin-bottom: 6px;
+  }
+  .slider-head b { color: #1565C0; }
+  .slider-track {
+    height: 5px;
+    border-radius: 999px;
+    background: #E2E8F0;
+    position: relative;
+  }
+  .slider-fill {
+    width: 72%;
+    height: 100%;
+    border-radius: 999px;
+    background: #1565C0;
+    position: relative;
+  }
+  .slider-fill::after {
+    content: "";
+    position: absolute;
+    right: -6px;
+    top: -4px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2.5px solid #1565C0;
+  }
+  .config-card {
+    background: #FFFFFF;
+    border: 1px solid #DDE6F0;
+    border-radius: 12px;
+    padding: 12px;
+    box-shadow: 0 4px 14px rgba(15, 38, 66, 0.04);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .config-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    color: #1E293B;
+    margin-bottom: 10px;
+  }
+  .config-title .badge {
+    font-size: 10px;
+    font-weight: 600;
+    color: #069E4E;
+    background: #EAF9F0;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .cover-pair {
+    display: flex;
+    gap: 8px;
+    height: 76px;
+  }
+  .cover-wide {
+    flex: 2.35;
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid #DCE5F0;
+  }
+  .cover-sq {
+    flex: 1;
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid #DCE5F0;
+  }
+  .cover-wide img, .cover-sq img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .ratio-chip {
+    position: absolute;
+    left: 5px;
+    bottom: 5px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(15, 23, 42, 0.72);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .digest-box {
+    margin-top: 10px;
+    flex: 1;
+    border-radius: 8px;
+    background: #F8FAFC;
+    border: 1px solid #E5ECF3;
+    padding: 8px 10px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #64748B;
+  }
+  .canvas-zone {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+  }
+  .width-ruler {
+    width: 654px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1565C0;
+  }
+  .ruler-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(21,101,192,0.18), rgba(21,101,192,0.6), rgba(21,101,192,0.18));
+    position: relative;
+  }
+  .ruler-line::before, .ruler-line::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    width: 1.5px;
+    height: 9px;
+    background: #1565C0;
+  }
+  .ruler-line::before { left: 0; }
+  .ruler-line::after { right: 0; }
+  .article-sheet {
+    width: 654px;
+    flex: 1;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 26px 34px;
+    box-shadow: 0 8px 26px rgba(15, 38, 66, 0.05);
+    display: flex;
+    flex-direction: column;
+  }
+  .art-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: #111827;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #EFF3F8;
+  }
+  .art-meta {
+    margin-top: 10px;
+    font-size: 12px;
+    color: #94A3B8;
+    display: flex;
+    gap: 14px;
+  }
+  .art-lead {
+    margin-top: 15px;
+    font-size: 14px;
+    line-height: 1.7;
+    color: #334155;
+  }
+  .art-callout {
+    margin-top: 16px;
+    padding: 15px 18px;
+    border-radius: 12px;
+    background: #F4F8FE;
+    border-left: 4px solid #1565C0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .art-callout h3 { font-size: 14px; color: #0F294A; margin-bottom: 4px; }
+  .art-callout p { font-size: 12.5px; color: #52677F; line-height: 1.48; }
+  .art-lines { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .skel { height: 11px; border-radius: 6px; background: #EDF2F7; }
+</style></head><body class="shot">
+  <div class="page-inner">
+    <div class="header-bar">
+      <div class="brand-lockup">
+        <svg class="brand-cube" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
+          <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
+          <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
+          <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
+        </svg>
+        <div class="brand-name">ExPub<span>Plugin</span></div>
+      </div>
+      <div class="feature-tag"><span class="dot"></span>Editor Workspace Polish</div>
+    </div>
+
+    <div class="hero-copy en">
+      <h1>Compact toolbar, docked settings, and fluid width</h1>
+      <p>Single-row 54px header, sidebar-docked cover &amp; summary controls (with 1:1 preview), adjustable width, and zero floating clutter</p>
+    </div>
+
+    <div class="stage">
+      <div class="window-frame">
+        <div class="editor-shell">
+          <div class="mp-topbar">
+            <div class="mp-brand">
+              <div class="mp-logo-dot">MP</div>
+              <span>Article Editor</span>
+            </div>
+            <div class="mp-inserts">
+              <span>Image</span>
+              <span>Video</span>
+              <span>Audio</span>
+              <span>Link</span>
+              <span>Mini Program</span>
+              <span>Template</span>
+            </div>
+            <div class="mp-right-bar">
+              <span class="fmt-btn">Format</span>
+              <span class="act-ico">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </span>
+              <span class="act-ico save">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              </span>
+              <span class="act-ico">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </span>
+            </div>
+            <div class="mp-avatar">G</div>
+          </div>
+
+          <div class="mp-body">
+            <div class="side-col">
+              <div class="plugin-card">
+                <div class="tab-bar">
+                  <div class="tab-item">Draft Box</div>
+                  <div class="tab-item">Import</div>
+                  <div class="tab-item active">Editor UI</div>
+                </div>
+                <div class="opt-list">
+                  <div class="opt-row"><span>Compact 54px Topbar</span><span class="sw"></span></div>
+                  <div class="opt-row"><span>Hide Floating Widgets</span><span class="sw"></span></div>
+                  <div class="opt-row"><span>Dock Settings to Sidebar</span><span class="sw"></span></div>
+                  <div class="opt-row"><span>Adjustable Canvas Width</span><span class="sw"></span></div>
+                  <div class="slider-row">
+                    <div class="slider-head"><span>Canvas Width</span><b>620 px</b></div>
+                    <div class="slider-track"><div class="slider-fill"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="config-card">
+                <div class="config-title">
+                  <span>Native Settings</span>
+                  <span class="badge">Docked</span>
+                </div>
+                <div class="cover-pair">
+                  <div class="cover-wide">
+                    <img src="../raw/wechat-cover.jpg" alt="2.35:1 cover">
+                    <span class="ratio-chip">2.35:1</span>
+                  </div>
+                  <div class="cover-sq">
+                    <img src="../raw/wechat-cover.jpg" alt="1:1 cover">
+                    <span class="ratio-chip">1:1</span>
+                  </div>
+                </div>
+                <div class="digest-box">
+                  Summary: Dock cover crops and article metadata neatly on the left—toggle off any option to restore the native layout instantly.
+                </div>
+              </div>
+            </div>
+
+            <div class="canvas-zone">
+              <div class="width-ruler">
+                <span class="ruler-line"></span>
+                <span>Fluid canvas width: 300px – 730px</span>
+                <span class="ruler-line"></span>
+              </div>
+              <div class="article-sheet">
+                <div class="art-title">Focus on writing with a distraction-free layout</div>
+                <div class="art-meta">
+                  <span>Author: ExPub Studio</span>
+                  <span>1,284 words</span>
+                  <span>Floating widgets hidden</span>
+                </div>
+                <div class="art-lead">
+                  Compact the native header into a clean 54px bar with quick Format toggling and action icons, dock native cover settings on the left with a live 1:1 square preview, and dial in your ideal reading width.
+                </div>
+                <div class="art-callout">
+                  <div>
+                    <h3>Non-destructive &amp; reversible</h3>
+                    <p>Pure CSS/DOM layout polish that never mutates article HTML or breaks native save and publish flows.</p>
+                  </div>
+                  <span class="pill green">Safe UI</span>
+                </div>
+                <div class="art-lines">
+                  <div class="skel" style="width: 95%;"></div>
+                  <div class="skel" style="width: 86%;"></div>
+                  <div class="skel" style="width: 70%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
-  <h1>Click <em>"Send to Plugin"</em> on your ExPubGo page</h1>
-  <p class="sub">Title, digest and rich-text body are sent instantly — works with localhost, GitHub Pages, Cloudflare / Vercel / Netlify</p>
-  <div class="shot"><img src="../raw/expubgo-page.png" alt="ExPubGo article page"></div>
 </body></html>

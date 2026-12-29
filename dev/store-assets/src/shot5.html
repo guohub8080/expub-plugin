@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<!-- dev/store-assets/src/shot5.html — zh-CN Screenshot 5: 100% Local Privacy & Ecosystem Links -->
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="./shared.css"><style>
+  .eco-stage {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    gap: 28px;
+    align-items: stretch;
+  }
+  /* Left: Exact Faithful 4-Link Toolbar Popup Mockup */
+  .popup-col {
+    width: 386px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(155deg, #EBF4FE 0%, #F7FAFF 100%);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 24px;
+    box-shadow: var(--shadow-window);
+  }
+  .popup-card {
+    width: 320px;
+    background: #FFFFFF;
+    border: 1px solid #D8E2EE;
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 18px 40px rgba(15, 38, 66, 0.12);
+  }
+  .pop-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #EDF2F7;
+  }
+  .pop-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: #F4F8FE;
+    border: 1px solid #DCE8F8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .pop-logo svg { width: 28px; height: 28px; }
+  .pop-title-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pop-title { font-size: 15px; font-weight: 700; color: #111D2C; }
+  .pop-ver {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #1565C0;
+    background: #EBF4FF;
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .pop-sub { font-size: 11.5px; color: #64748B; margin-top: 2px; }
+  .pop-sec {
+    margin-top: 12px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #8A9BB0;
+    margin-bottom: 8px;
+  }
+  .pop-links {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .pop-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid #E6EDF5;
+    background: #FAFCFF;
+  }
+  .pop-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: #FFFFFF;
+    border: 1px solid #E2EAF3;
+    color: #1565C0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .pop-ico.g { color: #07C160; }
+  .pop-link b { display: block; font-size: 12.5px; color: #111D2C; }
+  .pop-link span { font-size: 11px; color: #64748B; }
+  .pop-arr {
+    margin-left: auto;
+    color: #94A3B8;
+    font-size: 13px;
+  }
+  .pop-foot {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #EDF2F7;
+    font-size: 11px;
+    color: #64748B;
+    line-height: 1.45;
+  }
+
+  /* Right: 3-Row Privacy & Ecosystem Cards */
+  .right-stack {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .feat-card {
+    flex: 1;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 26px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .feat-ico {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .feat-ico.green { background: #EAF9F0; color: #07C160; border: 1px solid #C2F0D3; }
+  .feat-ico.blue { background: #EBF4FF; color: #1565C0; border: 1px solid #C9E0FC; }
+  .feat-ico.slate { background: #F1F5F9; color: #334155; border: 1px solid #DCE5F0; }
+  .feat-body h3 {
+    font-size: 19px;
+    font-weight: 700;
+    color: #111D2C;
+    margin-bottom: 6px;
+  }
+  .feat-body p {
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: #52657A;
+  }
+  .feat-tags {
+    margin-top: 10px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+</style></head><body class="shot">
+  <div class="page-inner">
+    <div class="header-bar">
+      <div class="brand-lockup">
+        <svg class="brand-cube" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
+          <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
+          <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
+          <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
+        </svg>
+        <div class="brand-name">ExPub<span>Plugin</span></div>
+      </div>
+      <div class="feature-tag green"><span class="dot"></span>纯本地隐私与生态联动</div>
+    </div>
+
+    <div class="hero-copy">
+      <h1>纯本地零追踪，四入口直达创作生态</h1>
+      <p>所有暂存、导入与 CSS 烘焙均在浏览器本地完成，无远端服务器与数据采集；内置快捷工具栏入口，并可选联动 ExPubGo</p>
+    </div>
+
+    <div class="stage">
+      <div class="eco-stage">
+        <!-- Left: Real 4-Link Popup -->
+        <div class="popup-col">
+          <div class="popup-card">
+            <div class="pop-head">
+              <div class="pop-logo">
+                <svg viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
+                  <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
+                  <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
+                  <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
+                </svg>
+              </div>
+              <div>
+                <div class="pop-title-row">
+                  <span class="pop-title">ExPubPlugin</span>
+                  <span class="pop-ver">v0.4.29</span>
+                </div>
+                <div class="pop-sub">本地 HTML/SVG 排版与导入助手</div>
+              </div>
+            </div>
+            <div class="pop-sec">常用入口</div>
+            <div class="pop-links">
+              <div class="pop-link">
+                <div class="pop-ico">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+                </div>
+                <div><b>GitHub 开源仓库</b><span class="mono">github.com/guohub8080</span></div>
+                <span class="pop-arr">↗</span>
+              </div>
+              <div class="pop-link">
+                <div class="pop-ico">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/></svg>
+                </div>
+                <div><b>ExPubGo Pages</b><span class="mono">expubgo.pages.dev</span></div>
+                <span class="pop-arr">↗</span>
+              </div>
+              <div class="pop-link">
+                <div class="pop-ico g">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </div>
+                <div><b>微信公众号平台</b><span class="mono">mp.weixin.qq.com</span></div>
+                <span class="pop-arr">↗</span>
+              </div>
+              <div class="pop-link">
+                <div class="pop-ico g">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                </div>
+                <div><b>微信开发者平台</b><span class="mono">developers.weixin.qq.com</span></div>
+                <span class="pop-arr">↗</span>
+              </div>
+            </div>
+            <div class="pop-foot">提示：任意网页按 F12 → Elements →「CSS 烘焙」即可一键烘焙行内样式</div>
+          </div>
+        </div>
+
+        <!-- Right: 3 Highlight Cards -->
+        <div class="right-stack">
+          <div class="feat-card">
+            <div class="feat-ico green">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <div class="feat-body">
+              <h3>不收集任何用户数据</h3>
+              <p>草稿暂存仅保存在本机浏览器 storage.local，无账号登录、无远程服务器、无统计追踪与广告，源码公开透明。</p>
+              <div class="feat-tags">
+                <span class="pill green">零远程上传</span>
+                <span class="pill green">开源可审计</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="feat-card">
+            <div class="feat-ico blue">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="feat-body">
+              <h3>可选联动 ExPubGo 写作工作台</h3>
+              <p>本地站点、GitHub Pages、Cloudflare、Vercel、Netlify 及 file:// 单页导出均开箱即用，标题、正文与双比例封面一键同步进草稿箱。</p>
+              <div class="feat-tags">
+                <span class="pill blue">标题 + 摘要 + 正文</span>
+                <span class="pill blue">2.35:1 + 1:1 封面</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="feat-card">
+            <div class="feat-ico slate">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <div class="feat-body">
+              <h3>最小权限 · MV3 标准架构</h3>
+              <p>仅申请存储、会话级 Referer 规则与页面注入等必要权限，不申请 debugger 或读取历史记录权限，轻量无负担。</p>
+              <div class="feat-tags">
+                <span class="pill">Manifest V3</span>
+                <span class="pill">Edge / Chrome 通用</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body></html>

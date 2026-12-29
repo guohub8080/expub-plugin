@@ -1,43 +1,170 @@
 <!DOCTYPE html>
-<!-- dev/store-assets/src/shot4.html — v2: minimal platform + privacy -->
-<html><head><meta charset="utf-8"><style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  html, body { width:1280px; height:800px; overflow:hidden; }
-  body { font-family:-apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
-         background:#F6F9FB; color:#1A2530; padding:52px 72px; }
-  .top { display:flex; justify-content:space-between; align-items:center; }
-  .brand { display:flex; align-items:center; gap:12px; font-size:22px; font-weight:600; color:#26384A; }
-  .brand .dot { width:14px; height:14px; border-radius:4px; background:#07C160; }
-  .step { font-size:20px; color:#8DA0B0; letter-spacing:4px; }
-  h1 { font-size:44px; margin-top:34px; letter-spacing:.5px; }
-  h1 em { font-style:normal; color:#07C160; }
-  .sub { font-size:22px; color:#5C6B78; margin-top:12px; }
-  .list { margin-top:36px; display:flex; flex-direction:column; gap:22px; }
-  .item { display:flex; align-items:center; gap:20px; background:#fff; border:1px solid #E2E9F0;
-          border-radius:18px; padding:24px 30px; box-shadow:0 10px 26px rgba(23,43,57,.07); }
-  .item .ic { width:56px; height:56px; border-radius:16px; background:#E7F8EF; color:#07C160;
-              font-size:28px; display:flex; align-items:center; justify-content:center; flex:none; }
-  .item .t { font-size:24px; font-weight:700; }
-  .item .d { font-size:18px; color:#5C6B78; margin-top:4px; }
-</style></head><body>
-  <div class="top">
-    <span class="brand"><span class="dot"></span>ExPubGo 助手</span>
-    <span class="step">MORE</span>
-  </div>
-  <h1>随处部署，<em>纯本地运行</em></h1>
-  <p class="sub">不挑站点，也不碰你的数据</p>
-  <div class="list">
-    <div class="item">
-      <div class="ic">◎</div>
-      <div><div class="t">站点全兼容</div><div class="d">localhost / 127.0.0.1 · GitHub Pages · Cloudflare Pages · Vercel · Netlify · file:// 本地导出 HTML</div></div>
+<!-- dev/store-assets/src/shot4.html — zh-CN Screenshot 4: Automatic Image Hotlink Repair -->
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="./shared.css"><style>
+  .hotlink-stage {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .duo {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 28px;
+    align-items: stretch;
+  }
+  .cmp-card {
+    flex: 1;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow-window);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .cmp-card.after {
+    border-color: #B4EBC8;
+  }
+  .cmp-img {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .before .cmp-img {
+    background: repeating-linear-gradient(135deg, #EAEFF5 0 18px, #F3F6FA 18px 36px);
+  }
+  .before-placeholder {
+    padding: 18px 30px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px dashed #B9C6D4;
+    font-size: 22px;
+    font-weight: 600;
+    color: #8898AA;
+    letter-spacing: 3px;
+  }
+  .after .cmp-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .cmp-cap {
+    padding: 16px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid #EBF0F6;
+    background: #FFFFFF;
+  }
+  .cap-left {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #1F2D3D;
+  }
+  .cap-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .before .cap-mark { background: #B8C4D0; }
+  .after .cap-mark { background: #07C160; }
+
+  .spec-strip {
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14.5px;
+    color: #4D6075;
+  }
+  .spec-strip b {
+    color: #068943;
+    font-weight: 700;
+  }
+  .host-pills {
+    display: flex;
+    gap: 8px;
+  }
+</style></head><body class="shot">
+  <div class="page-inner">
+    <div class="header-bar">
+      <div class="brand-lockup">
+        <svg class="brand-cube" viewBox="0 0 595.3 596.1" xmlns="http://www.w3.org/2000/svg">
+          <path fill="#fff" d="M297.6,20.3L51.6,162.3v284.1l246,142,246-142V162.3L297.6,20.3Z"/>
+          <path fill="#1976D2" d="M106.3,225.4v189.4l164,94.7v-189.4l-164-94.7ZM243,51.8l54.7-31.6,246,142v31.6l-218.7,126.3v189.4s164-94.7,164-94.7v-63.1l-109.3,63.1v-63.1l164-94.7v189.4s-246,142-246,142L51.6,446.4V162.3l27.3-15.8,218.7,126.3,164-94.7L243,51.8Z"/>
+          <polygon fill="#4DD0E1" points="79 146.5 297.6 20.3 297.6 272.8 79 146.5"/>
+        </svg>
+        <div class="brand-name">ExPub<span>Plugin</span></div>
+      </div>
+      <div class="feature-tag green"><span class="dot"></span>图床防盗链修复</div>
     </div>
-    <div class="item">
-      <div class="ic">⇄</div>
-      <div><div class="t">双通道正文写入</div><div class="d">优先调用编辑器内容接口，不可用时自动回退 DOM 写入并在保存前校验，格式不走样</div></div>
+
+    <div class="hero-copy">
+      <h1>微信图床防盗链，本地与静态站自动修复</h1>
+      <p>自动为 mmbiz.qpic.cn / mmbiz.qlogo.cn 请求补齐合规 Referer，正文与封面配图在本地与预览站完整呈现</p>
     </div>
-    <div class="item">
-      <div class="ic">✓</div>
-      <div><div class="t">不收集任何用户数据</div><div class="d">文章只在本机暂存、可反复导入；无统计 · 无广告 · 无远程代码</div></div>
+
+    <div class="stage">
+      <div class="hotlink-stage">
+        <div class="duo">
+          <div class="cmp-card before">
+            <div class="cmp-img">
+              <div class="before-placeholder">未经许可不得使用</div>
+            </div>
+            <div class="cmp-cap">
+              <div class="cap-left">
+                <span class="cap-mark">✕</span>
+                <span>未装插件 · 防盗链占位图</span>
+              </div>
+              <span class="pill">缺少 Referer</span>
+            </div>
+          </div>
+
+          <div class="cmp-card after">
+            <div class="cmp-img">
+              <img src="../raw/wechat-cover.jpg" alt="WeChat image loaded">
+            </div>
+            <div class="cmp-cap">
+              <div class="cap-left">
+                <span class="cap-mark">✓</span>
+                <span>装上 ExPubPlugin · 原图清晰加载</span>
+              </div>
+              <span class="pill green">会话级 DNR 规则</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-strip">
+          <div>仅作用于 <b>mmbiz.qpic.cn / mmbiz.qlogo.cn</b> 图片请求 · 不拦截、不重定向、不读取内容</div>
+          <div class="host-pills">
+            <span class="pill mono">localhost</span>
+            <span class="pill mono">GitHub Pages</span>
+            <span class="pill mono">Cloudflare</span>
+            <span class="pill mono">Vercel / Netlify</span>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </body></html>
